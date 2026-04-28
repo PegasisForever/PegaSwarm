@@ -21,10 +21,6 @@ log () {
 
 no_proxy="localhost,127.0.0.1"
 
-if [ -f /usr/bin/kasm-profile-sync ] && [ -f /usr/bin/kasm-profile-sync-2 ]; then
-    kasm_profile_sync_found=1
-fi
-
 # Set lang values
 if [ "${LC_ALL}" != "en_US.UTF-8" ]; then
   export LANG=${LC_ALL}
@@ -46,9 +42,6 @@ unset VNC_PW
 VNC_PW=$tmpval
 
 BUILD_ARCH=$(uname -p)
-if [ -z ${KASM_PROFILE_CHUNK_SIZE} ]; then
-  KASM_PROFILE_CHUNK_SIZE=100000
-fi
 if [ -z ${DRINODE+x} ]; then
   DRINODE="/dev/dri/renderD128"
 fi
@@ -77,117 +70,6 @@ function help (){
 
 trap cleanup SIGINT SIGTERM SIGQUIT SIGHUP ERR
 
-function pull_profile (){
-	if [ ! -z "$KASM_PROFILE_LDR" ]; then
-		if [ -z "$kasm_profile_sync_found" ]; then
-			echo >&2 "Profile sync not available"
-			sleep 3
-			http_proxy="" https_proxy="" curl -k "https://${KASM_API_HOST}:${KASM_API_PORT}/api/set_kasm_session_status?token=${KASM_API_JWT}" -H 'Content-Type: application/json' -d '{"status": "running"}'
-			return
-		fi
-
-		log "Downloading and unpacking user profile from object storage."
-	fi
-
-	# Check if KASM_PROFILE_LDR is set
-	if [ -z "$KASM_PROFILE_LDR" ]; then
-		log "KASM_PROFILE_LDR is not set."
-		return
-	fi
-
-	set +e
-
-	# Evaluate the value of KASM_PROFILE_LDR
-	PROCESS_SYNC_EXIT_CODE=1
-	case "$KASM_PROFILE_LDR" in
-	0|1)
-		log "KASM_PROFILE_LDR is set to $KASM_PROFILE_LDR: Running v1 S3 Persistent Profile Pull."
-		if [[ $DEBUG == true ]]; then
-			OUTPUT=$(http_proxy="" https_proxy="" /usr/bin/kasm-profile-sync --download /home/kasm-user --insecure --remote ${KASM_API_HOST} --port ${KASM_API_PORT} -c ${KASM_PROFILE_CHUNK_SIZE} --token ${KASM_API_JWT} --verbose 2>&1 )
-		else
-			OUTPUT=$(http_proxy="" https_proxy="" /usr/bin/kasm-profile-sync --download /home/kasm-user --insecure --remote ${KASM_API_HOST} --port ${KASM_API_PORT} -c ${KASM_PROFILE_CHUNK_SIZE} --token ${KASM_API_JWT} 2>&1 )
-		fi
-		PROCESS_SYNC_EXIT_CODE=$?
-        
-		# log output of profile sync
-		while IFS= read -r line; do
-			log "$line"
-		done <<< "$OUTPUT"
-
-		# Update the status of the container to running
-		sleep 3
-		http_proxy="" https_proxy="" curl -k "https://${KASM_API_HOST}:${KASM_API_PORT}/api/set_kasm_session_status?token=${KASM_API_JWT}" -H 'Content-Type: application/json' -d '{"status": "running"}'
-		;;
-	2)
-		log "KASM_PROFILE_LDR is set to 2: Running v2 Storage Mapping Persistent Profile Pull."
-        http_proxy="" https_proxy="" /usr/bin/kasm-profile-sync-2 --action pull --ignore-ssl --report-status
-		PROCESS_SYNC_EXIT_CODE=$?
-		;;
-	*)
-		log "Unexpected value for KASM_PROFILE_LDR: $KASM_PROFILE_LDR"
-		;;
-	esac
-
-	set -e
-	if (( PROCESS_SYNC_EXIT_CODE > 1 )); then
-		log "Profile-sync failed with a non-recoverable error. See server side logs for more details." "ERROR"
-		exit 1
-	fi
-	log "Profile load complete."
-
-	# Reset the timer to prevent session recording monitor from exiting
-	SECONDS=0
-}
-
-function profile_size_check(){
-    if [ -z "$KASM_PROFILE_LDR" ]; then
-        return
-    fi
-
-    if [[ "$KASM_PROFILE_LDR" == "1" || "$KASM_PROFILE_LDR" == "2" ]]; then
-        while true; do
-            sleep 60
-			set +e
-            OUTPUT=$(http_proxy="" https_proxy="" /usr/bin/kasm-profile-sync-2 --action status --ignore-ssl)
-            STATUS=$?
-			set -e
-
-            if [ "$STATUS" -eq 1 ]; then
-                LIMIT_MB=$(echo "$OUTPUT" | tail -n1 | grep -Po '\(\K[0-9, ]+(?= MB\))')
-                notify-send "Profile Size Warning" "Your profile is nearing its size limit of ${LIMIT_MB}MB. Please consider cleaning up to avoid data loss." -i /usr/share/icons/ubuntu-mono-dark/apps/22/dropboxstatus-x.svg -t 57000
-            elif [ "$STATUS" -eq 2 ]; then
-                notify-send "Profile Size Exceeds Limit" "Your profile has exceeded its size limit. Changes will not be saved until the size is reduced." -i /usr/share/icons/ubuntu-mono-dark/apps/22/dropboxstatus-x.svg -t 57000
-            fi
-
-            if [ -f /tmp/.kasm_container_shutdown_failure ]; then
-                notify-send "Profile Size" "Your profile failed to save. Contact your administrator for assistance." -i /usr/share/icons/ubuntu-mono-dark/apps/22/dropboxstatus-logo.svg -t 57000
-            fi
-        done
-    else
-        if [ ! -z "$KASM_PROFILE_SIZE_LIMIT" ]; then
-            SIZE_CHECK_FAILED=false
-            while true; do
-                sleep 60
-                CURRENT_SIZE=$(du -s $HOME | grep -Po '^\d+')
-                SIZE_LIMIT_MB=$(echo "$KASM_PROFILE_SIZE_LIMIT / 1000" | bc)
-                if [[ $CURRENT_SIZE -gt $KASM_PROFILE_SIZE_LIMIT ]]; then
-                    notify-send "Profile Size Exceeds Limit" "Your home profile has exceeded the size limit of ${SIZE_LIMIT_MB}MB. Changes on your desktop will not be saved between sessions until you reduce the size of your profile." -i /usr/share/icons/ubuntu-mono-dark/apps/22/dropboxstatus-x.svg -t 57000
-                    SIZE_CHECK_FAILED=true
-                else
-                    if [ "$SIZE_CHECK_FAILED" = true ]; then
-                        SIZE_CHECK_FAILED=false
-                        notify-send "Profile Size" "Your home profile size is now under the limit and will be saved when your session is terminated." -i /usr/share/icons/ubuntu-mono-dark/apps/22/dropboxstatus-logo.svg -t 57000
-                    fi
-                fi
-
-                if [ -f /tmp/.kasm_container_shutdown_failure ]; then
-                    notify-send "Profile Size" "Your profile failed to save. Contact your administrator for assistance." -i /usr/share/icons/ubuntu-mono-dark/apps/22/dropboxstatus-logo.svg -t 57000
-                fi
-            done
-        fi
-    fi
-}
-
 ## correct forwarding of shutdown signal
 function cleanup () {
     kill -s SIGTERM $!
@@ -210,14 +92,6 @@ function start_kasmvnc (){
 	chmod +x $HOME/.vnc/xstartup
 
 	VNCOPTIONS="$VNCOPTIONS -select-de manual"
-
-	if [[ ${KASM_SVC_PRINTER:-1} == 1 ]]; then
-		VNCOPTIONS="$VNCOPTIONS -UnixRelay printer:/tmp/printer"
-	fi
-
-	if [[ ${KASM_SVC_SMARTCARD:-1} == 1 ]]; then
-		VNCOPTIONS="$VNCOPTIONS -UnixRelay smartcard:/tmp/smartcard"
-	fi
 
 	if [[ "${BUILD_ARCH}" =~ ^aarch64$ ]] && [[ -f /lib/aarch64-linux-gnu/libgcc_s.so.1 ]] ; then
 		LD_PRELOAD=/lib/aarch64-linux-gnu/libgcc_s.so.1 vncserver $DISPLAY $KASMVNC_HW3D -drinode $DRINODE -depth $VNC_COL_DEPTH -geometry $VNC_RESOLUTION -websocketPort $NO_VNC_PORT -httpd ${KASM_VNC_PATH}/www -FrameRate=$MAX_FRAME_RATE -interface 0.0.0.0 -BlacklistThreshold=0 -FreeKeyMappings $VNCOPTIONS $KASM_SVC_SEND_CUT_TEXT $KASM_SVC_ACCEPT_CUT_TEXT
@@ -339,195 +213,6 @@ function start_pcm_audio (){
         fi
 }
 
-function start_audio_in (){
-	if [[ ${KASM_SVC_AUDIO_INPUT:-1} == 1 ]]; then
-		log 'Starting audio input server'
-		$STARTUPDIR/audio_input/kasm_audio_input_server --auth-token "kasm_user:$VNC_PW" --cert ${HOME}/.vnc/self.pem --certkey ${HOME}/.vnc/self.pem &
-
-		KASM_PROCS['kasm_audio_in']=$!
-
-		if [[ $DEBUG == true ]]; then
-			echo -e "\n------------------ Started Audio Out Websocket  ----------------------------"
-			echo "Kasm Audio In PID: ${KASM_PROCS['kasm_audio_in']}";
-		fi
-	fi
-}
-
-function start_upload (){
-	if [[ ${KASM_SVC_UPLOADS:-1} == 1 ]]; then
-		log 'Starting upload server'
-		$STARTUPDIR/upload_server/kasm_upload_server --auth-token "kasm_user:$VNC_PW" --port 4902 --upload_dir ${HOME}/Uploads &
-
-		KASM_PROCS['upload_server']=$!
-
-		if [[ $DEBUG == true ]]; then
-			echo -e "\n------------------ Started Upload Server  ----------------------------"
-			echo "Upload Server PID: ${KASM_PROCS['upload_server']}";
-		fi
-	fi
-}
-
-function start_gamepad (){
-	if [[ ${KASM_SVC_GAMEPAD:-1} == 1 ]]; then
-		log 'Starting gamepad server'
-		$STARTUPDIR/gamepad/kasm_gamepad_server --auth-token "kasm_user:$VNC_PW" --cert ${HOME}/.vnc/self.pem --certkey ${HOME}/.vnc/self.pem &
-
-		KASM_PROCS['kasm_gamepad']=$!
-
-		if [[ $DEBUG == true ]]; then
-			echo -e "\n------------------ Started Gamepad Websocket  ----------------------------"
-			echo "Kasm Gamepad PID: ${KASM_PROCS['kasm_gamepad']}";
-		fi
-	fi
-}
-
-function start_webcam (){
-	if [[ ${KASM_SVC_WEBCAM:-1} == 1 ]] && [[ -e /dev/video0 ]]; then
-		log 'Starting webcam server'
-                if [[ $DEBUG == true ]]; then
-			$STARTUPDIR/webcam/kasm_webcam_server --debug --port 4905 --cert ${HOME}/.vnc/self.pem --certkey ${HOME}/.vnc/self.pem &
-		else
-			$STARTUPDIR/webcam/kasm_webcam_server --port 4905 --cert ${HOME}/.vnc/self.pem --certkey ${HOME}/.vnc/self.pem &
-		fi
-
-		KASM_PROCS['kasm_webcam']=$!
-
-		if [[ $DEBUG == true ]]; then
-			echo -e "\n------------------ Started Webcam Websocket  ----------------------------"
-			echo "Kasm Webcam PID: ${KASM_PROCS['kasm_webcam']}";
-		fi
-	fi
-}
-
-function start_printer (){
-		if [[ ${KASM_SVC_PRINTER:-1} == 1 ]]; then
-			log 'Starting printer service'
-            if [[ $DEBUG == true ]]; then
-			    $STARTUPDIR/printer/kasm_printer_service --debug --directory $HOME/PDF --relay /tmp/printer &
-		    else
-			    $STARTUPDIR/printer/kasm_printer_service --directory $HOME/PDF --relay /tmp/printer &
-		    fi
-
-		KASM_PROCS['kasm_printer']=$!
-
-		if [[ $DEBUG == true ]]; then
-			echo -e "\n------------------ Started Printer Service  ----------------------------"
-			echo "Kasm Printer PID: ${KASM_PROCS['kasm_printer']}";
-		fi
-	fi
-}
-
-function wait_on_printer (){
-    # Wait for cups and the printer device to be created
-    if [[ ${KASM_SVC_PRINTER:-1} == 1 && ${KASM_PRINTER_WAIT:-0} == 1 ]]; then
-        log 'Waiting on printer service to be ready'
-        /usr/bin/printer_ready
-        log 'Printer is ready'
-    fi
-}
-
-function start_pcscd (){
-	if [[ ${KASM_SVC_SMARTCARD:-1} == 1 ]]; then
-		log 'Starting pcscd'
-		if [[ $DEBUG == true ]]; then
-			pcscd --foreground --apdu --debug &
-		else
-			pcscd --foreground --apdu &
-		fi
-
-		KASM_PROCS['pcscd']=$!
-
-		if [[ $DEBUG == true ]]; then
-			echo -e "\n------------------ Started PC/SC daemon  ----------------------------"
-			echo "PC/SC daemon PID: ${KASM_PROCS['pcscd']}";
-		fi
-	fi
-}
-
-function start_smartcard (){
-	if [[ ${KASM_SVC_SMARTCARD:-1} == 1 ]]; then
-		log 'Starting smartcard service'
-
-		if [[ $DEBUG == true ]]; then
-				$STARTUPDIR/smartcard/kasm_smartcard_bridge --debug &
-		else
-				$STARTUPDIR/smartcard/kasm_smartcard_bridge &
-		fi
-
-		KASM_PROCS['kasm_smartcard']=$!
-
-		if [[ $DEBUG == true ]]; then
-			echo -e "\n------------------ Started Smartcard Service  ----------------------------"
-			echo "Kasm Smartcard PID: ${KASM_PROCS['kasm_smartcard']}";
-		fi
-	fi
-}
-
-function wait_on_smartcard (){
-	if [[ ${KASM_SVC_SMARTCARD:-1} == 1 && ${KASM_SMARTCARD_WAIT:-0} == 1 ]]; then
-		log 'Waiting on smartcard service to be ready'
-		/usr/bin/smartcard_ready
-		log 'Smartcard is ready'
-	fi
-}
-
-function custom_startup (){
-	custom_startup_script=/dockerstartup/custom_startup.sh
-	if [ -f "$custom_startup_script" ]; then
-		if [ ! -x "$custom_startup_script" ]; then
-			echo "${custom_startup_script}: not executable, exiting"
-			exit 1
-		fi
-
-		"$custom_startup_script" &
-		KASM_PROCS['custom_startup']=$!
-		log "Executed custom startup script."
-	fi
-}
-
-function start_nginx (){
-	local nginx_process="/usr/sbin/nginx"
-
-	if [ ! -x "$nginx_process" ]; then
-		log "${nginx_process} not found or not executable, skipping nginx startup" "WARNING"
-		return
-	fi
-
-	sudo mkdir -p /run/nginx
-	sudo rm -f /run/nginx.pid
-
-	if ! sudo "$nginx_process" -t; then
-		log "nginx configuration test failed, skipping nginx startup" "ERROR"
-		return
-	fi
-
-	sudo "$nginx_process" -g "daemon off;" &
-	KASM_PROCS['nginx']=$!
-	log "Started nginx."
-}
-
-function start_monitor (){
-	local monitor_process="/opt/monitor/bin/monitor"
-	local monitor_log="/home/kasm-user/monitor.log"
-
-	if [ ! -x "$monitor_process" ]; then
-		log "${monitor_process} not found or not executable, skipping monitor startup" "WARNING"
-		return
-	fi
-
-	if [ "$(id -un)" = "kasm-user" ]; then
-		(
-			cd "$HOME"
-			exec env "$monitor_process" >> "$monitor_log" 2>&1
-		) &
-	else
-		sudo -E -H -u kasm-user bash -lc "cd \"\$HOME\" && exec env \"$monitor_process\" >> \"$monitor_log\" 2>&1" &
-	fi
-
-	KASM_PROCS['monitor']=$!
-	log "Started monitor process. Logging to ${monitor_log}."
-}
-
 function ensure_recorder_running () {
     if [[ ${KASM_SVC_RECORDER:-0} != 1 ]]; then
         return
@@ -582,54 +267,6 @@ function ensure_recorder_terminates_gracefully () {
   done
 }
 
-function wait_for_egress_signal() {
-	egress_file="/dockerstartup/.egress_status"
-
-	while [ ! -f "$egress_file" ]; do
-		sleep 1
-	done
-
-	egress_status=$(cat $egress_file)
-
-	if [ "$egress_status" == "ready" ]; then
-		return
-	fi
-
-	if [ "$egress_status" == "error" ]; then
-		echo "Failed to establish egress gateway. Exiting..."
-		exit 0
-	fi
-}
-
-function wait_for_network_devices() {
-	while true; do
-		interfaces=$(ip -o link show | awk '!/lo:/ && !/tun/' | awk -F: '/^[0-9]+: / {print $2}' | awk '{print $1}' | sed 's/@.*//')
-		if [ -z "$interfaces" ]; then
-			sleep 1
-			continue
-		fi
-
-		for interface in $interfaces; do
-			# ignore eth* interfaces if egress gateway is enabled
-			if [[ $interface == eth* && -z $KASM_SVC_EGRESS ]]; then
-					return
-			fi
-
-			if [[ $interface == k-p-* ]]; then
-				wait_for_egress_signal
-
-				if [ -z "$KASM_PROFILE_LDR" ]; then
-					http_proxy="" https_proxy="" curl -k "https://${KASM_API_HOST}:${KASM_API_PORT}/api/set_kasm_session_status?token=${KASM_API_JWT}" -H 'Content-Type: application/json' -d '{"status": "running"}'
-				fi
-
-				return
-			fi
-		done
-
-		sleep 1
-	done
-}
-
 ############ END FUNCTION DECLARATIONS ###########
 
 if [[ $1 =~ -h|--help ]]; then
@@ -642,14 +279,6 @@ if [[ ${KASM_DEBUG:-0} == 1 ]]; then
     export DEBUG=true
     set -x
 fi
-
-# wait for any network interface other than loopback to be up
-# this is necessary because containers with egress gateways
-# have a custom network interface setup that might not be ready
-wait_for_network_devices
-
-# Syncronize user-space loaded persistent profiles
-pull_profile
 
 # should also source $STARTUPDIR/generate_container_user
 if [ -f $HOME/.bashrc ]; then
@@ -680,8 +309,6 @@ chmod 600 $PASSWD_PATH
 
 
 # start processes
-wait_on_printer
-wait_on_smartcard
 start_kasmvnc
 start_window_manager
 if [ -z ${PCM_AUDIO+x} ]; then
@@ -690,14 +317,6 @@ if [ -z ${PCM_AUDIO+x} ]; then
 else
     start_pcm_audio
 fi
-start_audio_in
-start_upload
-# start_gamepad
-profile_size_check &
-# start_webcam
-# start_printer
-# start_pcscd
-# start_smartcard
 
 STARTUP_COMPLETE=1
 
@@ -710,13 +329,6 @@ tail -f $HOME/.vnc/*$DISPLAY.log &
 
 KASMIP=$(hostname -i)
 log "Kasm User ${KASM_USER}(${KASM_USER_ID}) started container id ${HOSTNAME} with local IP address ${KASMIP}" "INFO"
-
-# start custom startup script
-custom_startup
-
-# start monitor service
-start_monitor
-start_nginx
 
 # Monitor Kasm Services
 sleep 3
@@ -765,52 +377,6 @@ do
                                         echo "Restarting Audio Server"
                                         start_pcm_audio
                                         ;;
-			 	kasm_audio_in)
-					echo "Audio In Service Failed"
-					# TODO: Needs work in python project to support auto restart
-					# start_audio_in
-					;;
-				upload_server)
-					echo "Restarting Upload Service"
-					# TODO: This will only work if both processes are killed, requires more work
-					start_upload
-					;;
-				kasm_gamepad)
-					echo "Gamepad Service Failed"
-					# TODO: Needs work in python project to support auto restart
-					# start_gamepad
-					;;
-				kasm_webcam)
-					echo "Webcam Service Failed"
-					# TODO: Needs work in python project to support auto restart
-					# start_webcam
-					;;
-				kasm_printer)
-					echo "Printer Service Failed"
-					# TODO: Needs work in python project to support auto restart
-					# start_printer
-					;;
-				pcscd)
-					echo "PC/SC daemon Failed"
-					# start_pcscd
-					;;
-				kasm_smartcard)
-					echo "Smartcard Service Failed"
-					# start_smartcard
-					;;
-				custom_script)
-					echo "The custom startup script exited."
-					# custom startup scripts track the target process on their own, they should not exit
-					custom_startup
-					;;
-				monitor)
-					log "Monitor process exited, restarting" "WARNING"
-					start_monitor
-					;;
-				nginx)
-					log "nginx exited, restarting" "WARNING"
-					start_nginx
-					;;
 				*)
 					echo "Unknown Service: $process"
 					;;

@@ -1,7 +1,47 @@
 import Docker from "dockerode"
 import { PassThrough } from "node:stream"
+import { drinode } from "../config"
 
 export const docker = new Docker()
+
+const STAT_IMAGE = "busybox"
+
+export type DriNode = { path: string; gid: number }
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+export async function detectDriNode(): Promise<DriNode | null> {
+  try {
+    await followProgress(await docker.pull(STAT_IMAGE))
+    const gid = await statDeviceGid(drinode, STAT_IMAGE)
+    console.log(`[sandbox] DRI available: ${drinode} (gid ${gid})`)
+    return { path: drinode, gid }
+  } catch {
+    console.log(`[sandbox] DRI not available: ${drinode} not found`)
+    return null
+  }
+}
+
+export async function waitForHealth(container: Docker.Container) {
+  const deadline = Date.now() + 60_000
+
+  while (Date.now() < deadline) {
+    const inspection = await container.inspect()
+    const healthStatus = inspection.State.Health?.Status
+
+    if (healthStatus === "healthy") return
+    if (healthStatus === "unhealthy")
+      throw new Error("Agent container became unhealthy")
+    if (!inspection.State.Running)
+      throw new Error("Agent container stopped before becoming healthy")
+
+    await sleep(1_000)
+  }
+
+  throw new Error("Timed out waiting for agent container health check")
+}
 
 export function followProgress(stream: NodeJS.ReadableStream): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -106,36 +146,17 @@ export async function cloneGithubRepo(container: Docker.Container, githubRepo: s
 const OPENCODE_READY = "opencode server listening on"
 
 export async function startOpencodeServer(container: Docker.Container, cwd: string): Promise<void> {
-  const exec = await container.exec({
-    Cmd: ["opencode", "serve", "--hostname", "0.0.0.0", "--port", "4096"],
-    AttachStdout: true,
-    AttachStderr: true,
-    WorkingDir: cwd,
-  })
+  const startScript = [
+    "bash", "-c",
+    `nohup /home/kasm-user/.opencode/bin/opencode serve --hostname 0.0.0.0 --port 4096 >/tmp/opencode.log 2>&1 &
+    for i in $(seq 1 30); do
+      grep -q '${OPENCODE_READY}' /tmp/opencode.log 2>/dev/null && exit 0
+      sleep 1
+    done
+    cat /tmp/opencode.log >&2
+    exit 1`,
+  ]
 
-  const stream = await exec.start({ Detach: false })
-
-  const stdoutPass = new PassThrough()
-  const stderrPass = new PassThrough()
-  stdoutPass.setEncoding("utf8")
-  stderrPass.setEncoding("utf8")
-  docker.modem.demuxStream(stream, stdoutPass, stderrPass)
-
-  await new Promise<void>((resolve, reject) => {
-    const onData = (chunk: string) => {
-      if (chunk.includes(OPENCODE_READY)) {
-        stdoutPass.off("data", onData)
-        stderrPass.off("data", onData)
-        stream.off("end", onEnd)
-        stream.resume()
-        resolve()
-      }
-    }
-    const onEnd = () => reject(new Error("opencode server exited before becoming ready"))
-
-    stdoutPass.on("data", onData)
-    stderrPass.on("data", onData)
-    stream.on("end", onEnd)
-    stream.on("error", reject)
-  })
+  const { exitCode, stderr } = await execContainer(container, startScript, cwd)
+  if (exitCode !== 0) throw new Error(`opencode server failed to start: ${stderr}`)
 }

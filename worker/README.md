@@ -1,6 +1,6 @@
-# Claude Worker Docker Image
+# PegaSwarm Worker Docker Image
 
-`pegasis0/claude-worker:latest`
+`pegasis0/pegaswarm-worker:latest`
 
 ## Image Hierarchy
 
@@ -13,68 +13,70 @@
   6. Reorganize desktop
   7. Change desktop background
 
-- `pegasis0/claude-worker:latest` - Built on top of `:base` with Claude Code and additional automation. Includes:
-  - Kasm VNC Server (custom fork to work in iframe)
-  - Ubuntu 22.04 LTS with XFCE Desktop Environment, fixed 1080p resolution
-  - Node.js 22.x LTS
-  - Screen record skill
-  - Discord notify skill
-  - Computer use MCP
-  - Chrome DevTools MCP
-  - Pre-installed Claude Code
-  - Docker in Docker
-  - Lightweight [`monitor`](../apps/monitor) daemon
+- `pegasis0/pegaswarm-worker:latest` - Built on top of `:base` via [`Dockerfile`](./Dockerfile). Includes:
+  - Kasm VNC Server (custom fork v1.5.6, patched to work in iframe without SSL)
+  - Ubuntu 22.04 LTS with XFCE Desktop Environment, fixed 1080p resolution at 15fps
+  - tmux, git, ripgrep, ffmpeg, build-essential
+  - GitHub CLI (`gh`), authenticated via `GITHUB_TOKEN` env var
+  - [opencode](https://opencode.ai) — the AI coding agent that runs inside the container
+  - [computer-use MCP](https://github.com/PegasisForever/computer-use) at `~/.local/bin/computer-use`
+  - Docker in Docker (from base image)
 
-## Usage
+## How It Works
 
-This image (`pegasis0/claude-worker:latest`) is intended to be used as a **starting point**. End users should build their own images on top of this to add their development tools, project dependencies, and custom configurations.
+The container is fully managed by the [`backend`](../apps/backend). `DockerAgent.ts` drives the full lifecycle:
+
+1. Pulls and creates the container (with optional GPU/DRI passthrough when `withDesktop` is set)
+2. Waits for the container health check to pass (KasmVNC ready)
+3. Gets the container's IP address
+4. Writes opencode auth credentials to `~/.local/share/opencode/auth.json`
+5. Clones the target GitHub repository via `gh repo clone`
+6. Starts an opencode HTTP server on port 4096 inside the container
+7. Sends the prompt via the opencode SDK and waits for a structured JSON response
+
+The container is ephemeral — it is removed after the agent task completes or fails.
 
 ## Container Initialization
 
-When the container starts, the [`monitor`](../apps/monitor) process initializes the workspace in this order:
+The container starts KasmVNC and the XFCE desktop environment via `vnc_startup.sh`. There is no additional init process; all agent setup (repo clone, opencode server start, prompt execution) is performed by the backend after the health check passes.
 
-1. It creates two tmux sessions: `claude` and `terminal`.
-2. It runs `source ~/setup.sh` inside the `claude` tmux session.
-3. It reads `claude` tmux session's current working directory and changes the `terminal` tmux session into the same directory.
-4. It starts Claude Code in the `claude` session, appending `CLAUDE_PROMPT` when provided.
+### Health Check
 
-For end-user customization, the most important hook is `~/setup.sh`. Build your own image on top of this one and replace that file to install dependencies, export environment variables, clone repositories, or prepare the workspace before Claude starts.
+`healthcheck.py` polls `~/vnc_startup.log` for `"Stream Connected:"` to confirm KasmVNC is fully ready. Once seen, it creates a flag file so subsequent checks pass immediately.
 
-## Environment Variables
+## Credentials
 
-| Variable                  | Description                                                                    |
-| ------------------------- | ------------------------------------------------------------------------------ |
-| `CLAUDE_CODE_OAUTH_TOKEN` | OAuth token for authenticating with Claude Code, get from `claude setup-token` |
-| `GITHUB_TOKEN`            | GitHub personal access token for repository operations                         |
-| `CLAUDE_PROMPT`           | Initial prompt to send to Claude Code on startup                               |
-| `CLAUDE_ONESHOT`          | If set, Claude runs in oneshot mode: output is piped to the orchestrator and the worker self-destructs when done |
-| `DISCORD_USER_ID`         | Discord user ID to notify on build completion                                  |
-| `DISCORD_WEBHOOK_URL`     | Discord webhook URL to send notifications to                                   |
+Credentials are injected by the backend at runtime — not pre-configured in the image:
+
+| Credential      | How provided                                           |
+| --------------- | ------------------------------------------------------ |
+| `GITHUB_TOKEN`  | Injected as an environment variable for `gh` CLI auth  |
+| `OPENCODE_AUTH` | Written to `~/.local/share/opencode/auth.json`         |
 
 ## Ports
 
-- `monitor` runs on port `51301` inside the container.
-- Kasm VNC Server runs on port `6901` inside the container.
-- A nginx server runs on port `51300` inside the container.
-  - reverse proxies `/monitor` to internal port `51301`
-  - reverse proxies everything else to internal port `6901`
+- KasmVNC runs on port `6901` inside the container (websocket, no SSL, basic auth disabled)
+- opencode server runs on port `4096` when started by the backend
 
-You only need to expose the port `51300` to the outside world.
+## Build
+
+```bash
+cd worker
+bash build.sh
+```
 
 ## Run Standalone
 
-This container is supposed to be started by [`backend`](../apps/backend). However, you can run it standalone for development purposes.
+This container is intended to be managed by [`backend`](../apps/backend). For manual testing you can start it with:
 
 ```bash
 docker run --rm -d \
   --shm-size=512m \
-  -p 51300:51300 \
   --privileged \
-  -e CLAUDE_CODE_OAUTH_TOKEN=sk-ant-xxx \
-  # more environment variables...
-  pegasis0/claude-worker:latest
+  -e GITHUB_TOKEN=ghp_xxx \
+  pegasis0/pegaswarm-worker:latest
 ```
 
 Note: `--privileged` is required for Docker in Docker.
 
-After the container is running, you can access the desktop at `http://localhost:51300/`.
+After the container is running, the desktop is accessible at `http://<container-ip>:6901/`.
