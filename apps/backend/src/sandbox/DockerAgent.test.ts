@@ -17,7 +17,6 @@ describe("dockerAgent", () => {
       if (!githubToken) throw new Error("GITHUB_TOKEN env var is required")
 
       const result = await dockerAgent({
-        withDesktop: false,
         githubRepo: "octocat/Hello-World",
         prompt: "List the files in this repository.",
         schema: z.object({ files: z.array(z.string()) }),

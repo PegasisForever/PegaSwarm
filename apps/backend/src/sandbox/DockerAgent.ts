@@ -19,7 +19,7 @@ const OPENCODE_AUTH_PATH = "~/.local/share/opencode/auth.json"
 const driNodeDetection = detectDriNode()
 
 export async function dockerAgent<T>(params: AgentParams<T>): Promise<T> {
-  const driNode = params.withDesktop ? await driNodeDetection : null
+  const driNode = await driNodeDetection
 
   const env = [
     `GITHUB_TOKEN=${params.credentials.GITHUB_TOKEN}`,

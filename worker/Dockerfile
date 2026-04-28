@@ -14,17 +14,6 @@ RUN wget https://github.com/PegasisForever/KasmVNC/releases/download/v1.5.6/kasm
     sudo env DEBIAN_FRONTEND=noninteractive dpkg --force-confdef --force-confold -i kasmvncserver_1.5.6-1_amd64.deb && \
     rm kasmvncserver_1.5.6-1_amd64.deb
 
-# patched vnc_startup.sh and config to not use ssl
-COPY vnc_startup.sh /dockerstartup/vnc_startup.sh
-COPY kasmvnc.yaml /etc/kasmvnc/kasmvnc.yaml
-
-ENV PATH="/home/kasm-user/.local/bin:$PATH"
-
-# set default resolution and frame rate, and disable basic auth
-ENV VNC_RESOLUTION=1920x1080
-ENV MAX_FRAME_RATE=15
-ENV VNCOPTIONS="${VNCOPTIONS} -disableBasicAuth"
-
 # GH CLI
 # auth using GITHUB_TOKEN
 RUN (type -p wget >/dev/null || (sudo apt update && sudo apt install wget -y)) \
@@ -37,10 +26,6 @@ RUN (type -p wget >/dev/null || (sudo apt update && sudo apt install wget -y)) \
     && sudo apt update \
     && sudo apt install gh -y
 
-# kasm docker cleans /tmp on startup, we need to wait until the flag disappears
-RUN sudo rm -rf /tmp/*
-RUN touch /tmp/monitor_flag
-
 # opencode
 RUN curl -fsSL https://opencode.ai/install | bash
 
@@ -49,6 +34,22 @@ RUN mkdir -p ~/.local/bin/ && \
     curl -L -o ~/.local/bin/computer-use \
     https://github.com/PegasisForever/computer-use/releases/latest/download/computer-use-linux-x86_64 && \
     chmod +x ~/.local/bin/computer-use
+
+# patched vnc_startup.sh and config to not use ssl
+COPY vnc_startup.sh /dockerstartup/vnc_startup.sh
+COPY kasmvnc.yaml /etc/kasmvnc/kasmvnc.yaml
+
+ENV PATH="/home/kasm-user/.local/bin:$PATH"
+
+# set default resolution and frame rate, and disable basic auth
+ENV VNC_RESOLUTION=1920x1080
+ENV MAX_FRAME_RATE=15
+ENV VNCOPTIONS="${VNCOPTIONS} -disableBasicAuth"
+
+
+# kasm docker cleans /tmp on startup, we need to wait until the flag disappears
+RUN sudo rm -rf /tmp/*
+RUN touch /tmp/monitor_flag
 
 # General config
 RUN sudo usermod --shell /bin/bash kasm-user

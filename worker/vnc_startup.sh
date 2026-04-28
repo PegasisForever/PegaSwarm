@@ -11,11 +11,6 @@ log () {
         LOG_LEVEL="${2:-DEBUG}"
         INGEST_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
         echo "${INGEST_DATE} ${LOG_LEVEL} (${APP_NAME}): $1"
-        if [ ! -z "${KASM_API_JWT}" ]  && [ ! -z "${KASM_API_HOST}" ]  && [ ! -z "${KASM_API_PORT}" ]; then
-            set +e
-            http_proxy="" https_proxy="" curl https://${KASM_API_HOST}:${KASM_API_PORT}/api/kasm_session_log?token=${KASM_API_JWT} --max-time 1 -X POST -H 'Content-Type: application/json' -d '[{ "host": "'"${KASM_ID}"'", "application": "Session", "ingest_date": "'"${INGEST_DATE}"'", "message": "'"$1"'", "levelname": "'"${LOG_LEVEL}"'", "process": "'"${APP_NAME}"'", "kasm_user_name": "'"${KASM_USER_NAME}"'", "kasm_id": "'"${KASM_ID}"'" }]' -k -s
-            set -e
-        fi
     fi
 }
 
@@ -156,116 +151,6 @@ function start_window_manager (){
         fi
 }
 
-function start_audio_out_websocket (){
-	if [[ ${KASM_SVC_AUDIO:-1} == 1 ]]; then
-		log 'Starting audio websocket server'
-		$STARTUPDIR/jsmpeg/kasm_audio_out-linux kasmaudio 8081 4901 ${HOME}/.vnc/self.pem ${HOME}/.vnc/self.pem "kasm_user:$VNC_PW"  &
-
-		KASM_PROCS['kasm_audio_out_websocket']=$!
-
-		if [[ $DEBUG == true ]]; then
-		  echo -e "\n------------------ Started Audio Out Websocket  ----------------------------"
-		  echo "Kasm Audio Out Websocket PID: ${KASM_PROCS['kasm_audio_out_websocket']}";
-		fi
-	fi
-}
-
-function start_audio_out (){
-	if [[ ${KASM_SVC_AUDIO:-1} == 1 ]]; then
-		log 'Starting audio server'
-
-        if [ "${START_PULSEAUDIO:-0}" == "1" ] ;
-        then
-            echo "Starting Pulse"
-            HOME=/var/run/pulse pulseaudio --start
-        fi
-
-		if [[ $DEBUG == true ]]; then
-			echo 'Starting audio service in debug mode'
-			HOME=/var/run/pulse no_proxy=127.0.0.1 ffmpeg -f pulse -fragment_size ${PULSEAUDIO_FRAGMENT_SIZE:-2000} -ar 44100 -i default -f mpegts -correct_ts_overflow 0 -codec:a mp2 -b:a 128k -ac 1 -muxdelay 0.001 http://127.0.0.1:8081/kasmaudio &
-			KASM_PROCS['kasm_audio_out']=$!
-		else
-			echo 'Starting audio service'
-			HOME=/var/run/pulse no_proxy=127.0.0.1 ffmpeg -v verbose -f pulse -fragment_size ${PULSEAUDIO_FRAGMENT_SIZE:-2000} -ar 44100 -i default -f mpegts -correct_ts_overflow 0 -codec:a mp2 -b:a 128k -ac 1 -muxdelay 0.001 http://127.0.0.1:8081/kasmaudio > /dev/null 2>&1 &
-			KASM_PROCS['kasm_audio_out']=$!
-			echo -e "\n------------------ Started Audio Out  ----------------------------"
-			echo "Kasm Audio Out PID: ${KASM_PROCS['kasm_audio_out']}";
-		fi
-	fi
-}
-
-function start_pcm_audio (){
-        if [[ ${KASM_SVC_AUDIO:-1} == 1 ]]; then
-                log 'Starting audio out'
-            if [ "${START_PULSEAUDIO:-0}" == "1" ] ;
-            then
-                echo "Starting Pulse"
-                HOME=/var/run/pulse pulseaudio --start
-            fi
-                /opt/audio/start kasmaudio 4901 ${HOME}/.vnc/self.pem ${HOME}/.vnc/self.pem "kasm_user:$VNC_PW" &
-
-                KASM_PROCS['kasm_audio_server']=$!
-
-                if [[ $DEBUG == true ]]; then
-                  echo -e "\n------------------ Started Audio Server  ----------------------------"
-                  echo "Kasm Audio Server PID: ${KASM_PROCS['kasm_audio_server']}";
-                fi
-        fi
-}
-
-function ensure_recorder_running () {
-    if [[ ${KASM_SVC_RECORDER:-0} != 1 ]]; then
-        return
-    fi
-
-    local kasm_recorder_process="/dockerstartup/recorder/kasm_recorder_service"
-    local kasm_recorder_ack="/tmp/kasm_recorder.ack"
-
-	if [[ -f "$kasm_recorder_ack" ]]; then
-        local ack_user=$(stat -c '%U' $kasm_recorder_ack)
-        if [[ "$ack_user" == "kasm-recorder" ]]; then
-            SECONDS=0  #SECONDS is a built in bash variable that is incremented approximately every second
-            kasm_recorder_pid=""
-        fi
-    fi
-
-    local recorder_pid=$(pgrep -f "^$kasm_recorder_process") || true
-
-    if [[ -z $kasm_recorder_pid ]]; then
-        # This leverages the outside while loop that calls this function to provider checking ever x seconds.
-        if [[ -z $recorder_pid ]] && (( $SECONDS > 15 )); then
-            log "$kasm_recorder_process: not started, exiting" "ERROR"
-            exit 0
-        fi
-
-        kasm_recorder_pid=$recorder_pid
-    else
-        if [[ -z $recorder_pid ]]; then
-            log "$kasm_recorder_process: not running, exiting" "ERROR"
-            exit 0
-        fi
-
-        recorder_user=$(ps -p $recorder_pid -o user=)
-        if [[ $recorder_user != "kasm-recorder" ]]; then
-            log "$kasm_recorder_process: not running as kasm-recorder, exiting" "ERROR"
-            exit 0
-        fi
-    fi
-}
-
-function ensure_recorder_terminates_gracefully () {
-  local kasm_recorder_process="/dockerstartup/recorder/kasm_recorder_service"
-
-  while true
-  do
-    recorder_pid=$(pgrep -f "$kasm_recorder_process") || true
-    if [[ -z $recorder_pid ]]; then
-      break
-    fi
-
-    sleep 1
-  done
-}
 
 ############ END FUNCTION DECLARATIONS ###########
 
@@ -307,19 +192,11 @@ echo -e "${VNC_PW}\n${VNC_PW}\n" | kasmvncpasswd -u kasm_user -wo
 echo -e "${VNC_PW}\n${VNC_PW}\n" | kasmvncpasswd -u kasm_viewer -r
 chmod 600 $PASSWD_PATH
 
-
 # start processes
 start_kasmvnc
 start_window_manager
-if [ -z ${PCM_AUDIO+x} ]; then
-    start_audio_out_websocket
-    start_audio_out
-else
-    start_pcm_audio
-fi
 
 STARTUP_COMPLETE=1
-
 
 ## log connect options
 echo -e "\n\n------------------ KasmVNC environment started ------------------"
@@ -355,36 +232,14 @@ do
 					;;
 				window_manager)
 					log "Window manager crashed, restarting" "WARNING"
-
-					if [[ ${KASM_SVC_RECORDER:-0} == 1 ]]; then
-						log "Waiting for recorder service to upload all pending recordings"
-						ensure_recorder_terminates_gracefully
-						log "Recorder service has terminated, exiting container" "ERROR"
-						exit 1
-					fi
-
 					start_window_manager
 					;;
-				kasm_audio_out_websocket)
-					echo "Restarting Audio Out Websocket Service"
-					start_audio_out_websocket
-					;;
-				kasm_audio_out)
-					echo "Restarting Audio Out Service"
-					start_audio_out
-					;;
-                                kasm_audio_server)
-                                        echo "Restarting Audio Server"
-                                        start_pcm_audio
-                                        ;;
 				*)
 					echo "Unknown Service: $process"
 					;;
 			esac
 		fi
 	done
-
-	ensure_recorder_running
 
 	sleep 3
 done

@@ -9,7 +9,6 @@ export type AgentCredentials = {
 }
 
 export type AgentParams<T> = {
-    withDesktop: boolean
     githubRepo: string
     prompt: string
     schema: z.ZodType<T>
