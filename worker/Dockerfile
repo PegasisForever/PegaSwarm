@@ -1,0 +1,64 @@
+FROM pegasis0/claude-worker:base
+
+USER kasm-user
+
+RUN sudo apt-get update && sudo apt-get install -y \
+    tmux \
+    build-essential \
+    git \
+    ripgrep \
+    ffmpeg
+
+# patched kasmvncserver for running in iframe & default local scaling
+RUN wget https://github.com/PegasisForever/KasmVNC/releases/download/v1.5.6/kasmvncserver_1.5.6-1_amd64.deb && \
+    sudo env DEBIAN_FRONTEND=noninteractive dpkg --force-confdef --force-confold -i kasmvncserver_1.5.6-1_amd64.deb && \
+    rm kasmvncserver_1.5.6-1_amd64.deb
+
+# patched vnc_startup.sh and config to not use ssl
+COPY vnc_startup.sh /dockerstartup/vnc_startup.sh
+COPY kasmvnc.yaml /etc/kasmvnc/kasmvnc.yaml
+
+ENV PATH="/home/kasm-user/.local/bin:$PATH"
+
+# set default resolution and frame rate, and disable basic auth
+ENV VNC_RESOLUTION=1920x1080
+ENV MAX_FRAME_RATE=15
+ENV VNCOPTIONS="${VNCOPTIONS} -disableBasicAuth"
+
+# GH CLI
+# auth using GITHUB_TOKEN
+RUN (type -p wget >/dev/null || (sudo apt update && sudo apt install wget -y)) \
+    && sudo mkdir -p -m 755 /etc/apt/keyrings \
+    && out=$(mktemp) && wget -nv -O$out https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+    && cat $out | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg > /dev/null \
+    && sudo chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+    && sudo mkdir -p -m 755 /etc/apt/sources.list.d \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null \
+    && sudo apt update \
+    && sudo apt install gh -y
+
+# kasm docker cleans /tmp on startup, we need to wait until the flag disappears
+RUN sudo rm -rf /tmp/*
+RUN touch /tmp/monitor_flag
+
+# opencode
+RUN curl -fsSL https://opencode.ai/install | bash
+
+# computer use mcp
+RUN mkdir -p ~/.local/bin/ && \
+    curl -L -o ~/.local/bin/computer-use \
+    https://github.com/PegasisForever/computer-use/releases/latest/download/computer-use-linux-x86_64 && \
+    chmod +x ~/.local/bin/computer-use
+
+# General config
+RUN sudo usermod --shell /bin/bash kasm-user
+COPY --chown=kasm-user:kasm-user tmux.conf /home/kasm-user/.tmux.conf
+COPY --chown=kasm-user:kasm-user bashrc /home/kasm-user/.bashrc
+RUN rm /home/kasm-user/.bash_history
+RUN rm -rf /home/kasm-user/.vnc
+
+ENV PEGASWARM=1
+
+COPY --chown=kasm-user:kasm-user healthcheck.py /home/kasm-user/healthcheck.py
+HEALTHCHECK --interval=1s --timeout=3s --start-period=30s --retries=3 \
+  CMD python3 /home/kasm-user/healthcheck.py
