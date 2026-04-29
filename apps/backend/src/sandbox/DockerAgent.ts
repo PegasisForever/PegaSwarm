@@ -1,6 +1,6 @@
 import { isProduction } from "../config"
 import type { AgentParams } from "./AgentParams"
-import { runOpencodePrompt } from "./opencodeutils"
+import { OpencodeSession } from "./opencodeutils"
 import {
   cloneGithubRepo,
   detectDriNode,
@@ -53,13 +53,13 @@ export async function dockerAgent<T>(params: AgentParams<T>): Promise<T> {
       HOME_DIR,
     )
     await startOpencodeServer(container, repoDir)
-    const response = await runOpencodePrompt(
+    const session = new OpencodeSession(
       `http://${containerIp}:4096`,
-      params.prompt,
       params.modelID,
       params.providerID,
-      params.schema,
     )
+    await session.init()
+    const response = await session.prompt(params.prompt, params.schema)
 
     return response
   } finally {

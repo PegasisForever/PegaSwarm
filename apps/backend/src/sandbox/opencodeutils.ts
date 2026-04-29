@@ -8,55 +8,87 @@ function extractJson(text: string): string {
   return match?.[1]?.trim() ?? text.trim()
 }
 
-export async function runOpencodePrompt<T>(
-  baseUrl: string,
-  prompt: string,
-  modelID: string,
-  providerID: string,
-  schema: z.ZodType<T>,
-): Promise<T> {
-  const client = createOpencodeClient({ baseUrl })
+type OpencodeClient = ReturnType<typeof createOpencodeClient>
 
-  const { data: session, error: sessionError } = await client.session.create()
-  if (!session)
-    throw new Error(`Failed to create session: ${JSON.stringify(sessionError)}`)
+export class OpencodeSession {
+  private client: OpencodeClient
+  private sessionId: string | null = null
+  private modelID: string
+  private providerID: string
 
-  const jsonSchema = JSON.stringify(z.toJSONSchema(schema), null, 2)
-  const initialPrompt = `${prompt}\n\nRespond with JSON matching this schema:\n\`\`\`json\n${jsonSchema}\n\`\`\``
-
-  let lastParseError: string | null = null
-
-  for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
-    const messageText =
-      attempt === 0
-        ? initialPrompt
-        : `Your previous response could not be parsed. Error: ${lastParseError}\n\nPlease respond with valid JSON matching the schema.`
-
-    const { data: result, error: promptError } = await client.session.prompt({
-      path: { id: session.id },
-      body: {
-        model: { providerID, modelID },
-        parts: [{ type: "text", text: messageText }],
-      },
-    })
-    if (!result)
-      throw new Error(`Failed to send prompt: ${JSON.stringify(promptError)}`)
-
-    const rawText = result.parts
-      .filter((p) => p.type === "text")
-      .map((p) => p.text)
-      .join("")
-
-    try {
-      const parsed = schema.safeParse(JSON.parse(extractJson(rawText)))
-      if (parsed.success) return parsed.data
-      lastParseError = JSON.stringify(parsed.error.issues)
-    } catch (e) {
-      lastParseError = e instanceof Error ? e.message : String(e)
-    }
+  constructor(
+    baseUrl: string,
+    modelID: string,
+    providerID: string,
+  ) {
+    this.client = createOpencodeClient({ baseUrl })
+    this.modelID = modelID
+    this.providerID = providerID
   }
 
-  throw new Error(
-    `Failed to get valid structured output after ${MAX_RETRIES} attempts. Last error: ${lastParseError}`,
-  )
+  async init(sessionId?: string): Promise<string> {
+    if (sessionId) {
+      const { data, error } = await this.client.session.get({
+        path: { id: sessionId },
+      })
+      if (!data)
+        throw new Error(
+          `Session "${sessionId}" not found: ${JSON.stringify(error)}`,
+        )
+      this.sessionId = sessionId
+    } else {
+      const { data: session, error: sessionError } =
+        await this.client.session.create()
+      if (!session)
+        throw new Error(
+          `Failed to create session: ${JSON.stringify(sessionError)}`,
+        )
+      this.sessionId = session.id
+    }
+    return this.sessionId
+  }
+
+  async prompt<T>(userPrompt: string, schema: z.ZodType<T>): Promise<T> {
+    if (!this.sessionId) throw new Error("Session not initialized. Call init() first.")
+
+    const jsonSchema = JSON.stringify(z.toJSONSchema(schema), null, 2)
+    const initialPrompt = `${userPrompt}\n\nRespond with JSON matching this schema:\n\`\`\`json\n${jsonSchema}\n\`\`\``
+
+    let lastParseError: string | null = null
+
+    for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+      const messageText =
+        attempt === 0
+          ? initialPrompt
+          : `Your previous response could not be parsed. Error: ${lastParseError}\n\nPlease respond with valid JSON matching the schema:\n\`\`\`json\n${jsonSchema}\n\`\`\``
+
+      const { data: result, error: promptError } =
+        await this.client.session.prompt({
+          path: { id: this.sessionId },
+          body: {
+            model: { providerID: this.providerID, modelID: this.modelID },
+            parts: [{ type: "text", text: messageText }],
+          },
+        })
+      if (!result)
+        throw new Error(`Failed to send prompt: ${JSON.stringify(promptError)}`)
+
+      const rawText = result.parts
+        .filter((p) => p.type === "text")
+        .map((p) => p.text)
+        .join("")
+
+      try {
+        const parsed = schema.safeParse(JSON.parse(extractJson(rawText)))
+        if (parsed.success) return parsed.data
+        lastParseError = JSON.stringify(parsed.error.issues)
+      } catch (e) {
+        lastParseError = e instanceof Error ? e.message : String(e)
+      }
+    }
+
+    throw new Error(
+      `Failed to get valid structured output after ${MAX_RETRIES} attempts. Last error: ${lastParseError}`,
+    )
+  }
 }
