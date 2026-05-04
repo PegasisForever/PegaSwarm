@@ -59,7 +59,7 @@ export async function dockerAgent<T>(params: AgentParams<T>): Promise<T> {
       params.providerID,
     )
     await session.init()
-    const response = await session.prompt(params.prompt, params.schema)
+    const response = await session.prompt(params.prompt, params.schema, params.doubleCheck)
 
     return response
   } finally {

@@ -1,5 +1,6 @@
 import { createOpencodeClient } from "@opencode-ai/sdk"
 import { z } from "zod"
+import { AgentFeedbackSchema } from "./AgentParams"
 
 const MAX_RETRIES = 5
 
@@ -16,11 +17,7 @@ export class OpencodeSession {
   private modelID: string
   private providerID: string
 
-  constructor(
-    baseUrl: string,
-    modelID: string,
-    providerID: string,
-  ) {
+  constructor(baseUrl: string, modelID: string, providerID: string) {
     this.client = createOpencodeClient({ baseUrl })
     this.modelID = modelID
     this.providerID = providerID
@@ -48,8 +45,12 @@ export class OpencodeSession {
     return this.sessionId
   }
 
-  async prompt<T>(userPrompt: string, schema: z.ZodType<T>): Promise<T> {
-    if (!this.sessionId) throw new Error("Session not initialized. Call init() first.")
+  private async promptInner<T>(
+    userPrompt: string,
+    schema: z.ZodType<T>,
+  ): Promise<T> {
+    if (!this.sessionId)
+      throw new Error("Session not initialized. Call init() first.")
 
     const jsonSchema = JSON.stringify(z.toJSONSchema(schema), null, 2)
     const initialPrompt = `${userPrompt}\n\nRespond with JSON matching this schema:\n\`\`\`json\n${jsonSchema}\n\`\`\``
@@ -90,5 +91,26 @@ export class OpencodeSession {
     throw new Error(
       `Failed to get valid structured output after ${MAX_RETRIES} attempts. Last error: ${lastParseError}`,
     )
+  }
+
+  async prompt<T>(
+    userPrompt: string,
+    schema: z.ZodType<T>,
+    doubleCheck: boolean,
+  ): Promise<T> {
+    let response = await this.promptInner(userPrompt, schema)
+
+    if (doubleCheck) {
+      const doubleCheckPrompt = `Double check your previous response and make sure it is correct.\n\nOriginal prompt: ${userPrompt}`
+      response = await this.promptInner(doubleCheckPrompt, schema)
+    }
+    const feedbacks = await this.promptInner(
+      `Provide feedback for the instructions, is instructions clear about the task? (this is not about the code, about the instructions)`,
+      AgentFeedbackSchema,
+    )
+
+    console.log("feedbacks", feedbacks)
+
+    return response
   }
 }

@@ -1,20 +1,26 @@
-import { type z } from "zod"
+import { z } from "zod"
 
 export type AgentCredentials = {
-    // GitHub personal access token for repository operations
-    GITHUB_TOKEN: string
+  // GitHub personal access token for repository operations
+  GITHUB_TOKEN: string
 
-    // content of ~/.local/share/opencode/auth.json
-    OPENCODE_AUTH: string
+  // content of ~/.local/share/opencode/auth.json
+  OPENCODE_AUTH: string
 }
 
 export type AgentParams<T> = {
-    githubRepo: string
-    prompt: string
-    schema: z.ZodType<T>
-    
-    modelID: string
-    providerID: string
+  githubRepo: string
+  prompt: string
+  schema: z.ZodType<T>
 
-    credentials: AgentCredentials
+  modelID: string
+  providerID: string
+
+  doubleCheck: boolean
+
+  credentials: AgentCredentials
 }
+
+export const AgentFeedbackSchema = z.object({
+  feedbacks: z.array(z.string()),
+})
