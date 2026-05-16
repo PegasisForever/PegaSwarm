@@ -1,4 +1,4 @@
-import { describe, it, expect } from "bun:test"
+import { describe, it, expect } from "vitest"
 import { z } from "zod"
 import { readFile } from "node:fs/promises"
 import { homedir } from "node:os"
@@ -31,7 +31,7 @@ describe("dockerAgent", () => {
 
       expect(result.files).toEqual(["README"])
     },
-    { timeout: 60 * 1000 },
+    60 * 1000,
   )
 
   it(
@@ -60,6 +60,6 @@ describe("dockerAgent", () => {
       expect(result.width).toEqual(1920)
       expect(result.height).toEqual(1080)
     },
-    { timeout: 60 * 1000 },
+    60 * 1000,
   )
 })

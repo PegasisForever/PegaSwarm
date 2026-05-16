@@ -2,3 +2,7 @@ node_modules
 .turbo
 dist
 .git
+.nitro
+.output
+.yarn/cache
+.yarn/install-state.gz

@@ -16,7 +16,7 @@ export const bot = new Chat({
   state: createMemoryState(),
 })
 
-bot.initialize()
+void bot.initialize()
 
 bot.onNewMessage(/@pegaswarm/i, async (thread, message) => {
   console.log("new message")
@@ -26,7 +26,7 @@ bot.onNewMessage(/@pegaswarm/i, async (thread, message) => {
 })
 
 bot.onSubscribedMessage(async (thread, message) => {
-  console.log("subscribed message", thread)
+  console.log("subscribed message")
   await thread.createSentMessageFromMessage(message).addReaction("👀")
   await thread.post("message received")
   await bot.channel(thread.channelId).post("new thread!")

@@ -1,4 +1,7 @@
 node_modules
 dist
 .turbo
-bun.lock
+yarn.lock
+.yarn
+.nitro
+.output

@@ -9,10 +9,12 @@
     }
   },
   "scripts": {
-    "dev": "bun --watch src/index.ts",
-    "build": "bun build src/index.ts --outdir dist --target bun --sourcemap --external cpu-features",
+    "dev": "dotenvx run --quiet --ignore=MISSING_ENV_FILE -- nitro dev",
+    "build": "nitro build",
+    "preview": "dotenvx run --quiet --ignore=MISSING_ENV_FILE -- node .output/server/index.mjs",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src --ext .ts"
+    "lint": "eslint src --ext .ts",
+    "test": "dotenvx run --quiet --ignore=MISSING_ENV_FILE -- vitest run"
   },
   "dependencies": {
     "@chat-adapter/linear": "^4.28.1",
@@ -22,11 +24,18 @@
     "@trpc/server": "^11.12.0",
     "@types/dockerode": "^4.0.1",
     "chat": "^4.28.1",
-    "dockerode": "^4.0.9",
-    "trpc-bun-adapter": "^1.3.0",
+    "dockerode": "^5.0.0",
+    "fastify": "^5.2.1",
+    "srvx": "^0.11.15",
+    "workflow": "4.2.4",
     "zod": "^4.3.6"
   },
   "devDependencies": {
-    "@types/bun": "^1.3.10"
+    "@dotenvx/dotenvx": "^1.66.0",
+    "eslint": "^9",
+    "nitro": "npm:nitro@latest",
+    "rollup": "^4.60.2",
+    "typescript": "^5.9.3",
+    "vitest": "^2.1.8"
   }
 }
