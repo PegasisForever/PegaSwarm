@@ -45,7 +45,7 @@ describe("dockerAgent", () => {
       if (!githubToken) throw new Error("GITHUB_TOKEN env var is required")
 
       const result = await dockerAgent({
-        doubleCheck: true,
+        doubleCheck: false,
         githubRepo: "octocat/Hello-World",
         prompt: "what is the screen resolution on this machine?",
         schema: z.object({ width: z.number(), height: z.number() }),
