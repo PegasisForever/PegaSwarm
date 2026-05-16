@@ -104,8 +104,8 @@ export class OpencodeSession {
       const doubleCheckPrompt = `Double check your previous response and make sure it is correct.\n\nOriginal prompt: ${userPrompt}`
       response = await this.promptInner(doubleCheckPrompt, schema)
     }
-    this.promptInner(
-      `Provide feedback for the instructions, is instructions clear about the task? (this is not about the code, about the instructions)`,
+    await this.promptInner(
+      `Provide feedback for the instructions of the task above, is instructions clear about the task? (this is not about the code, about the instructions)`,
       AgentFeedbackSchema,
     ).then(result => {
       console.log("feedbacks", result.feedbacks)

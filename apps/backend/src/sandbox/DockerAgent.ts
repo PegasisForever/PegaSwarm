@@ -23,6 +23,7 @@ export async function dockerAgent<T>(params: AgentParams<T>): Promise<T> {
 
   const env = [
     `GITHUB_TOKEN=${params.credentials.GITHUB_TOKEN}`,
+    `DISPLAY=:1`,
     ...(driNode ? [`DRINODE=${driNode.path}`, "HW3D=1"] : []),
   ]
 
@@ -63,6 +64,6 @@ export async function dockerAgent<T>(params: AgentParams<T>): Promise<T> {
 
     return response
   } finally {
-    await container.remove({ force: true })
+    // await container.remove({ force: true })
   }
 }
