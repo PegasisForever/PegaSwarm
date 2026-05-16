@@ -64,6 +64,6 @@ export async function dockerAgent<T>(params: AgentParams<T>): Promise<T> {
 
     return response
   } finally {
-    // await container.remove({ force: true })
+    await container.remove({ force: true })
   }
 }
