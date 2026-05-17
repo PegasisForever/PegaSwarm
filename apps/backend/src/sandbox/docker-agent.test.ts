@@ -1,7 +1,5 @@
 import { describe, it, expect } from "vitest"
 import { z } from "zod"
-import { readFile } from "node:fs/promises"
-import { homedir } from "node:os"
 import { dockerAgent } from "./docker-agent"
 
 
@@ -9,10 +7,8 @@ describe("dockerAgent", () => {
   it(
     "runs a prompt inside a real container and returns structured output",
     async () => {
-      const opencodeAuth = await readFile(
-        `${homedir()}/.local/share/opencode/auth.json`,
-        "utf8",
-      )
+      const opencodeAuth = process.env.OPENCODE_AUTH
+      if (!opencodeAuth) throw new Error("OPENCODE_AUTH env var is required")
       const githubToken = process.env.GITHUB_TOKEN
       if (!githubToken) throw new Error("GITHUB_TOKEN env var is required")
 
@@ -38,10 +34,8 @@ describe("dockerAgent", () => {
   it(
     "has access to display environment",
     async () => {
-      const opencodeAuth = await readFile(
-        `${homedir()}/.local/share/opencode/auth.json`,
-        "utf8",
-      )
+      const opencodeAuth = process.env.OPENCODE_AUTH
+      if (!opencodeAuth) throw new Error("OPENCODE_AUTH env var is required")
       const githubToken = process.env.GITHUB_TOKEN
       if (!githubToken) throw new Error("GITHUB_TOKEN env var is required")
 

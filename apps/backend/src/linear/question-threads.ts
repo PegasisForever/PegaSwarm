@@ -57,8 +57,13 @@ export class QuestionThreadSession {
 
   async createQuestionThread(content: string): Promise<{ threadId: string }> {
     const sent = await bot.channel(this.linearChannelId).post(content)
-    const threadId = sent.threadId
-    if (!threadId) throw new Error("channel.post returned no threadId")
+    if (!sent.id) throw new Error("channel.post returned no message id")
+    // channel.post creates a new root comment on the Linear issue. SentMessage.threadId
+    // reports the issue-level thread (where the comment was posted), but for our
+    // purposes the "question thread" is the *replies* under this new comment. Construct
+    // its threadId in the chat-sdk linear adapter format: linear:{issueId}:c:{commentId}.
+    const issueId = this.linearChannelId.replace(/^linear:/, "")
+    const threadId = `linear:${issueId}:c:${sent.id}`
     await bot.thread(threadId).subscribe()
     this.openThreads.set(threadId, { resolved: false })
     sessionsByThreadId.set(threadId, this)
@@ -72,9 +77,10 @@ export class QuestionThreadSession {
 
   async resolveQuestionThread(threadId: string, decisionSummary: string): Promise<void> {
     this.assertOwnsThread(threadId)
-    await bot.thread(threadId).post(decisionSummary)
+    const sent = await bot.thread(threadId).post(decisionSummary)
+    if (!sent.id) throw new Error("post returned no message id")
     const linearCommentId = extractLinearCommentId(threadId)
-    await linearClient.commentResolve(linearCommentId)
+    await linearClient.commentResolve(linearCommentId, { resolvingCommentId: sent.id })
     const entry = this.openThreads.get(threadId)
     if (entry) entry.resolved = true
     sessionsByThreadId.delete(threadId)

@@ -29,6 +29,7 @@ export async function dockerAgent<T>(params: AgentParams<T>): Promise<T> {
   const env = [
     `GITHUB_TOKEN=${params.credentials.GITHUB_TOKEN}`,
     `DISPLAY=:1`,
+    `TZ=${process.env.TZ}`,
     ...(driNode ? [`DRINODE=${driNode.path}`, "HW3D=1"] : []),
   ]
 
@@ -56,7 +57,7 @@ export async function dockerAgent<T>(params: AgentParams<T>): Promise<T> {
     await writeContainerFile(
       container,
       OPENCODE_AUTH_PATH,
-      params.credentials.OPENCODE_AUTH,
+      Buffer.from(params.credentials.OPENCODE_AUTH, "base64").toString("utf8"),
       HOME_DIR,
     )
     if (session.mcpToken) {
@@ -84,7 +85,11 @@ export async function dockerAgent<T>(params: AgentParams<T>): Promise<T> {
     )
     await startOpencodeServer(container, repoDir)
     await session.init(`http://${containerIp}:4096`)
-    const response = await session.prompt(params.prompt, params.schema, params.doubleCheck)
+    const response = await session.prompt(
+      params.prompt,
+      params.schema,
+      params.doubleCheck,
+    )
 
     return response
   } finally {

@@ -4,7 +4,7 @@ export type AgentCredentials = {
   // GitHub personal access token for repository operations
   GITHUB_TOKEN: string
 
-  // content of ~/.local/share/opencode/auth.json
+  // content of ~/.local/share/opencode/auth.json, base64 encoded
   OPENCODE_AUTH: string
 }
 

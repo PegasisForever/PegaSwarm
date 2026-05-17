@@ -35,7 +35,9 @@ function buildMcpServer(): McpServer {
     },
     async ({ content }, extra) => {
       const session = resolveSession(extra.requestInfo?.headers)
+      console.log(`[MCP] createQuestionThread token=${session.token.slice(0, 8)} content=${JSON.stringify(content)}`)
       const result = await session.createQuestionThread(content)
+      console.log(`[MCP] createQuestionThread -> ${result.threadId}`)
       return { content: [{ type: "text", text: JSON.stringify(result) }] }
     },
   )
@@ -48,6 +50,7 @@ function buildMcpServer(): McpServer {
     },
     async ({ threadId, content }, extra) => {
       const session = resolveSession(extra.requestInfo?.headers)
+      console.log(`[MCP] replyQuestionThread token=${session.token.slice(0, 8)} threadId=${threadId} content=${JSON.stringify(content)}`)
       await session.replyQuestionThread(threadId, content)
       return { content: [{ type: "text", text: "{}" }] }
     },
@@ -61,6 +64,7 @@ function buildMcpServer(): McpServer {
     },
     async ({ threadId, decisionSummary }, extra) => {
       const session = resolveSession(extra.requestInfo?.headers)
+      console.log(`[MCP] resolveQuestionThread token=${session.token.slice(0, 8)} threadId=${threadId} summary=${JSON.stringify(decisionSummary)}`)
       await session.resolveQuestionThread(threadId, decisionSummary)
       return { content: [{ type: "text", text: "{}" }] }
     },
@@ -74,7 +78,9 @@ function buildMcpServer(): McpServer {
     },
     async (_args, extra) => {
       const session = resolveSession(extra.requestInfo?.headers)
+      console.log(`[MCP] waitQuestionThread token=${session.token.slice(0, 8)} (blocking)`)
       const result = await session.waitQuestionThread()
+      console.log(`[MCP] waitQuestionThread -> threadId=${result.threadId} response=${JSON.stringify(result.userResponse)} unresolved=${result.unresolvedQuestions}`)
       return { content: [{ type: "text", text: JSON.stringify(result) }] }
     },
   )
