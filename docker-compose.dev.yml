@@ -1,0 +1,21 @@
+services:
+    db:
+        network_mode: bridge
+        image: postgres:18-alpine
+        restart: unless-stopped
+        environment:
+            POSTGRES_USER: pegaswarm
+            POSTGRES_PASSWORD: pegaswarm
+            POSTGRES_DB: pegaswarm
+        ports:
+            - '5432:5432'
+        volumes:
+            - pegaswarm_db_data:/var/lib/postgresql
+        healthcheck:
+            test: ['CMD-SHELL', 'pg_isready -U pegaswarm -d pegaswarm']
+            interval: 5s
+            timeout: 3s
+            retries: 20
+
+volumes:
+    pegaswarm_db_data:

@@ -1,6 +1,6 @@
 import { Chat } from "chat"
 import { createLinearAdapter } from "@chat-adapter/linear"
-import { createMemoryState } from "@chat-adapter/state-memory"
+import { createPostgresState } from "@chat-adapter/state-pg"
 
 const apiKey = process.env.LINEAR_API_KEY
 if (!apiKey) throw new Error("LINEAR_API_KEY is required")
@@ -13,7 +13,7 @@ export const bot = new Chat({
       webhookSecret: process.env.LINEAR_WEBHOOK_SECRET,
     }),
   },
-  state: createMemoryState(),
+  state: createPostgresState(),
 })
 
 void bot.initialize()
