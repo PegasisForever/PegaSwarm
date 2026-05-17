@@ -27,17 +27,15 @@ bot.onNewMessage(/@pegaswarm/i, async (thread, message) => {
   await thread.post("subscribed!")
 })
 
-bot.onSubscribedMessage(async (thread, message) => {
+bot.onSubscribedMessage((thread, message) => {
   if (message.author.isMe) return
 
   const session = lookupSessionByThreadId(thread.id)
   if (session) {
-    session.enqueueReply({ threadId: thread.id, userResponse: message.text })
-    return
+    session.enqueueReply({
+      threadId: thread.id,
+      userResponse: message.text,
+      message,
+    })
   }
-
-  console.log("subscribed message (no session)")
-  await thread.createSentMessageFromMessage(message).addReaction("👀")
-  await thread.post("message received")
-  await bot.channel(thread.channelId).post("new thread!")
 })

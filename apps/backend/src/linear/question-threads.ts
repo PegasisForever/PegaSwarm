@@ -1,6 +1,11 @@
+import type { Message } from "chat"
 import { bot, linearClient } from "./bot"
 
-export type QueuedReply = { threadId: string; userResponse: string }
+export type QueuedReply = {
+  threadId: string
+  userResponse: string
+  message: Message<unknown>
+}
 
 type Waiter = {
   resolve: (reply: QueuedReply) => void
@@ -81,6 +86,11 @@ export class QuestionThreadSession {
     unresolvedQuestions: number
   }> {
     const reply = await this.dequeueOrWait()
+    try {
+      await bot.thread(reply.threadId).createSentMessageFromMessage(reply.message).addReaction("👀")
+    } catch (err) {
+      console.error("failed to add 👀 reaction:", err)
+    }
     return {
       threadId: reply.threadId,
       userResponse: reply.userResponse,

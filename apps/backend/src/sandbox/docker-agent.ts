@@ -1,7 +1,7 @@
 import { isProduction } from "../config"
 import { BACKEND_PORT } from "../../nitro.config"
-import type { AgentParams } from "./AgentParams"
-import { OpencodeSession } from "../opencode/OpencodeSession"
+import type { AgentParams } from "./agent-params"
+import { OpencodeSession } from "../opencode/opencode-session"
 import {
   cloneGithubRepo,
   detectDriNode,
@@ -12,7 +12,7 @@ import {
   startOpencodeServer,
   waitForHealth,
   writeContainerFile,
-} from "./dockerutils"
+} from "./docker-utils"
 
 const AGENT_IMAGE = "pegasis0/pegaswarm-worker:latest"
 const HOME_DIR = "/home/kasm-user"

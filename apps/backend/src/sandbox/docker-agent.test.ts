@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest"
 import { z } from "zod"
 import { readFile } from "node:fs/promises"
 import { homedir } from "node:os"
-import { dockerAgent } from "./DockerAgent"
+import { dockerAgent } from "./docker-agent"
 
 
 describe("dockerAgent", () => {
