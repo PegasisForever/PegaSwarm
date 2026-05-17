@@ -27,6 +27,7 @@ describe("dockerAgent", () => {
           GITHUB_TOKEN: githubToken,
           OPENCODE_AUTH: opencodeAuth,
         },
+        linearChannelId: "linear:test-channel",
       })
 
       expect(result.files).toEqual(["README"])
@@ -55,6 +56,7 @@ describe("dockerAgent", () => {
           GITHUB_TOKEN: githubToken,
           OPENCODE_AUTH: opencodeAuth,
         },
+        linearChannelId: "linear:test-channel",
       })
 
       expect(result.width).toEqual(1920)

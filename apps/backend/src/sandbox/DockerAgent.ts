@@ -1,11 +1,13 @@
 import { isProduction } from "../config"
+import { BACKEND_PORT } from "../../nitro.config"
 import type { AgentParams } from "./AgentParams"
-import { OpencodeSession } from "./opencodeutils"
+import { OpencodeSession } from "../opencode/OpencodeSession"
 import {
   cloneGithubRepo,
   detectDriNode,
   docker,
   followProgress,
+  getBackendDockerIp,
   getContainerIp,
   startOpencodeServer,
   waitForHealth,
@@ -15,11 +17,14 @@ import {
 const AGENT_IMAGE = "pegasis0/pegaswarm-worker:latest"
 const HOME_DIR = "/home/kasm-user"
 const OPENCODE_AUTH_PATH = "~/.local/share/opencode/auth.json"
+const OPENCODE_CONFIG_PATH = "~/.config/opencode/opencode.json"
 
 const driNodeDetection = detectDriNode()
+const backendIpDetection = getBackendDockerIp()
 
 export async function dockerAgent<T>(params: AgentParams<T>): Promise<T> {
   const driNode = await driNodeDetection
+  const backendIp = await backendIpDetection
 
   const env = [
     `GITHUB_TOKEN=${params.credentials.GITHUB_TOKEN}`,
@@ -38,6 +43,12 @@ export async function dockerAgent<T>(params: AgentParams<T>): Promise<T> {
     },
   })
 
+  const session = new OpencodeSession({
+    modelID: params.modelID,
+    providerID: params.providerID,
+    linearChannelId: params.linearChannelId,
+  })
+
   try {
     await container.start()
     await waitForHealth(container)
@@ -48,22 +59,36 @@ export async function dockerAgent<T>(params: AgentParams<T>): Promise<T> {
       params.credentials.OPENCODE_AUTH,
       HOME_DIR,
     )
+    if (session.mcpToken) {
+      await writeContainerFile(
+        container,
+        OPENCODE_CONFIG_PATH,
+        JSON.stringify({
+          $schema: "https://opencode.ai/config.json",
+          mcp: {
+            pegaswarm: {
+              type: "remote",
+              url: `http://${backendIp}:${BACKEND_PORT}/api/mcp`,
+              enabled: true,
+              headers: { Authorization: `Bearer ${session.mcpToken}` },
+            },
+          },
+        }),
+        HOME_DIR,
+      )
+    }
     const repoDir = await cloneGithubRepo(
       container,
       params.githubRepo,
       HOME_DIR,
     )
     await startOpencodeServer(container, repoDir)
-    const session = new OpencodeSession(
-      `http://${containerIp}:4096`,
-      params.modelID,
-      params.providerID,
-    )
-    await session.init()
+    await session.init(`http://${containerIp}:4096`)
     const response = await session.prompt(params.prompt, params.schema, params.doubleCheck)
 
     return response
   } finally {
+    session.dispose()
     await container.remove({ force: true })
   }
 }

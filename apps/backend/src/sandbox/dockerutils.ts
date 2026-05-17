@@ -1,8 +1,30 @@
 import Docker from "dockerode"
+import { hostname } from "node:os"
 import { PassThrough } from "node:stream"
 import { drinode } from "../config"
 
 export const docker = new Docker()
+
+let cachedBackendIp: string | null = null
+
+export async function getBackendDockerIp(): Promise<string> {
+  if (cachedBackendIp) return cachedBackendIp
+
+  const id = hostname()
+  const container = docker.getContainer(id)
+  const info = await container.inspect()
+  const networks = info.NetworkSettings.Networks
+  const bridge = networks["bridge"]?.IPAddress
+  if (bridge) return (cachedBackendIp = bridge)
+
+  for (const net of Object.values(networks)) {
+    if (net?.IPAddress) return (cachedBackendIp = net.IPAddress)
+  }
+
+  throw new Error(
+    `Backend container "${id}" has no bridge IP. Backend must run inside a docker container on the bridge network for workers to reach it.`,
+  )
+}
 
 const STAT_IMAGE = "busybox"
 

@@ -4,3 +4,12 @@ function readEnv(name: string, fallback?: string) {
 
 export const isProduction = readEnv("NODE_ENV", "development") === "production"
 export const drinode = readEnv("DRINODE", "/dev/dri/renderD128")!
+
+function requireEnv(name: string): string {
+  const value = process.env[name]
+  if (!value) throw new Error(`${name} is required`)
+  return value
+}
+
+export const linearApiKey = requireEnv("LINEAR_API_KEY")
+export const linearWebhookSecret = readEnv("LINEAR_WEBHOOK_SECRET")

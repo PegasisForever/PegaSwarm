@@ -1,0 +1,131 @@
+import { bot, linearClient } from "./bot"
+
+export type QueuedReply = { threadId: string; userResponse: string }
+
+type Waiter = {
+  resolve: (reply: QueuedReply) => void
+  reject: (err: Error) => void
+}
+
+const sessionsByToken = new Map<string, QuestionThreadSession>()
+const sessionsByThreadId = new Map<string, QuestionThreadSession>()
+
+export function lookupSessionByToken(token: string): QuestionThreadSession | undefined {
+  return sessionsByToken.get(token)
+}
+
+export function lookupSessionByThreadId(threadId: string): QuestionThreadSession | undefined {
+  return sessionsByThreadId.get(threadId)
+}
+
+export class QuestionThreadSession {
+  readonly token: string
+  private readonly linearChannelId: string
+  private readonly openThreads = new Map<string, { resolved: boolean }>()
+  private readonly replyQueue: QueuedReply[] = []
+  private waiter: Waiter | null = null
+  private disposed = false
+
+  constructor(params: {
+    token: string
+    linearChannelId: string
+  }) {
+    this.token = params.token
+    this.linearChannelId = params.linearChannelId
+    sessionsByToken.set(this.token, this)
+  }
+
+  dispose(): void {
+    if (this.disposed) return
+    this.disposed = true
+    sessionsByToken.delete(this.token)
+    for (const threadId of this.openThreads.keys()) {
+      sessionsByThreadId.delete(threadId)
+    }
+    this.openThreads.clear()
+    this.replyQueue.length = 0
+    if (this.waiter) {
+      this.waiter.reject(new Error("session disposed"))
+      this.waiter = null
+    }
+  }
+
+  async createQuestionThread(content: string): Promise<{ threadId: string }> {
+    const sent = await bot.channel(this.linearChannelId).post(content)
+    const threadId = sent.threadId
+    if (!threadId) throw new Error("channel.post returned no threadId")
+    await bot.thread(threadId).subscribe()
+    this.openThreads.set(threadId, { resolved: false })
+    sessionsByThreadId.set(threadId, this)
+    return { threadId }
+  }
+
+  async replyQuestionThread(threadId: string, content: string): Promise<void> {
+    this.assertOwnsThread(threadId)
+    await bot.thread(threadId).post(content)
+  }
+
+  async resolveQuestionThread(threadId: string, decisionSummary: string): Promise<void> {
+    this.assertOwnsThread(threadId)
+    await bot.thread(threadId).post(decisionSummary)
+    const linearCommentId = extractLinearCommentId(threadId)
+    await linearClient.commentResolve(linearCommentId)
+    const entry = this.openThreads.get(threadId)
+    if (entry) entry.resolved = true
+    sessionsByThreadId.delete(threadId)
+  }
+
+  async waitQuestionThread(): Promise<{
+    threadId: string
+    userResponse: string
+    unresolvedQuestions: number
+  }> {
+    const reply = await this.dequeueOrWait()
+    return {
+      threadId: reply.threadId,
+      userResponse: reply.userResponse,
+      unresolvedQuestions: this.countUnresolved(),
+    }
+  }
+
+  enqueueReply(reply: QueuedReply): void {
+    if (this.disposed) return
+    if (this.waiter) {
+      const w = this.waiter
+      this.waiter = null
+      w.resolve(reply)
+      return
+    }
+    this.replyQueue.push(reply)
+  }
+
+  private async dequeueOrWait(): Promise<QueuedReply> {
+    const queued = this.replyQueue.shift()
+    if (queued) return queued
+    if (this.countUnresolved() === 0) {
+      throw new Error("no open question threads to wait on")
+    }
+    if (this.waiter) throw new Error("waitQuestionThread already in progress")
+    return new Promise<QueuedReply>((resolve, reject) => {
+      this.waiter = { resolve, reject }
+    })
+  }
+
+  private countUnresolved(): number {
+    let n = 0
+    for (const entry of this.openThreads.values()) if (!entry.resolved) n++
+    return n
+  }
+
+  private assertOwnsThread(threadId: string): void {
+    const entry = this.openThreads.get(threadId)
+    if (!entry) throw new Error(`thread ${threadId} not owned by this session`)
+    if (entry.resolved) throw new Error(`thread ${threadId} already resolved`)
+  }
+}
+
+function extractLinearCommentId(threadId: string): string {
+  const match = /^linear:[^:]+:c:(.+)$/.exec(threadId)
+  if (!match?.[1]) throw new Error(`cannot extract Linear comment ID from thread "${threadId}"`)
+  return match[1]
+}

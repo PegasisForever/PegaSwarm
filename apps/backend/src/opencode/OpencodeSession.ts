@@ -1,6 +1,11 @@
 import { createOpencodeClient } from "@opencode-ai/sdk"
+import { randomUUID } from "node:crypto"
 import { z } from "zod"
-import { AgentFeedbackSchema } from "./AgentParams"
+import { QuestionThreadSession } from "../linear/question-threads"
+
+const AgentFeedbackSchema = z.object({
+  feedbacks: z.array(z.string()),
+})
 
 const MAX_RETRIES = 5
 
@@ -11,19 +16,42 @@ function extractJson(text: string): string {
 
 type OpencodeClient = ReturnType<typeof createOpencodeClient>
 
+export type OpencodeSessionParams = {
+  modelID: string
+  providerID: string
+  /** When omitted, the session does not provide MCP question-thread tools. */
+  linearChannelId?: string
+}
+
 export class OpencodeSession {
-  private client: OpencodeClient
+  private client: OpencodeClient | null = null
   private sessionId: string | null = null
   private modelID: string
   private providerID: string
+  readonly mcpToken: string | null
+  readonly questionThreads: QuestionThreadSession | null
 
-  constructor(baseUrl: string, modelID: string, providerID: string) {
-    this.client = createOpencodeClient({ baseUrl })
-    this.modelID = modelID
-    this.providerID = providerID
+  constructor(params: OpencodeSessionParams) {
+    this.modelID = params.modelID
+    this.providerID = params.providerID
+    if (params.linearChannelId) {
+      this.mcpToken = randomUUID()
+      this.questionThreads = new QuestionThreadSession({
+        token: this.mcpToken,
+        linearChannelId: params.linearChannelId,
+      })
+    } else {
+      this.mcpToken = null
+      this.questionThreads = null
+    }
   }
 
-  async init(sessionId?: string): Promise<string> {
+  dispose(): void {
+    this.questionThreads?.dispose()
+  }
+
+  async init(baseUrl: string, sessionId?: string): Promise<string> {
+    this.client = createOpencodeClient({ baseUrl })
     if (sessionId) {
       const { data, error } = await this.client.session.get({
         path: { id: sessionId },
@@ -49,8 +77,9 @@ export class OpencodeSession {
     userPrompt: string,
     schema: z.ZodType<T>,
   ): Promise<T> {
-    if (!this.sessionId)
+    if (!this.client || !this.sessionId)
       throw new Error("Session not initialized. Call init() first.")
+    const client = this.client
 
     const jsonSchema = JSON.stringify(z.toJSONSchema(schema), null, 2)
     const initialPrompt = `${userPrompt}\n\nRespond with JSON matching this schema:\n\`\`\`json\n${jsonSchema}\n\`\`\``
@@ -64,7 +93,7 @@ export class OpencodeSession {
           : `Your previous response could not be parsed. Error: ${lastParseError}\n\nPlease respond with valid JSON matching the schema:\n\`\`\`json\n${jsonSchema}\n\`\`\``
 
       const { data: result, error: promptError } =
-        await this.client.session.prompt({
+        await client.session.prompt({
           path: { id: this.sessionId },
           body: {
             model: { providerID: this.providerID, modelID: this.modelID },

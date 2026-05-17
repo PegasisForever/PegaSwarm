@@ -1,4 +1,4 @@
-import { z } from "zod"
+import type { z } from "zod"
 
 export type AgentCredentials = {
   // GitHub personal access token for repository operations
@@ -19,8 +19,10 @@ export type AgentParams<T> = {
   doubleCheck: boolean
 
   credentials: AgentCredentials
-}
 
-export const AgentFeedbackSchema = z.object({
-  feedbacks: z.array(z.string()),
-})
+  /**
+   * If provided, the worker is given an MCP server exposing question-thread tools
+   * tied to this Linear channel. Omit to run the agent without any MCP tools.
+   */
+  linearChannelId?: string
+}

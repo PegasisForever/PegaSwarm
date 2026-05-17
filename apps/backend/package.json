@@ -16,12 +16,13 @@
     "lint": "eslint src --ext .ts",
     "test": "dotenvx run --quiet --ignore=MISSING_ENV_FILE -- vitest run",
     "dev:start-db": "cd ../.. && docker compose -f docker-compose.dev.yml up -d",
-    "dev:inspect-workflow":"dotenvx run --quiet --ignore=MISSING_ENV_FILE -- workflow inspect runs --web"
+    "dev:inspect-workflow": "dotenvx run --quiet --ignore=MISSING_ENV_FILE -- workflow inspect runs --web"
   },
   "dependencies": {
     "@chat-adapter/linear": "^4.28.1",
     "@chat-adapter/state-memory": "^4.28.1",
     "@chat-adapter/state-pg": "^4.28.1",
+    "@modelcontextprotocol/sdk": "^1.29.0",
     "@opencode-ai/sdk": "^1.14.28",
     "@trpc/client": "^11.12.0",
     "@trpc/server": "^11.12.0",
