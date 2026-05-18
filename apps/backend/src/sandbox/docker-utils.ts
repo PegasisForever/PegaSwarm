@@ -5,6 +5,52 @@ import { drinode } from "../config"
 
 export const docker = new Docker()
 
+/** Docker named volume shared by all agent sandboxes for Yarn Berry package cache. */
+export const YARN_CACHE_VOLUME = "pegaswarm_yarn_cache"
+
+export const yarnCacheMountPath = (homeDir: string) => `${homeDir}/.yarn/cache`
+
+let yarnCacheVolumeReady: Promise<void> | null = null
+
+export async function ensureYarnCacheVolume(): Promise<void> {
+  if (yarnCacheVolumeReady) return yarnCacheVolumeReady
+
+  yarnCacheVolumeReady = (async () => {
+    try {
+      await docker.getVolume(YARN_CACHE_VOLUME).inspect()
+    } catch (error) {
+      if (!isVolumeNotFound(error)) throw error
+      await docker.createVolume({ Name: YARN_CACHE_VOLUME })
+    }
+  })()
+
+  return yarnCacheVolumeReady
+}
+
+/** Extra fields docker-modem adds in Modem.prototype.buildPayload. */
+type DockerModemError = Error & {
+  reason: string
+  statusCode: number
+  json: { message?: string }
+}
+
+function isDockerModemError(error: unknown): error is DockerModemError {
+  return (
+    error instanceof Error &&
+    typeof (error as DockerModemError).statusCode === "number" &&
+    typeof (error as DockerModemError).reason === "string"
+  )
+}
+
+/** Volume.inspect maps HTTP 404 to reason "no such volume" (dockerode/lib/volume.js). */
+function isVolumeNotFound(error: unknown): boolean {
+  return (
+    isDockerModemError(error) &&
+    error.statusCode === 404 &&
+    error.reason === "no such volume"
+  )
+}
+
 export type DockerNetworkAddress = {
   name: string
   ipAddress: string

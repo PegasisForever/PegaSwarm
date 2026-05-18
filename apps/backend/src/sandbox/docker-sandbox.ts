@@ -7,9 +7,12 @@ import {
   detectDriNode,
   docker,
   dockerNetworksFromInspect,
+  ensureYarnCacheVolume,
   followProgress,
   getBackendDockerNetworks,
   pickPreferredNetworkAddress,
+  YARN_CACHE_VOLUME,
+  yarnCacheMountPath,
   type ExecResult,
 } from "./docker-utils"
 
@@ -39,10 +42,14 @@ export class DockerSandbox extends Sandbox {
   ): Promise<DockerSandbox> {
     const driNode = await driNodeDetection
 
+    await ensureYarnCacheVolume()
+    const yarnCachePath = yarnCacheMountPath(DOCKER_SANDBOX_HOME_DIR)
+
     const env = [
       `GITHUB_TOKEN=${params.credentials.GITHUB_TOKEN}`,
       `DISPLAY=:1`,
       `TZ=${process.env.TZ}`,
+      `YARN_CACHE_FOLDER=${yarnCachePath}`,
       ...(driNode ? [`DRINODE=${driNode.path}`, "HW3D=1"] : []),
     ]
 
@@ -59,6 +66,7 @@ export class DockerSandbox extends Sandbox {
       HostConfig: {
         ...(driNode ? { GroupAdd: [String(driNode.gid)] } : {}),
         Privileged: true,
+        Binds: [`${YARN_CACHE_VOLUME}:${yarnCachePath}`],
       },
       NetworkingConfig: { EndpointsConfig: endpointsConfig },
     })
