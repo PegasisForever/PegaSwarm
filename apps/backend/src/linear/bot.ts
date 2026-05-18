@@ -3,7 +3,8 @@ import { createLinearAdapter } from "@chat-adapter/linear"
 import { createPostgresState } from "@chat-adapter/state-pg"
 import { linearApiKey, linearWebhookSecret } from "../config"
 import { lookupSessionByThreadId } from "./question-threads"
-import { dockerAgent } from "../sandbox/docker-agent"
+import { runAgent } from "../agent/run-agent"
+import { DockerSandbox } from "../sandbox/docker-sandbox"
 import { z } from "zod"
 
 const linearAdapter = createLinearAdapter({
@@ -27,7 +28,7 @@ bot.onNewMessage(/@pegaswarm/i, async (thread, message) => {
   await thread.createSentMessageFromMessage(message).addReaction("👀")
   await thread.subscribe()
   
-  const result = await dockerAgent({
+  const agentParams = {
     doubleCheck: false,
     githubRepo: "octocat/Hello-World",
     prompt: `You are going to look up a weather forecast for the user, but you need two pieces of information first. You have these MCP tools available:
@@ -54,7 +55,11 @@ Do exactly the following, in order:
       OPENCODE_AUTH: process.env.OPENCODE_AUTH!,
     },
     linearChannelId: thread.channelId,
-  })
+  }
+  const result = await runAgent(
+    await DockerSandbox.create({ credentials: agentParams.credentials }),
+    agentParams,
+  )
   console.log("result", result)
   
   await thread.post(result.weather)

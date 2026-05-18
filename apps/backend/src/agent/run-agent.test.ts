@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest"
 import { z } from "zod"
-import { dockerAgent } from "./docker-agent"
+import { runAgent } from "./run-agent"
+import { DockerSandbox } from "../sandbox/docker-sandbox"
 
-
-describe("dockerAgent", () => {
+describe("runAgent (Docker)", () => {
   it(
     "runs a prompt inside a real container and returns structured output",
     async () => {
@@ -12,7 +12,7 @@ describe("dockerAgent", () => {
       const githubToken = process.env.GITHUB_TOKEN
       if (!githubToken) throw new Error("GITHUB_TOKEN env var is required")
 
-      const result = await dockerAgent({
+      const params = {
         doubleCheck: false,
         githubRepo: "octocat/Hello-World",
         prompt: "List the files in this repository.",
@@ -24,7 +24,12 @@ describe("dockerAgent", () => {
           OPENCODE_AUTH: opencodeAuth,
         },
         linearChannelId: "linear:test-channel",
-      })
+      }
+
+      const result = await runAgent(
+        await DockerSandbox.create({ credentials: params.credentials }),
+        params,
+      )
 
       expect(result.files).toEqual(["README"])
     },
@@ -39,7 +44,7 @@ describe("dockerAgent", () => {
       const githubToken = process.env.GITHUB_TOKEN
       if (!githubToken) throw new Error("GITHUB_TOKEN env var is required")
 
-      const result = await dockerAgent({
+      const params = {
         doubleCheck: false,
         githubRepo: "octocat/Hello-World",
         prompt: "what is the screen resolution on this machine?",
@@ -51,7 +56,12 @@ describe("dockerAgent", () => {
           OPENCODE_AUTH: opencodeAuth,
         },
         linearChannelId: "linear:test-channel",
-      })
+      }
+
+      const result = await runAgent(
+        await DockerSandbox.create({ credentials: params.credentials }),
+        params,
+      )
 
       expect(result.width).toEqual(1920)
       expect(result.height).toEqual(1080)
