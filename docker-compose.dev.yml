@@ -1,14 +1,12 @@
 services:
     db:
-        network_mode: bridge
         image: postgres:18-alpine
+        # postgres port at 5432
         restart: unless-stopped
         environment:
             POSTGRES_USER: pegaswarm
             POSTGRES_PASSWORD: pegaswarm
             POSTGRES_DB: pegaswarm
-        ports:
-            - '5432:5432'
         volumes:
             - pegaswarm_db_data:/var/lib/postgresql
         healthcheck:
@@ -16,6 +14,17 @@ services:
             interval: 5s
             timeout: 3s
             retries: 20
+    jot:
+        image: pegasis0/jot:latest
+        restart: unless-stopped
+        ports: # MCP at port 3211
+            - "3210:3210"       # web UI
+        environment:
+            MCP_HOST: 0.0.0.0
+            MCP_AUTHOR_LABEL: agent
+        volumes:
+            - jot_data:/app/data
 
 volumes:
     pegaswarm_db_data:
+    jot_data:

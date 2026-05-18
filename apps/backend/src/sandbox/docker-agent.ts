@@ -66,6 +66,7 @@ export async function dockerAgent<T>(params: AgentParams<T>): Promise<T> {
         OPENCODE_CONFIG_PATH,
         JSON.stringify({
           $schema: "https://opencode.ai/config.json",
+          experimental: { mcp_timeout: 7 * 24 * 60 * 60 * 1000 }, // 7 days
           mcp: {
             pegaswarm: {
               type: "remote",
