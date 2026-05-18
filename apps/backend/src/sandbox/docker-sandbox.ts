@@ -6,7 +6,10 @@ import { Sandbox } from "./sandbox"
 import {
   detectDriNode,
   docker,
+  dockerNetworksFromInspect,
   followProgress,
+  getBackendDockerNetworks,
+  pickPreferredNetworkAddress,
   type ExecResult,
 } from "./docker-utils"
 
@@ -45,6 +48,11 @@ export class DockerSandbox extends Sandbox {
 
     if (isProduction) await followProgress(await docker.pull(AGENT_IMAGE))
 
+    const backendNetworks = await getBackendDockerNetworks()
+    const endpointsConfig = Object.fromEntries(
+      backendNetworks.map(({ name }) => [name, {}]),
+    )
+
     const container = await docker.createContainer({
       Image: AGENT_IMAGE,
       Env: env,
@@ -52,6 +60,7 @@ export class DockerSandbox extends Sandbox {
         ...(driNode ? { GroupAdd: [String(driNode.gid)] } : {}),
         Privileged: true,
       },
+      NetworkingConfig: { EndpointsConfig: endpointsConfig },
     })
 
     const sandbox = new DockerSandbox(container, DOCKER_SANDBOX_HOME_DIR)
@@ -81,9 +90,10 @@ export class DockerSandbox extends Sandbox {
 
   async getIp(): Promise<string> {
     const inspection = await this.container.inspect()
-    const ip = inspection.NetworkSettings.Networks["bridge"]?.IPAddress
-    if (!ip) throw new Error("Failed to get container IP address")
-    return ip
+    const networks = dockerNetworksFromInspect(inspection.NetworkSettings.Networks)
+    if (networks.length === 0)
+      throw new Error("Failed to get container IP address")
+    return pickPreferredNetworkAddress(networks)
   }
 
   async writeFile(path: string, content: string, cwd: string): Promise<void> {

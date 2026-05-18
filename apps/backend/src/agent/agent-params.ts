@@ -21,8 +21,8 @@ export type AgentParams<T> = {
   credentials: AgentCredentials
 
   /**
-   * If provided, the worker is given an MCP server exposing question-thread tools
-   * tied to this Linear channel. Omit to run the agent without any MCP tools.
+   * If provided, the worker is also given an MCP server exposing question-thread tools
+   * tied to this Linear channel.
    */
   linearChannelId?: string
 }

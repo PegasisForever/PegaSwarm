@@ -13,3 +13,5 @@ function requireEnv(name: string): string {
 
 export const linearApiKey = requireEnv("LINEAR_API_KEY")
 export const linearWebhookSecret = readEnv("LINEAR_WEBHOOK_SECRET")
+
+export const jotMcpAddress = requireEnv("JOT_MCP_ADDRESS")

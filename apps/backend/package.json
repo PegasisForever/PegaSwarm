@@ -16,7 +16,8 @@
     "lint": "eslint src --ext .ts",
     "test": "dotenvx run --quiet --ignore=MISSING_ENV_FILE -- vitest run",
     "dev:start-db": "cd ../.. && docker compose -f docker-compose.dev.yml up -d",
-    "dev:inspect-workflow": "dotenvx run --quiet --ignore=MISSING_ENV_FILE -- workflow inspect runs --web"
+    "dev:inspect-workflow": "dotenvx run --quiet --ignore=MISSING_ENV_FILE -- workflow inspect runs --web",
+    "dev:setup-workflow-world": "npm exec workflow-postgres-setup"
   },
   "dependencies": {
     "@chat-adapter/linear": "^4.28.1",

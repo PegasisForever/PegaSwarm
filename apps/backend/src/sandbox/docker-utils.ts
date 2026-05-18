@@ -5,25 +5,50 @@ import { drinode } from "../config"
 
 export const docker = new Docker()
 
-let cachedBackendIp: string | null = null
+export type DockerNetworkAddress = {
+  name: string
+  ipAddress: string
+}
 
-export async function getBackendDockerIp(): Promise<string> {
-  if (cachedBackendIp) return cachedBackendIp
+let cachedBackendNetworks: DockerNetworkAddress[] | null = null
+
+export function dockerNetworksFromInspect(
+  networks: Record<string, { IPAddress?: string } | undefined>,
+): DockerNetworkAddress[] {
+  return Object.entries(networks).flatMap(([name, net]) => {
+    const ipAddress = net?.IPAddress
+    return ipAddress ? [{ name, ipAddress }] : []
+  })
+}
+
+/** Prefer a compose/custom network over the default bridge when multiple exist. */
+export function pickPreferredNetworkAddress(
+  networks: DockerNetworkAddress[],
+): string {
+  const nonBridge = networks.find((n) => n.name !== "bridge")
+  if (nonBridge) return nonBridge.ipAddress
+
+  const bridge = networks.find((n) => n.name === "bridge")
+  if (bridge) return bridge.ipAddress
+
+  throw new Error("No docker network with an IP address")
+}
+
+export async function getBackendDockerNetworks(): Promise<DockerNetworkAddress[]> {
+  if (cachedBackendNetworks) return cachedBackendNetworks
 
   const id = hostname()
   const container = docker.getContainer(id)
   const info = await container.inspect()
-  const networks = info.NetworkSettings.Networks
-  const bridge = networks["bridge"]?.IPAddress
-  if (bridge) return (cachedBackendIp = bridge)
+  const networks = dockerNetworksFromInspect(info.NetworkSettings.Networks)
 
-  for (const net of Object.values(networks)) {
-    if (net?.IPAddress) return (cachedBackendIp = net.IPAddress)
+  if (networks.length === 0) {
+    throw new Error(
+      `Backend container "${id}" has no docker network IP. Backend must run inside a docker container on a network workers can reach.`,
+    )
   }
 
-  throw new Error(
-    `Backend container "${id}" has no bridge IP. Backend must run inside a docker container on the bridge network for workers to reach it.`,
-  )
+  return (cachedBackendNetworks = networks)
 }
 
 const STAT_IMAGE = "busybox"
