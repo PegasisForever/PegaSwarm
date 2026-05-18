@@ -1,27 +1,38 @@
 import type { FastifyInstance } from "fastify"
+import Fastify from "fastify"
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js"
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js"
 import { randomUUID } from "node:crypto"
 import { z } from "zod"
-import { lookupSessionByToken, type QuestionThreadSession } from "../linear/question-threads"
+import { MCP_PORT } from "../../nitro.config"
+import { getOrCreateSession, type QuestionThreadSession } from "../linear/question-threads"
+import {
+  MCP_LINEAR_CHANNEL_ID_HEADER,
+  MCP_SESSION_ID_HEADER,
+} from "./mcp-headers"
 
 const transports = new Map<string, StreamableHTTPServerTransport>()
 
-function extractBearer(headers: Record<string, string | string[] | undefined> | undefined): string | null {
-  const raw = headers?.["authorization"] ?? headers?.["Authorization"]
+function headerValue(
+  headers: Record<string, string | string[] | undefined> | undefined,
+  name: string,
+): string | null {
+  const raw = headers?.[name.toLowerCase()] ?? headers?.[name]
   const value = Array.isArray(raw) ? raw[0] : raw
-  if (!value) return null
-  const match = /^Bearer\s+(.+)$/i.exec(value)
-  return match?.[1] ?? null
+  return value ?? null
 }
 
-function resolveSession(headers: Record<string, string | string[] | undefined> | undefined): QuestionThreadSession {
-  const token = extractBearer(headers)
-  if (!token) throw new Error("missing Authorization: Bearer <token> header")
-  const session = lookupSessionByToken(token)
-  if (!session) throw new Error("unknown or expired session token")
-  return session
+function resolveSession(
+  headers: Record<string, string | string[] | undefined> | undefined,
+): QuestionThreadSession {
+  const sessionId = headerValue(headers, MCP_SESSION_ID_HEADER)
+  if (!sessionId) throw new Error(`missing ${MCP_SESSION_ID_HEADER} header`)
+
+  const linearChannelId = headerValue(headers, MCP_LINEAR_CHANNEL_ID_HEADER)
+  if (!linearChannelId) throw new Error(`missing ${MCP_LINEAR_CHANNEL_ID_HEADER} header`)
+
+  return getOrCreateSession(sessionId, linearChannelId)
 }
 
 function buildMcpServer(): McpServer {
@@ -35,7 +46,7 @@ function buildMcpServer(): McpServer {
     },
     async ({ content }, extra) => {
       const session = resolveSession(extra.requestInfo?.headers)
-      console.log(`[MCP] createQuestionThread token=${session.token.slice(0, 8)} content=${JSON.stringify(content)}`)
+      console.log(`[MCP] createQuestionThread session=${session.sessionId.slice(0, 8)} content=${JSON.stringify(content)}`)
       const result = await session.createQuestionThread(content)
       console.log(`[MCP] createQuestionThread -> ${result.threadId}`)
       return { content: [{ type: "text", text: JSON.stringify(result) }] }
@@ -50,7 +61,7 @@ function buildMcpServer(): McpServer {
     },
     async ({ threadId, content }, extra) => {
       const session = resolveSession(extra.requestInfo?.headers)
-      console.log(`[MCP] replyQuestionThread token=${session.token.slice(0, 8)} threadId=${threadId} content=${JSON.stringify(content)}`)
+      console.log(`[MCP] replyQuestionThread session=${session.sessionId.slice(0, 8)} threadId=${threadId} content=${JSON.stringify(content)}`)
       await session.replyQuestionThread(threadId, content)
       return { content: [{ type: "text", text: "{}" }] }
     },
@@ -64,7 +75,7 @@ function buildMcpServer(): McpServer {
     },
     async ({ threadId, decisionSummary }, extra) => {
       const session = resolveSession(extra.requestInfo?.headers)
-      console.log(`[MCP] resolveQuestionThread token=${session.token.slice(0, 8)} threadId=${threadId} summary=${JSON.stringify(decisionSummary)}`)
+      console.log(`[MCP] resolveQuestionThread session=${session.sessionId.slice(0, 8)} threadId=${threadId} summary=${JSON.stringify(decisionSummary)}`)
       await session.resolveQuestionThread(threadId, decisionSummary)
       return { content: [{ type: "text", text: "{}" }] }
     },
@@ -78,7 +89,7 @@ function buildMcpServer(): McpServer {
     },
     async (_args, extra) => {
       const session = resolveSession(extra.requestInfo?.headers)
-      console.log(`[MCP] waitQuestionThread token=${session.token.slice(0, 8)} (blocking)`)
+      console.log(`[MCP] waitQuestionThread session=${session.sessionId.slice(0, 8)} (blocking)`)
       const result = await session.waitQuestionThread()
       console.log(`[MCP] waitQuestionThread -> threadId=${result.threadId} response=${JSON.stringify(result.userResponse)} unresolved=${result.unresolvedQuestions}`)
       return { content: [{ type: "text", text: JSON.stringify(result) }] }
@@ -88,8 +99,8 @@ function buildMcpServer(): McpServer {
   return server
 }
 
-export function registerMcpRoutes(app: FastifyInstance): void {
-  app.post("/api/mcp", async (req, reply) => {
+function registerMcpRoutes(app: FastifyInstance): void {
+  app.post("/mcp", async (req, reply) => {
     const sessionId = req.headers["mcp-session-id"]
     const sessionIdStr = Array.isArray(sessionId) ? sessionId[0] : sessionId
 
@@ -122,7 +133,15 @@ export function registerMcpRoutes(app: FastifyInstance): void {
     await transport.handleRequest(req.raw, reply.raw, req.body)
   })
 
-  app.get("/api/mcp", (_req, reply) => {
+  app.get("/mcp", (_req, reply) => {
     reply.code(405).header("Allow", "POST").send("Method Not Allowed")
+  })
+}
+
+export function startLinearMcpServer(): void {
+  const app = Fastify({ logger: { level: "warn" } })
+  registerMcpRoutes(app)
+  void app.listen({ port: MCP_PORT, host: "0.0.0.0" }).then(() => {
+    console.log(`Linear MCP server listening on port ${MCP_PORT}`)
   })
 }

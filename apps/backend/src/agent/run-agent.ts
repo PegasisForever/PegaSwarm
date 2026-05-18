@@ -1,6 +1,11 @@
-import { BACKEND_PORT } from "../../nitro.config"
+import { randomUUID } from "node:crypto"
+import { MCP_PORT } from "../../nitro.config"
 import type { AgentParams } from "./agent-params"
 import { OpencodeSession } from "../opencode/opencode-session"
+import {
+  MCP_LINEAR_CHANNEL_ID_HEADER,
+  MCP_SESSION_ID_HEADER,
+} from "../opencode/mcp-headers"
 import { getBackendDockerIp } from "../sandbox/docker-utils"
 import type { Sandbox } from "../sandbox/sandbox"
 
@@ -11,10 +16,11 @@ export async function runAgent<T>(
   sandbox: Sandbox,
   params: AgentParams<T>,
 ): Promise<T> {
+  const mcpSessionId = params.linearChannelId ? randomUUID() : null
+
   const session = new OpencodeSession({
     modelID: params.modelID,
     providerID: params.providerID,
-    linearChannelId: params.linearChannelId,
   })
 
   try {
@@ -26,7 +32,7 @@ export async function runAgent<T>(
       homeDir,
     )
 
-    if (session.mcpToken) {
+    if (mcpSessionId && params.linearChannelId) {
       const backendIp = await getBackendDockerIp()
       await sandbox.writeFile(
         OPENCODE_CONFIG_PATH,
@@ -36,9 +42,12 @@ export async function runAgent<T>(
           mcp: {
             pegaswarm: {
               type: "remote",
-              url: `http://${backendIp}:${BACKEND_PORT}/api/mcp`,
+              url: `http://${backendIp}:${MCP_PORT}/mcp`,
               enabled: true,
-              headers: { Authorization: `Bearer ${session.mcpToken}` },
+              headers: {
+                [MCP_SESSION_ID_HEADER]: mcpSessionId,
+                [MCP_LINEAR_CHANNEL_ID_HEADER]: params.linearChannelId,
+              },
             },
           },
         }),
@@ -54,7 +63,6 @@ export async function runAgent<T>(
 
     return await session.prompt(params.prompt, params.schema, params.doubleCheck)
   } finally {
-    session.dispose()
     await sandbox.dispose()
   }
 }

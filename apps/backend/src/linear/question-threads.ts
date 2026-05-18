@@ -12,19 +12,31 @@ type Waiter = {
   reject: (err: Error) => void
 }
 
-const sessionsByToken = new Map<string, QuestionThreadSession>()
+const sessionsById = new Map<string, QuestionThreadSession>()
 const sessionsByThreadId = new Map<string, QuestionThreadSession>()
 
-export function lookupSessionByToken(token: string): QuestionThreadSession | undefined {
-  return sessionsByToken.get(token)
+export function lookupSessionById(sessionId: string): QuestionThreadSession | undefined {
+  return sessionsById.get(sessionId)
 }
 
 export function lookupSessionByThreadId(threadId: string): QuestionThreadSession | undefined {
   return sessionsByThreadId.get(threadId)
 }
 
+export function getOrCreateSession(
+  sessionId: string,
+  linearChannelId: string,
+): QuestionThreadSession {
+  const existing = sessionsById.get(sessionId)
+  if (existing) return existing
+
+  const session = new QuestionThreadSession({ sessionId, linearChannelId })
+  sessionsById.set(sessionId, session)
+  return session
+}
+
 export class QuestionThreadSession {
-  readonly token: string
+  readonly sessionId: string
   private readonly linearChannelId: string
   private readonly openThreads = new Map<string, { resolved: boolean }>()
   private readonly replyQueue: QueuedReply[] = []
@@ -32,18 +44,17 @@ export class QuestionThreadSession {
   private disposed = false
 
   constructor(params: {
-    token: string
+    sessionId: string
     linearChannelId: string
   }) {
-    this.token = params.token
+    this.sessionId = params.sessionId
     this.linearChannelId = params.linearChannelId
-    sessionsByToken.set(this.token, this)
   }
 
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
-    sessionsByToken.delete(this.token)
+    sessionsById.delete(this.sessionId)
     for (const threadId of this.openThreads.keys()) {
       sessionsByThreadId.delete(threadId)
     }
@@ -84,6 +95,7 @@ export class QuestionThreadSession {
     const entry = this.openThreads.get(threadId)
     if (entry) entry.resolved = true
     sessionsByThreadId.delete(threadId)
+    this.disposeIfAllResolved()
   }
 
   async waitQuestionThread(): Promise<{
@@ -131,6 +143,12 @@ export class QuestionThreadSession {
     let n = 0
     for (const entry of this.openThreads.values()) if (!entry.resolved) n++
     return n
+  }
+
+  private disposeIfAllResolved(): void {
+    if (this.openThreads.size > 0 && this.countUnresolved() === 0) {
+      this.dispose()
+    }
   }
 
   private assertOwnsThread(threadId: string): void {

@@ -1,7 +1,5 @@
 import { createOpencodeClient } from "@opencode-ai/sdk"
-import { randomUUID } from "node:crypto"
 import { z } from "zod"
-import { QuestionThreadSession } from "../linear/question-threads"
 
 const AgentFeedbackSchema = z.object({
   feedbacks: z.array(z.string()),
@@ -19,8 +17,6 @@ type OpencodeClient = ReturnType<typeof createOpencodeClient>
 export type OpencodeSessionParams = {
   modelID: string
   providerID: string
-  /** When omitted, the session does not provide MCP question-thread tools. */
-  linearChannelId?: string
 }
 
 export class OpencodeSession {
@@ -28,26 +24,10 @@ export class OpencodeSession {
   private sessionId: string | null = null
   private modelID: string
   private providerID: string
-  readonly mcpToken: string | null
-  readonly questionThreads: QuestionThreadSession | null
 
   constructor(params: OpencodeSessionParams) {
     this.modelID = params.modelID
     this.providerID = params.providerID
-    if (params.linearChannelId) {
-      this.mcpToken = randomUUID()
-      this.questionThreads = new QuestionThreadSession({
-        token: this.mcpToken,
-        linearChannelId: params.linearChannelId,
-      })
-    } else {
-      this.mcpToken = null
-      this.questionThreads = null
-    }
-  }
-
-  dispose(): void {
-    this.questionThreads?.dispose()
   }
 
   async init(baseUrl: string, sessionId?: string): Promise<string> {

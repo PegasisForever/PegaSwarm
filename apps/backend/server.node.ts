@@ -3,11 +3,11 @@ import { fastifyTRPCPlugin, type FastifyTRPCPluginOptions } from "@trpc/server/a
 import { NodeRequest, sendNodeResponse } from "srvx/node"
 import { appRouter, type AppRouter, type TRPCContext } from "./src/router"
 import { bot } from "./src/linear/bot"
-import { registerMcpRoutes } from "./src/opencode/mcp-server"
+import { startLinearMcpServer } from "./src/opencode/mcp-server"
+
+startLinearMcpServer()
 
 const app = Fastify({ logger: { level: "warn" } })
-
-registerMcpRoutes(app)
 
 await app.register(fastifyTRPCPlugin, {
   prefix: "/api/trpc",
