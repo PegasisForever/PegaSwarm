@@ -3,6 +3,8 @@
 services:
   git-daemon:
     build: .
+    env_file:
+      - ../apps/backend/.env
     ports:
       - "28740:28740"
       - "28741:28741"

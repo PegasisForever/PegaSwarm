@@ -27,6 +27,7 @@ services:
         volumes:
             - comment_md_data:/data
     git-daemon:
+        build: ./git-daemon
         image: pegasis0/git-daemon:latest
         env_file:
             - apps/backend/.env

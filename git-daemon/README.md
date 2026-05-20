@@ -91,7 +91,8 @@ Clone a GitHub repository into the daemon as a new bare repo with a random UUID 
 
 `github_url` accepts:
 
-- Full URL: `https://github.com/owner/repo` (optional `.git` suffix)
+- HTTPS: `https://github.com/owner/repo` (optional `.git` suffix)
+- SSH: `git@github.com:owner/repo` (optional `.git` suffix)
 - Shorthand: `owner/repo`
 
 **Response `201`**
@@ -117,7 +118,7 @@ git -C <repo_id> push origin main
 |--------|---------|------|
 | `400` | `invalid_request` | Missing body, invalid JSON, or invalid `github_url` |
 | `404` | `not_found` | Unknown path |
-| `502` | `clone_failed` | `gh repo clone` failed (`detail` has stderr) |
+| `502` | `clone_failed` | `git clone` / `gh repo clone` failed (`detail` has stderr) |
 | `500` | `internal_error` | Unexpected failure |
 
 Example error body:

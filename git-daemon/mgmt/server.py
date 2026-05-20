@@ -16,11 +16,17 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 CLONE_TIMEOUT_SEC = 600
+SSH_REF_RE = re.compile(
+    r"^git@github\.com:(?P<owner>[^/]+)/(?P<repo>[^/]+?)(?:\.git)?/?$",
+    re.IGNORECASE,
+)
 GITHUB_REF_RE = re.compile(
     r"^(?:https?://)?(?:www\.)?github\.com/(?P<owner>[^/]+)/(?P<repo>[^/]+?)(?:\.git)?/?$",
     re.IGNORECASE,
 )
-SHORTHAND_REF_RE = re.compile(r"^(?P<owner>[^/]+)/(?P<repo>[^/]+?)(?:\.git)?$")
+SHORTHAND_REF_RE = re.compile(
+    r"^(?P<owner>[^/@:]+)/(?P<repo>[^/]+?)(?:\.git)?/?$"
+)
 
 BASE_DIR = os.environ.get("BASE_DIR", "/repos")
 GIT_HTTP_PORT = int(os.environ.get("GIT_HTTP_PORT", "28740"))
@@ -30,19 +36,27 @@ HEALTH_PROBE_TIMEOUT_SEC = 2
 _create_lock = threading.Lock()
 
 
+def _owner_repo(owner: str, repo: str) -> str | None:
+    owner = owner.strip()
+    repo = repo.strip().removesuffix(".git")
+    if owner and repo:
+        return f"{owner}/{repo}"
+    return None
+
+
 def normalize_github_ref(raw: str) -> str | None:
-    """Return a ref suitable for `gh repo clone`, or None if invalid."""
+    """Return owner/repo, or None if the value is not a GitHub repository reference."""
     value = raw.strip()
     if not value:
         return None
 
+    match = SSH_REF_RE.match(value)
+    if match:
+        return _owner_repo(match.group("owner"), match.group("repo"))
+
     match = GITHUB_REF_RE.match(value)
     if match:
-        return f"{match.group('owner')}/{match.group('repo')}"
-
-    match = SHORTHAND_REF_RE.match(value)
-    if match:
-        return f"{match.group('owner')}/{match.group('repo')}"
+        return _owner_repo(match.group("owner"), match.group("repo"))
 
     parsed = urlparse(value)
     if parsed.scheme in ("http", "https") and parsed.netloc:
@@ -50,10 +64,21 @@ def normalize_github_ref(raw: str) -> str | None:
         if host == "github.com":
             parts = [p for p in parsed.path.strip("/").split("/") if p]
             if len(parts) >= 2:
-                owner, repo = parts[0], parts[1].removesuffix(".git")
-                if owner and repo:
-                    return f"{owner}/{repo}"
+                return _owner_repo(parts[0], parts[1])
 
+    match = SHORTHAND_REF_RE.match(value)
+    if match:
+        return _owner_repo(match.group("owner"), match.group("repo"))
+
+    return None
+
+
+def github_token() -> str | None:
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if token:
+        token = token.strip()
+        if token:
+            return token
     return None
 
 
@@ -76,13 +101,46 @@ def check_git_http() -> str | None:
 
 
 def clone_repo(github_ref: str, dest: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["gh", "repo", "clone", github_ref, dest, "--", "--bare"],
-        capture_output=True,
-        text=True,
-        timeout=CLONE_TIMEOUT_SEC,
-        check=False,
+    """Clone a GitHub repo as a bare repository."""
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    run_kw: dict[str, Any] = {
+        "capture_output": True,
+        "text": True,
+        "timeout": CLONE_TIMEOUT_SEC,
+        "check": False,
+        "env": env,
+    }
+
+    last_result: subprocess.CompletedProcess[str] | None = None
+    token = github_token()
+    if token:
+        auth_url = f"https://x-access-token:{token}@github.com/{github_ref}.git"
+        last_result = subprocess.run(
+            ["git", "clone", "--bare", auth_url, dest],
+            **run_kw,
+        )
+        if last_result.returncode == 0:
+            return last_result
+
+    last_result = subprocess.run(
+        ["git", "clone", "--bare", f"https://github.com/{github_ref}.git", dest],
+        **run_kw,
     )
+    if last_result.returncode == 0:
+        return last_result
+
+    if token and last_result is not None:
+        return last_result
+
+    gh_result = subprocess.run(
+        ["gh", "repo", "clone", github_ref, dest, "--", "--bare"],
+        **run_kw,
+    )
+    if gh_result.returncode == 0:
+        return gh_result
+    if last_result is not None and (last_result.stderr or last_result.stdout):
+        return last_result
+    return gh_result
 
 
 class ManagementHandler(BaseHTTPRequestHandler):
