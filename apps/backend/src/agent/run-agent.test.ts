@@ -29,11 +29,14 @@ describe("runAgent (Docker)", () => {
         },
       }
 
-      const result = await runAgent(
+      const { result, branch } = await runAgent(
         await DockerSandbox.create({ credentials: params.credentials }),
         params,
       )
 
+      expect(branch).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+      )
       expect(result.files).toEqual(["README"])
     },
     60 * 1000,
@@ -57,7 +60,7 @@ describe("runAgent (Docker)", () => {
         },
       }
 
-      const result = await runAgent(
+      const { result } = await runAgent(
         await DockerSandbox.create({ credentials: params.credentials }),
         params,
       )
@@ -86,7 +89,7 @@ describe("runAgent (Docker)", () => {
         },
       }
 
-      const result = await runAgent(
+      const { result } = await runAgent(
         await DockerSandbox.create({ credentials: params.credentials }),
         params,
       )

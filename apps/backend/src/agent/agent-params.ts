@@ -8,9 +8,17 @@ export type AgentCredentials = {
   OPENCODE_AUTH: string
 }
 
+export type AgentRunResult<T> = {
+  result: T
+  /** Random branch created in the sandbox after clone */
+  branch: string
+}
+
 export type AgentParams<T> = {
   /** Git daemon repo id (uuid from `POST /repos`) */
   repoId: string
+  /** Branch to clone; default branch when omitted */
+  initBranch?: string
   prompt: string
   schema: z.ZodType<T>
 

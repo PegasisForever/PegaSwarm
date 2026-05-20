@@ -61,12 +61,12 @@ Do exactly the following, in order:
     },
     linearChannelId: thread.channelId,
   }
-  const result = await runAgent(
+  const { result } = await runAgent(
     await DockerSandbox.create({ credentials: agentParams.credentials }),
     agentParams,
   )
   console.log("result", result)
-  
+
   await thread.post(result.weather)
 })
 

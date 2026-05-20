@@ -118,17 +118,32 @@ export class DockerSandbox extends Sandbox {
       throw new Error(`Failed to write ${path} in container (exit ${exitCode})`)
   }
 
-  async cloneRepo(cloneUrl: string, cwd: string): Promise<string> {
-    const { exitCode, stderr } = await this.exec(
-      ["git", "clone", cloneUrl],
-      cwd,
-    )
+  async cloneRepo(
+    cloneUrl: string,
+    cwd: string,
+    branch?: string,
+  ): Promise<string> {
+    const cmd = branch
+      ? ["git", "clone", "--branch", branch, cloneUrl]
+      : ["git", "clone", cloneUrl]
+    const { exitCode, stderr } = await this.exec(cmd, cwd)
     if (exitCode !== 0)
       throw new Error(
-        `Failed to clone ${cloneUrl} (exit ${exitCode}): ${stderr.trim()}`,
+        `Failed to clone ${cloneUrl}${branch ? ` (branch ${branch})` : ""} (exit ${exitCode}): ${stderr.trim()}`,
       )
     const repoName = cloneUrl.split("/").at(-1)!.replace(/\.git$/, "")
     return `${cwd}/${repoName}`
+  }
+
+  async createBranch(repoDir: string, branchName: string): Promise<void> {
+    const { exitCode, stderr } = await this.exec(
+      ["git", "checkout", "-b", branchName],
+      repoDir,
+    )
+    if (exitCode !== 0)
+      throw new Error(
+        `Failed to create branch ${branchName} (exit ${exitCode}): ${stderr.trim()}`,
+      )
   }
 
   async startOpencodeServer(cwd: string): Promise<void> {

@@ -5,7 +5,13 @@ export abstract class Sandbox {
 
   abstract writeFile(path: string, content: string, cwd: string): Promise<void>
 
-  abstract cloneRepo(cloneUrl: string, cwd: string): Promise<string>
+  abstract cloneRepo(
+    cloneUrl: string,
+    cwd: string,
+    branch?: string,
+  ): Promise<string>
+
+  abstract createBranch(repoDir: string, branchName: string): Promise<void>
 
   abstract startOpencodeServer(cwd: string): Promise<void>
 

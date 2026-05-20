@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { MCP_PORT } from "../../nitro.config"
-import type { AgentParams } from "./agent-params"
+import type { AgentParams, AgentRunResult } from "./agent-params"
 import { OpencodeSession } from "../opencode/opencode-session"
 import {
   MCP_LINEAR_CHANNEL_ID_HEADER,
@@ -19,7 +19,7 @@ const OPENCODE_CONFIG_PATH = "~/.config/opencode/opencode.json"
 export async function runAgent<T>(
   sandbox: Sandbox,
   params: AgentParams<T>,
-): Promise<T> {
+): Promise<AgentRunResult<T>> {
   const session = new OpencodeSession({
     modelID: params.modelID,
     providerID: params.providerID,
@@ -67,20 +67,24 @@ export async function runAgent<T>(
       homeDir,
     )
 
+    const branch = randomUUID()
     const repoDir = await sandbox.cloneRepo(
       `${gitDaemonAddress}/${params.repoId}.git`,
       homeDir,
+      params.initBranch,
     )
+    await sandbox.createBranch(repoDir, branch)
     await sandbox.startOpencodeServer(repoDir)
 
     const containerIp = await sandbox.getIp()
     await session.init(`http://${containerIp}:4096`)
 
-    return await session.prompt(
+    const result = await session.prompt(
       params.prompt,
       params.schema,
       params.doubleCheck,
     )
+    return { result, branch }
   } finally {
     await sandbox.dispose()
   }
