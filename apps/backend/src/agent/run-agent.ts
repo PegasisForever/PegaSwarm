@@ -15,6 +15,7 @@ import {
   gitDaemonAddress,
   gitUserEmail,
   gitUserName,
+  linearApiKey,
   MCP_PORT,
 } from "../config.ts"
 
@@ -58,6 +59,14 @@ export async function runAgent<T>(
         type: "local",
         command: [`${homeDir}/.local/bin/chrome-devtools-mcp`],
         enabled: true,
+      },
+      linear: {
+        type: "remote",
+        url: "https://mcp.linear.app/mcp",
+        oauth: false,
+        headers: {
+          Authorization: `Bearer ${linearApiKey}`,
+        },
       },
     }
 
@@ -105,7 +114,9 @@ export async function runAgent<T>(
       console.log(
         `OpenCode: opencode attach -s ${session.sessionId} http://localhost:4096`,
       )
-      console.log(`Shell:    docker exec -it ${(await sandbox.getId()).slice(0, 8)} bash`)
+      console.log(
+        `Shell:    docker exec -it ${(await sandbox.getId()).slice(0, 8)} bash`,
+      )
       console.log(`VNC:      http://localhost:6901`)
       return { result: undefined as T, branch }
     }
