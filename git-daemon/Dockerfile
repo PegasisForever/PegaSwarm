@@ -1,21 +1,48 @@
-FROM alpine:3.20
+FROM debian:bookworm-slim
 
-# git (ships git-daemon), GitHub CLI, and CA certs for HTTPS to github.com
-RUN apk add --no-cache git github-cli ca-certificates
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    fcgiwrap \
+    git \
+    nginx \
+    python3 \
+    spawn-fcgi \
+    wget \
+    && rm -rf /var/lib/apt/lists/*
 
-ENV REPO_DIR=/srv/repos
-RUN mkdir -p "$REPO_DIR"
+# GitHub CLI
+RUN mkdir -p -m 755 /etc/apt/keyrings \
+    && wget -nv -O /tmp/githubcli.gpg https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+    && cp /tmp/githubcli.gpg /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+    && chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+        > /etc/apt/sources.list.d/github-cli.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends gh \
+    && rm -rf /var/lib/apt/lists/*
 
-COPY entrypoint.sh /usr/local/bin/entrypoint.sh
-COPY healthcheck.sh /usr/local/bin/healthcheck.sh
-RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/healthcheck.sh
+RUN rm -f /etc/nginx/sites-enabled/default \
+    && mkdir -p /etc/nginx/sites-available /etc/nginx/sites-enabled
 
-# git:// protocol port
-EXPOSE 9418
+COPY nginx/default.conf.template /etc/nginx/sites-available/default.conf.template
+COPY mgmt/ /app/mgmt/
+COPY entrypoint.sh /entrypoint.sh
 
-# End-to-end check: actually speak the git protocol to the daemon and
-# list refs. This verifies the process is up AND the repo is exported.
-HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-  CMD /usr/local/bin/healthcheck.sh
+RUN chmod +x /entrypoint.sh \
+    && printf 'events { worker_connections 1024; }\nhttp { include /etc/nginx/sites-enabled/*; }\n' \
+        > /etc/nginx/nginx.conf
 
-ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+WORKDIR /app
+ENV PYTHONPATH=/app
+ENV BASE_DIR=/repos
+ENV GIT_HTTP_PORT=8080
+ENV MGMT_PORT=8081
+
+EXPOSE 8080 8081
+VOLUME ["/repos"]
+
+HEALTHCHECK --interval=5s --timeout=3s --start-period=5s --retries=3 \
+    CMD curl -fsS "http://127.0.0.1:${MGMT_PORT}/health" || exit 1
+
+ENTRYPOINT ["/entrypoint.sh"]

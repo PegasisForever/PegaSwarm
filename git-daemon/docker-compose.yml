@@ -1,0 +1,13 @@
+# ports bind on the Docker host. From a devcontainer (docker-outside-of-docker),
+# use the container bridge IP or ./scripts/e2e-test.sh instead of localhost.
+services:
+  git-daemon:
+    build: .
+    ports:
+      - "8080:8080"
+      - "8081:8081"
+    volumes:
+      - git_daemon_repos:/repos
+
+volumes:
+  git_daemon_repos:

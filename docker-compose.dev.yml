@@ -25,7 +25,14 @@ services:
             JOT_PUBLIC_BASE_URL: http://localhost:3210
         volumes:
             - jot_data:/app/data
+    git-daemon:
+        image: pegasis0/git-daemon:latest
+        ports: # management API at port 8081
+            - "8080:8080"
+        volumes:
+            - git_daemon_repos:/repos
 
 volumes:
     pegaswarm_db_data:
     jot_data:
+    git_daemon_repos:
