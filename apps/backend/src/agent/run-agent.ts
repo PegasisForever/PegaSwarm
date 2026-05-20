@@ -11,7 +11,7 @@ import {
   pickPreferredNetworkAddress,
 } from "../sandbox/docker-utils"
 import type { Sandbox } from "../sandbox/sandbox"
-import { jotMcpAddress } from "../config"
+import { gitDaemonAddress, jotMcpAddress } from "../config"
 
 const OPENCODE_AUTH_PATH = "~/.local/share/opencode/auth.json"
 const OPENCODE_CONFIG_PATH = "~/.config/opencode/opencode.json"
@@ -67,7 +67,10 @@ export async function runAgent<T>(
       homeDir,
     )
 
-    const repoDir = await sandbox.cloneGithubRepo(params.githubRepo, homeDir)
+    const repoDir = await sandbox.cloneRepo(
+      `${gitDaemonAddress}/${params.repoId}.git`,
+      homeDir,
+    )
     await sandbox.startOpencodeServer(repoDir)
 
     const containerIp = await sandbox.getIp()

@@ -2,8 +2,8 @@
 set -eu
 
 BASE_DIR="${BASE_DIR:-/repos}"
-GIT_HTTP_PORT="${GIT_HTTP_PORT:-8080}"
-MGMT_PORT="${MGMT_PORT:-8081}"
+GIT_HTTP_PORT="${GIT_HTTP_PORT:-28740}"
+MGMT_PORT="${MGMT_PORT:-28741}"
 
 mkdir -p "$BASE_DIR"
 chown -R www-data:www-data "$BASE_DIR"

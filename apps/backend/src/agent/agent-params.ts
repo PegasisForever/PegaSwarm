@@ -1,15 +1,16 @@
 import type { z } from "zod"
 
 export type AgentCredentials = {
-  // GitHub personal access token for repository operations
-  GITHUB_TOKEN: string
+  // GitHub personal access token (optional; used by gh in the worker when set)
+  GITHUB_TOKEN?: string
 
   // content of ~/.local/share/opencode/auth.json, base64 encoded
   OPENCODE_AUTH: string
 }
 
 export type AgentParams<T> = {
-  githubRepo: string
+  /** Git daemon repo id (uuid from `POST /repos`) */
+  repoId: string
   prompt: string
   schema: z.ZodType<T>
 

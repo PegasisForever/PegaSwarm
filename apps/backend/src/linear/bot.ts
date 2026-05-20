@@ -4,6 +4,7 @@ import { createPostgresState } from "@chat-adapter/state-pg"
 import { linearApiKey, linearWebhookSecret } from "../config"
 import { lookupSessionByThreadId } from "./question-threads"
 import { runAgent } from "../agent/run-agent"
+import { createGitDaemonRepo } from "../git-daemon"
 import { DockerSandbox } from "../sandbox/docker-sandbox"
 import { z } from "zod"
 
@@ -28,9 +29,11 @@ bot.onNewMessage(/@pegaswarm/i, async (thread, message) => {
   await thread.createSentMessageFromMessage(message).addReaction("👀")
   await thread.subscribe()
   
+  const repoId = await createGitDaemonRepo("octocat/Hello-World")
+
   const agentParams = {
     doubleCheck: false,
-    githubRepo: "octocat/Hello-World",
+    repoId,
     prompt: `You are going to look up a weather forecast for the user, but you need two pieces of information first. You have these MCP tools available:
 
 - createQuestionThread({ content }) -> { threadId }: opens a new question thread on Linear.
@@ -51,7 +54,9 @@ Do exactly the following, in order:
     modelID: "gpt-5.4-mini",
     providerID: "openai",
     credentials: {
-      GITHUB_TOKEN: process.env.GITHUB_TOKEN!,
+      ...(process.env.GITHUB_TOKEN
+        ? { GITHUB_TOKEN: process.env.GITHUB_TOKEN }
+        : {}),
       OPENCODE_AUTH: process.env.OPENCODE_AUTH!,
     },
     linearChannelId: thread.channelId,

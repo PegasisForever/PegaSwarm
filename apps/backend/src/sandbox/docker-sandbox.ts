@@ -46,7 +46,9 @@ export class DockerSandbox extends Sandbox {
     const yarnCachePath = yarnCacheMountPath(DOCKER_SANDBOX_HOME_DIR)
 
     const env = [
-      `GITHUB_TOKEN=${params.credentials.GITHUB_TOKEN}`,
+      ...(params.credentials.GITHUB_TOKEN
+        ? [`GITHUB_TOKEN=${params.credentials.GITHUB_TOKEN}`]
+        : []),
       `DISPLAY=:1`,
       `TZ=${process.env.TZ}`,
       `YARN_CACHE_FOLDER=${yarnCachePath}`,
@@ -116,16 +118,16 @@ export class DockerSandbox extends Sandbox {
       throw new Error(`Failed to write ${path} in container (exit ${exitCode})`)
   }
 
-  async cloneGithubRepo(githubRepo: string, cwd: string): Promise<string> {
+  async cloneRepo(cloneUrl: string, cwd: string): Promise<string> {
     const { exitCode, stderr } = await this.exec(
-      ["gh", "repo", "clone", githubRepo],
+      ["git", "clone", cloneUrl],
       cwd,
     )
     if (exitCode !== 0)
       throw new Error(
-        `Failed to clone ${githubRepo} (exit ${exitCode}): ${stderr.trim()}`,
+        `Failed to clone ${cloneUrl} (exit ${exitCode}): ${stderr.trim()}`,
       )
-    const repoName = githubRepo.split("/").at(-1)!.replace(/\.git$/, "")
+    const repoName = cloneUrl.split("/").at(-1)!.replace(/\.git$/, "")
     return `${cwd}/${repoName}`
   }
 

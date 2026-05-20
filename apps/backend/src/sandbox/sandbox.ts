@@ -5,7 +5,7 @@ export abstract class Sandbox {
 
   abstract writeFile(path: string, content: string, cwd: string): Promise<void>
 
-  abstract cloneGithubRepo(githubRepo: string, cwd: string): Promise<string>
+  abstract cloneRepo(cloneUrl: string, cwd: string): Promise<string>
 
   abstract startOpencodeServer(cwd: string): Promise<void>
 

@@ -31,15 +31,15 @@ ip() {
 echo "Waiting for container..."
 for _ in $(seq 1 30); do
   addr=$(ip 2>/dev/null || true)
-  if [[ -n "$addr" ]] && curl -fsS "http://${addr}:8081/health" >/dev/null 2>&1; then
+  if [[ -n "$addr" ]] && curl -fsS "http://${addr}:28741/health" >/dev/null 2>&1; then
     break
   fi
   sleep 1
 done
 
 ADDR=$(ip)
-BASE_URL="http://${ADDR}:8080"
-MGMT_URL="http://${ADDR}:8081"
+BASE_URL="http://${ADDR}:28740"
+MGMT_URL="http://${ADDR}:28741"
 
 echo "Container IP: $ADDR"
 curl -fsS "${MGMT_URL}/health" | grep -q '"ok"'

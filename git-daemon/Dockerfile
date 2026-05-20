@@ -36,10 +36,10 @@ RUN chmod +x /entrypoint.sh \
 WORKDIR /app
 ENV PYTHONPATH=/app
 ENV BASE_DIR=/repos
-ENV GIT_HTTP_PORT=8080
-ENV MGMT_PORT=8081
+ENV GIT_HTTP_PORT=28740
+ENV MGMT_PORT=28741
 
-EXPOSE 8080 8081
+EXPOSE 28740 28741
 VOLUME ["/repos"]
 
 HEALTHCHECK --interval=5s --timeout=3s --start-period=5s --retries=3 \

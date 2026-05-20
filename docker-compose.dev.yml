@@ -27,8 +27,10 @@ services:
             - jot_data:/app/data
     git-daemon:
         image: pegasis0/git-daemon:latest
-        ports: # management API at port 8081
-            - "8080:8080"
+        env_file:
+            - apps/backend/.env
+        ports:
+            - "28740:28740"   # Git HTTP (mgmt API 28741 is internal only)
         volumes:
             - git_daemon_repos:/repos
 

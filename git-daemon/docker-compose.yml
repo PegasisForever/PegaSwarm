@@ -4,8 +4,8 @@ services:
   git-daemon:
     build: .
     ports:
-      - "8080:8080"
-      - "8081:8081"
+      - "28740:28740"
+      - "28741:28741"
     volumes:
       - git_daemon_repos:/repos
 

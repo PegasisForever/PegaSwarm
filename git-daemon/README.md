@@ -6,16 +6,16 @@ Docker image that serves multiple bare Git repositories over HTTP (smart transpo
 
 | Port | Env | Purpose |
 |------|-----|---------|
-| `8080` | `GIT_HTTP_PORT` | Git HTTP remote (`git clone` / `git push`) |
-| `8081` | `MGMT_PORT` | Management API |
+| `28740` | `GIT_HTTP_PORT` | Git HTTP remote (`git clone` / `git push`) |
+| `28741` | `MGMT_PORT` | Management API |
 
 ## Environment
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `BASE_DIR` | `/repos` | Directory for bare repos (mount a volume here) |
-| `GIT_HTTP_PORT` | `8080` | Git HTTP listen port |
-| `MGMT_PORT` | `8081` | Management API listen port |
+| `GIT_HTTP_PORT` | `28740` | Git HTTP listen port |
+| `MGMT_PORT` | `28741` | Management API listen port |
 | `GH_TOKEN` / `GITHUB_TOKEN` | — | Passed through to `gh` for cloning private repos |
 
 `gh` must be authenticated inside the container (env token or mounted `~/.config/gh`).
@@ -35,13 +35,13 @@ GH_TOKEN=ghp_... docker compose up --build -d
 
 ### Docker outside of Docker (devcontainer)
 
-In a devcontainer that uses [docker-outside-of-docker](https://github.com/devcontainers/features/tree/main/src/docker-outside-of-docker), `ports:` in Compose binds on the **Docker host**, not inside the devcontainer. `curl http://localhost:8081` from the devcontainer will not reach the service.
+In a devcontainer that uses [docker-outside-of-docker](https://github.com/devcontainers/features/tree/main/src/docker-outside-of-docker), `ports:` in Compose binds on the **Docker host**, not inside the devcontainer. `curl http://localhost:28741` from the devcontainer will not reach the service.
 
 Reach the container by its bridge IP instead:
 
 ```bash
 ADDR=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' git-daemon-git-daemon-1)
-curl "http://${ADDR}:8081/health"
+curl "http://${ADDR}:28741/health"
 ```
 
 Or run the bundled smoke test (no host port publishing required):
@@ -52,7 +52,7 @@ Or run the bundled smoke test (no host port publishing required):
 
 ## Management API
 
-Base URL: `http://<host>:8081` (or `MGMT_PORT`).
+Base URL: `http://<host>:28741` (or `MGMT_PORT`).
 
 ### `GET /health`
 
@@ -103,10 +103,10 @@ Clone a GitHub repository into the daemon as a new bare repo with a random UUID 
 }
 ```
 
-Prepend your Git HTTP base URL to `path` for clone/push (e.g. `http://localhost:8080` + `path`):
+Prepend your Git HTTP base URL to `path` for clone/push (e.g. `http://localhost:28740` + `path`):
 
 ```bash
-git clone "http://localhost:8080${path}"
+git clone "http://localhost:28740${path}"
 git -C <repo_id> remote -v
 git -C <repo_id> push origin main
 ```
@@ -141,16 +141,16 @@ Set `GH_TOKEN` (or `GITHUB_TOKEN`) to exercise `POST /repos` via `gh`. Without a
 
 ```bash
 # Create a repo from GitHub
-curl -sS -X POST http://localhost:8081/repos \
+curl -sS -X POST http://localhost:28741/repos \
   -H 'Content-Type: application/json' \
   -d '{"github_url":"octocat/Hello-World"}'
 
 # Clone and push
-PATH=$(curl -sS -X POST http://localhost:8081/repos \
+PATH=$(curl -sS -X POST http://localhost:28741/repos \
   -H 'Content-Type: application/json' \
   -d '{"github_url":"octocat/Hello-World"}' | jq -r .path)
 
-git clone "http://localhost:8080${PATH}" /tmp/hello
+git clone "http://localhost:28740${PATH}" /tmp/hello
 cd /tmp/hello
 git commit --allow-empty -m "test push"
 git push origin HEAD

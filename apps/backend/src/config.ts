@@ -15,3 +15,5 @@ export const linearApiKey = requireEnv("LINEAR_API_KEY")
 export const linearWebhookSecret = readEnv("LINEAR_WEBHOOK_SECRET")
 
 export const jotMcpAddress = requireEnv("JOT_MCP_ADDRESS")
+export const gitDaemonAddress = requireEnv("GIT_DAEMON_ADDRESS")
+export const gitDaemonMgmtAddress = requireEnv("GIT_DAEMON_MGMT_ADDRESS")

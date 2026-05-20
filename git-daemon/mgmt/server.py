@@ -23,8 +23,8 @@ GITHUB_REF_RE = re.compile(
 SHORTHAND_REF_RE = re.compile(r"^(?P<owner>[^/]+)/(?P<repo>[^/]+?)(?:\.git)?$")
 
 BASE_DIR = os.environ.get("BASE_DIR", "/repos")
-GIT_HTTP_PORT = int(os.environ.get("GIT_HTTP_PORT", "8080"))
-MGMT_PORT = int(os.environ.get("MGMT_PORT", "8081"))
+GIT_HTTP_PORT = int(os.environ.get("GIT_HTTP_PORT", "28740"))
+MGMT_PORT = int(os.environ.get("MGMT_PORT", "28741"))
 HEALTH_PROBE_TIMEOUT_SEC = 2
 
 _create_lock = threading.Lock()
