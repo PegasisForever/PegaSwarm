@@ -40,6 +40,21 @@ RUN curl -L -o ~/.local/bin/comment-md \
 https://github.com/PegasisForever/comment-md/releases/latest/download/comment-md-linux-x64 && \
 chmod +x ~/.local/bin/comment-md
 
+# portable node 24 (used by chrome-devtools-mcp wrapper)
+RUN mkdir -p ~/.local/lib/node24 \
+    && curl -fsSL https://nodejs.org/dist/v24.15.0/node-v24.15.0-linux-x64.tar.xz \
+        | tar -xJ -C ~/.local/lib/node24 --strip-components=1
+
+# chrome-devtools mcp wrapper + pre-warmed install (wrapper still handles the install-on-miss case)
+ENV PUPPETEER_SKIP_DOWNLOAD=true
+COPY --chown=kasm-user:kasm-user chrome-devtools-mcp.sh /home/kasm-user/.local/bin/chrome-devtools-mcp
+RUN chmod +x ~/.local/bin/chrome-devtools-mcp \
+    && mkdir -p ~/.cache/chrome-devtools-mcp \
+    && PATH="$HOME/.local/lib/node24/bin:$PATH" \
+        ~/.local/lib/node24/bin/npm \
+        --prefix ~/.cache/chrome-devtools-mcp \
+        install --omit=dev --no-audit --no-fund chrome-devtools-mcp@latest
+
 # patched vnc_startup.sh and config to not use ssl
 COPY vnc_startup.sh /dockerstartup/vnc_startup.sh
 COPY kasmvnc.yaml /etc/kasmvnc/kasmvnc.yaml

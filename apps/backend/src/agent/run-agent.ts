@@ -35,16 +35,22 @@ export async function runAgent<T>(
 
     const mcp: Record<string, unknown> = {
       "computer-use": {
-        type: "stdio",
-        command: `${homeDir}/.local/bin/computer-use`,
+        type: "local",
+        command: [`${homeDir}/.local/bin/computer-use`],
+        enabled: true,
       },
       "comment-md": {
-        type: "stdio",
-        command: `${homeDir}/.local/bin/comment-md`,
-        args: ["mcp"],
-        env: {
+        type: "local",
+        command: [`${homeDir}/.local/bin/comment-md`, "mcp"],
+        environment: {
           COMMENT_MD_SERVER_URL: commentMdServerUrl,
         },
+        enabled: true,
+      },
+      "chrome-devtools": {
+        type: "local",
+        command: [`${homeDir}/.local/bin/chrome-devtools-mcp`],
+        enabled: true,
       },
     }
 
@@ -59,6 +65,7 @@ export async function runAgent<T>(
           [MCP_SESSION_ID_HEADER]: randomUUID(),
           [MCP_LINEAR_CHANNEL_ID_HEADER]: params.linearChannelId,
         },
+        enabled: true,
       }
     }
 
