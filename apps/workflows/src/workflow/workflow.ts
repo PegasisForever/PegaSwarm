@@ -1,18 +1,18 @@
+import type { StartTicketPrdWorkflowRequest } from "@pegaswarm/contracts"
+import { createHook, FatalError, getWorkflowMetadata } from "workflow"
+import { z } from "zod"
 import {
   createGitDaemonRepoStep,
   createWorkflowStatusPostStep,
-  fetchLinearTicketStep,
-  runPrdAgentStep,
+  prdAgentResultSchema,
+  runAgentStep,
+  type PrdAgentResult,
   updateWorkflowStatusPostStep,
 } from "./steps.ts"
 import { formatWorkflowStatus } from "./linear-status.ts"
+import { buildPrdAgentPrompt } from "./prompts.ts"
 
-export type TicketPrdWorkflowInput = {
-  /** Linear issue channel, e.g. linear:{issueUuid} */
-  linearChannelId: string
-  /** Thread where the workflow was triggered; status post is created here */
-  linearThreadId: string
-}
+export type TicketPrdWorkflowInput = StartTicketPrdWorkflowRequest
 
 export type TicketPrdWorkflowResult = {
   status: "completed"
@@ -20,6 +20,10 @@ export type TicketPrdWorkflowResult = {
   branch: string
   commentMdShareUrl: string
 }
+
+type AgentHookPayload =
+  | { result: PrdAgentResult; branch: string }
+  | { error: string }
 
 async function publishWorkflowStatus(
   linearThreadId: string,
@@ -39,30 +43,14 @@ export async function ticketPrdWorkflow(
 ): Promise<TicketPrdWorkflowResult> {
   "use workflow"
 
-  const completedTasks: Record<string, string> = {}
-  let inProgressTasks: Record<string, string> = { start: "Starting…" }
+  const completedTasks: Record<string, string> = {
+    ticket: `Loaded ticket **${input.ticketLabel}**`,
+  }
+  let inProgressTasks: Record<string, string> = { repo: "Creating git remote…" }
 
   const statusMessageId = await createWorkflowStatusPostStep(
     input.linearThreadId,
     formatWorkflowStatus({ completedTasks, inProgressTasks }),
-  )
-
-  inProgressTasks = { ticket: "Loading ticket…" }
-  await publishWorkflowStatus(
-    input.linearThreadId,
-    statusMessageId,
-    completedTasks,
-    inProgressTasks,
-  )
-
-  const ticket = await fetchLinearTicketStep(input.linearChannelId)
-  completedTasks.ticket = `Loaded ticket **${ticket.label}**: ${ticket.title}`
-  inProgressTasks = { repo: "Creating git remote…" }
-  await publishWorkflowStatus(
-    input.linearThreadId,
-    statusMessageId,
-    completedTasks,
-    inProgressTasks,
   )
 
   const repoId = await createGitDaemonRepoStep()
@@ -75,11 +63,30 @@ export async function ticketPrdWorkflow(
     inProgressTasks,
   )
 
-  const { agent, branch } = await runPrdAgentStep({
+  const { workflowRunId } = getWorkflowMetadata()
+  const hookToken = `agent:${workflowRunId}`
+
+  using hook = createHook<AgentHookPayload>({
+    token: hookToken,
+  })
+
+  await runAgentStep({
+    hookToken,
     repoId,
-    ticket,
+    prompt: buildPrdAgentPrompt(input.ticketLabel),
+    resultSchema: z.toJSONSchema(prdAgentResultSchema),
+    modelID: "gpt-5.5",
+    providerID: "openai",
+    doubleCheck: false,
     linearChannelId: input.linearChannelId,
   })
+
+  const payload = await hook
+  if ("error" in payload) {
+    throw new FatalError(payload.error)
+  }
+
+  const { result: agent, branch } = payload
 
   completedTasks.prdAgent = `PRD finished at ${agent.commentMdShareUrl}, repo: ${repoId}, branch: ${branch}`
   inProgressTasks = {}
@@ -92,7 +99,7 @@ export async function ticketPrdWorkflow(
 
   return {
     status: "completed",
-    ticketLabel: ticket.label,
+    ticketLabel: input.ticketLabel,
     branch,
     commentMdShareUrl: agent.commentMdShareUrl,
   }

@@ -1,5 +1,5 @@
 {
-  "name": "@repo/backend",
+  "name": "@pegaswarm/backend",
   "private": true,
   "type": "module",
   "exports": {
@@ -16,8 +16,6 @@
     "lint": "eslint src --ext .ts",
     "test": "dotenvx run --quiet --ignore=MISSING_ENV_FILE -- vitest run",
     "dev:start-db": "cd ../.. && docker compose -f docker-compose.dev.yml up -d",
-    "dev:inspect-workflow": "dotenvx run --quiet --ignore=MISSING_ENV_FILE -- workflow inspect runs --web",
-    "dev:setup-workflow-world": "npm exec workflow-postgres-setup",
     "dev:interactive-sandbox": "dotenvx run --quiet --ignore=MISSING_ENV_FILE -- node --import tsx src/dev/interactive-sandbox.ts"
   },
   "dependencies": {
@@ -26,15 +24,14 @@
     "@chat-adapter/state-pg": "^4.28.1",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "@opencode-ai/sdk": "^1.14.28",
+    "@pegaswarm/contracts": "workspace:*",
     "@trpc/client": "^11.12.0",
     "@trpc/server": "^11.12.0",
     "@types/dockerode": "^4.0.1",
-    "@workflow/world-postgres": "^4.1.1",
     "chat": "^4.28.1",
     "dockerode": "^5.0.0",
     "fastify": "^5.2.1",
     "srvx": "^0.11.15",
-    "workflow": "4.2.4",
     "zod": "^4.3.6"
   },
   "devDependencies": {

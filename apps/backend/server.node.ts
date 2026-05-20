@@ -2,6 +2,9 @@ import Fastify from "fastify"
 import { fastifyTRPCPlugin, type FastifyTRPCPluginOptions } from "@trpc/server/adapters/fastify"
 import { NodeRequest, sendNodeResponse } from "srvx/node"
 import { appRouter, type AppRouter, type TRPCContext } from "./src/router.ts"
+import { registerAgentRoutes } from "./src/routes/agents.ts"
+import { registerGitRoutes } from "./src/routes/git.ts"
+import { registerLinearRoutes } from "./src/routes/linear.ts"
 import { bot } from "./src/linear/bot.ts"
 import { startLinearMcpServer } from "./src/opencode/mcp-server.ts"
 
@@ -19,6 +22,10 @@ await app.register(fastifyTRPCPlugin, {
     },
   },
 } satisfies FastifyTRPCPluginOptions<AppRouter>)
+
+registerAgentRoutes(app)
+registerGitRoutes(app)
+registerLinearRoutes(app)
 
 await app.register(
   (linearApp) => {

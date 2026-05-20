@@ -1501,6 +1501,62 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@pegaswarm/backend@workspace:apps/backend":
+  version: 0.0.0-use.local
+  resolution: "@pegaswarm/backend@workspace:apps/backend"
+  dependencies:
+    "@chat-adapter/linear": "npm:^4.28.1"
+    "@chat-adapter/state-memory": "npm:^4.28.1"
+    "@chat-adapter/state-pg": "npm:^4.28.1"
+    "@dotenvx/dotenvx": "npm:^1.66.0"
+    "@modelcontextprotocol/sdk": "npm:^1.29.0"
+    "@opencode-ai/sdk": "npm:^1.14.28"
+    "@pegaswarm/contracts": "workspace:*"
+    "@trpc/client": "npm:^11.12.0"
+    "@trpc/server": "npm:^11.12.0"
+    "@types/dockerode": "npm:^4.0.1"
+    chat: "npm:^4.28.1"
+    dockerode: "npm:^5.0.0"
+    eslint: "npm:^9"
+    fastify: "npm:^5.2.1"
+    nitro: "npm:nitro@latest"
+    rollup: "npm:^4.60.2"
+    srvx: "npm:^0.11.15"
+    tsx: "npm:^4.20.3"
+    typescript: "npm:^5.9.3"
+    vitest: "npm:^2.1.8"
+    zod: "npm:^4.3.6"
+  languageName: unknown
+  linkType: soft
+
+"@pegaswarm/contracts@workspace:*, @pegaswarm/contracts@workspace:packages/contracts":
+  version: 0.0.0-use.local
+  resolution: "@pegaswarm/contracts@workspace:packages/contracts"
+  dependencies:
+    eslint: "npm:^9"
+    typescript: "npm:^5.9.3"
+    zod: "npm:^4.3.6"
+  languageName: unknown
+  linkType: soft
+
+"@pegaswarm/workflows@workspace:apps/workflows":
+  version: 0.0.0-use.local
+  resolution: "@pegaswarm/workflows@workspace:apps/workflows"
+  dependencies:
+    "@dotenvx/dotenvx": "npm:^1.66.0"
+    "@pegaswarm/contracts": "workspace:*"
+    "@workflow/world-postgres": "npm:^4.1.1"
+    eslint: "npm:^9"
+    fastify: "npm:^5.2.1"
+    nitro: "npm:nitro@latest"
+    rollup: "npm:^4.60.2"
+    srvx: "npm:^0.11.15"
+    typescript: "npm:^5.9.3"
+    workflow: "npm:4.2.4"
+    zod: "npm:^4.3.6"
+  languageName: unknown
+  linkType: soft
+
 "@pinojs/redact@npm:^0.4.0":
   version: 0.4.0
   resolution: "@pinojs/redact@npm:0.4.0"
@@ -1580,35 +1636,6 @@ __metadata:
   checksum: 10c0/641fc145f00626405e8984b6e90b9edcbcc072ffc82d0647ca3176e09c730b2d022f988e65f011a7a17e2e4d77cde7733643aa10d8ac2bfa30f134dbcad553fd
   languageName: node
   linkType: hard
-
-"@repo/backend@workspace:apps/backend":
-  version: 0.0.0-use.local
-  resolution: "@repo/backend@workspace:apps/backend"
-  dependencies:
-    "@chat-adapter/linear": "npm:^4.28.1"
-    "@chat-adapter/state-memory": "npm:^4.28.1"
-    "@chat-adapter/state-pg": "npm:^4.28.1"
-    "@dotenvx/dotenvx": "npm:^1.66.0"
-    "@modelcontextprotocol/sdk": "npm:^1.29.0"
-    "@opencode-ai/sdk": "npm:^1.14.28"
-    "@trpc/client": "npm:^11.12.0"
-    "@trpc/server": "npm:^11.12.0"
-    "@types/dockerode": "npm:^4.0.1"
-    "@workflow/world-postgres": "npm:^4.1.1"
-    chat: "npm:^4.28.1"
-    dockerode: "npm:^5.0.0"
-    eslint: "npm:^9"
-    fastify: "npm:^5.2.1"
-    nitro: "npm:nitro@latest"
-    rollup: "npm:^4.60.2"
-    srvx: "npm:^0.11.15"
-    tsx: "npm:^4.20.3"
-    typescript: "npm:^5.9.3"
-    vitest: "npm:^2.1.8"
-    workflow: "npm:4.2.4"
-    zod: "npm:^4.3.6"
-  languageName: unknown
-  linkType: soft
 
 "@rolldown/binding-android-arm64@npm:1.0.1":
   version: 1.0.1

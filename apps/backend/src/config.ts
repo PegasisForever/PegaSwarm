@@ -23,3 +23,5 @@ export const gitDaemonMgmtAddress = requireEnv("GIT_DAEMON_MGMT_ADDRESS")
 export const projectGithubUrl = requireEnv("PROJECT_GITHUB_URL")
 export const gitUserEmail = requireEnv("GIT_USER_EMAIL")
 export const gitUserName = requireEnv("GIT_USER_NAME")
+
+export const workflowsUrl = requireEnv("WORKFLOWS_URL")

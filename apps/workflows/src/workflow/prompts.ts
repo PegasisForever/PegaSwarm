@@ -1,9 +1,7 @@
-import type { LinearTicket } from "../linear/fetch-ticket.ts"
+export function buildPrdAgentPrompt(ticketLabel: string): string {
+  const prdPath = `./docs/${ticketLabel}/prd.md`
 
-export function buildPrdAgentPrompt(ticket: LinearTicket): string {
-  const prdPath = `./docs/${ticket.label}/prd.md`
-
-  return `You are implementing a product requirements document (PRD) workflow for the Linear ticket ${ticket.label}.
+  return `You are implementing a product requirements document (PRD) workflow for the Linear ticket ${ticketLabel}.
 
 # Your task (complete all of this before stopping)
 1. Explore the linear ticket and the cloned repository to understand the codebase structure and relevant areas for this ticket.

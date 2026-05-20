@@ -1,0 +1,80 @@
+import { z } from "zod"
+
+/** JSON Schema object (draft-07 compatible) for agent structured output. */
+export const JsonSchemaObjectSchema = z.record(z.string(), z.unknown())
+
+export const StartAgentRunRequestSchema = z.object({
+  hookToken: z.string(),
+  repoId: z.string(),
+  initBranch: z.string().optional(),
+  prompt: z.string(),
+  resultSchema: JsonSchemaObjectSchema,
+  modelID: z.string(),
+  providerID: z.string(),
+  doubleCheck: z.boolean(),
+  linearChannelId: z.string().optional(),
+})
+
+export type StartAgentRunRequest = z.infer<typeof StartAgentRunRequestSchema>
+
+export const StartAgentRunResponseSchema = z.object({
+  accepted: z.literal(true),
+})
+
+export const StartTicketPrdWorkflowRequestSchema = z.object({
+  linearChannelId: z.string(),
+  linearThreadId: z.string(),
+  /** Human-readable issue key from Linear, e.g. WEB-01 */
+  ticketLabel: z.string(),
+})
+
+export type StartTicketPrdWorkflowRequest = z.infer<
+  typeof StartTicketPrdWorkflowRequestSchema
+>
+
+export const StartTicketPrdWorkflowResponseSchema = z.object({
+  runId: z.string(),
+})
+
+export const AgentHookSuccessSchema = z.object({
+  result: z.unknown(),
+  branch: z.string(),
+})
+
+export const AgentHookErrorSchema = z.object({
+  error: z.string(),
+})
+
+export const ResumeHookRequestSchema = z.object({
+  token: z.string(),
+  data: z.union([AgentHookSuccessSchema, AgentHookErrorSchema]),
+})
+
+export type ResumeHookRequest = z.infer<typeof ResumeHookRequestSchema>
+
+export const ResumeHookResponseSchema = z.object({
+  resumed: z.literal(true),
+})
+
+export const PostLinearThreadMessageRequestSchema = z.object({
+  linearThreadId: z.string(),
+  content: z.string(),
+})
+
+export const PostLinearThreadMessageResponseSchema = z.object({
+  messageId: z.string(),
+})
+
+export const EditLinearThreadMessageRequestSchema = z.object({
+  linearThreadId: z.string(),
+  messageId: z.string(),
+  content: z.string(),
+})
+
+export const EditLinearThreadMessageResponseSchema = z.object({
+  ok: z.literal(true),
+})
+
+export const CreateGitDaemonRepoResponseSchema = z.object({
+  repoId: z.string(),
+})

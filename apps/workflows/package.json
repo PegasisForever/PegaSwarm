@@ -1,0 +1,29 @@
+{
+  "name": "@pegaswarm/workflows",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "dotenvx run --quiet --ignore=MISSING_ENV_FILE -- nitro dev",
+    "build": "nitro build",
+    "preview": "dotenvx run --quiet --ignore=MISSING_ENV_FILE -- node .output/server/index.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src --ext .ts",
+    "dev:inspect-workflow": "dotenvx run --quiet --ignore=MISSING_ENV_FILE -- workflow inspect runs --web",
+    "dev:setup-workflow-world": "npm exec workflow-postgres-setup"
+  },
+  "dependencies": {
+    "@pegaswarm/contracts": "workspace:*",
+    "@workflow/world-postgres": "^4.1.1",
+    "fastify": "^5.2.1",
+    "srvx": "^0.11.15",
+    "workflow": "4.2.4",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@dotenvx/dotenvx": "^1.66.0",
+    "eslint": "^9",
+    "nitro": "npm:nitro@latest",
+    "rollup": "^4.60.2",
+    "typescript": "^5.9.3"
+  }
+}

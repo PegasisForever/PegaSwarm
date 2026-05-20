@@ -1,0 +1,44 @@
+import {
+  CreateGitDaemonRepoResponseSchema,
+  StartAgentRunRequestSchema,
+  type StartAgentRunRequest,
+} from "@pegaswarm/contracts"
+import { backendUrl } from "../config.ts"
+
+async function backendFetch(
+  path: string,
+  init: RequestInit,
+): Promise<Response> {
+  const headers = new Headers(init.headers)
+  if (init.body != null && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json")
+  }
+  return fetch(`${backendUrl}${path}`, { ...init, headers })
+}
+
+export async function createGitDaemonRepo(): Promise<string> {
+  const response = await backendFetch("/api/git/repos", { method: "POST" })
+  if (!response.ok) {
+    const text = await response.text()
+    throw new Error(`POST /api/git/repos failed (${response.status}): ${text}`)
+  }
+  const { repoId } = CreateGitDaemonRepoResponseSchema.parse(await response.json())
+  return repoId
+}
+
+export async function startAgentRun(
+  request: StartAgentRunRequest,
+): Promise<void> {
+  const body = StartAgentRunRequestSchema.parse(request)
+  const response = await backendFetch("/api/agents/runs", {
+    method: "POST",
+    body: JSON.stringify(body),
+  })
+
+  if (response.status !== 202) {
+    const text = await response.text()
+    throw new Error(
+      `POST /api/agents/runs failed (${response.status}): ${text}`,
+    )
+  }
+}

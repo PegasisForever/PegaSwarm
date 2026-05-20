@@ -1,10 +1,10 @@
 import { Chat } from "chat"
 import { createPostgresState } from "@chat-adapter/state-pg"
-import { start } from "workflow/api"
+import { startTicketPrdWorkflow } from "../clients/workflows.ts"
+import { fetchLinearTicketLabel } from "./fetch-ticket-label.ts"
 import { lookupSessionByThreadId } from "./question-threads.ts"
 import { linearAdapter } from "./client.ts"
 export { linearClient, type LinearClient } from "./client.ts"
-import { ticketPrdWorkflow } from "../workflow/workflow.ts"
 
 export const bot = new Chat({
   userName: "PegaSwarm",
@@ -19,12 +19,12 @@ bot.onNewMessage(/@pegaswarm/i, async (thread, message) => {
   await thread.createSentMessageFromMessage(message).addReaction("👀")
   await thread.subscribe()
 
-  await start(ticketPrdWorkflow, [
-    {
-      linearChannelId: thread.channelId,
-      linearThreadId: thread.id,
-    },
-  ])
+  const ticketLabel = await fetchLinearTicketLabel(thread.channelId)
+  await startTicketPrdWorkflow({
+    linearChannelId: thread.channelId,
+    linearThreadId: thread.id,
+    ticketLabel,
+  })
 })
 
 bot.onSubscribedMessage((thread, message) => {
