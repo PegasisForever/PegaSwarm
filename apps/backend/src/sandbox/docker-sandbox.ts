@@ -25,16 +25,24 @@ const driNodeDetection = detectDriNode()
 
 export type DockerSandboxCreateParams = {
   credentials: AgentCredentials
+  /** Map named services to container TCP ports published to the same ports on the host. */
+  publishPorts?: Record<string, number>
 }
 
 export class DockerSandbox extends Sandbox {
   private container: Docker.Container
   readonly homeDir: string
+  private readonly publishedPorts: Record<string, number>
 
-  private constructor(container: Docker.Container, homeDir: string) {
+  private constructor(
+    container: Docker.Container,
+    homeDir: string,
+    publishedPorts: Record<string, number>,
+  ) {
     super()
     this.container = container
     this.homeDir = homeDir
+    this.publishedPorts = publishedPorts
   }
 
   static async create(
@@ -62,18 +70,40 @@ export class DockerSandbox extends Sandbox {
       backendNetworks.map(({ name }) => [name, {}]),
     )
 
+    const publishedPorts = params.publishPorts ?? {}
+    const ports = Object.values(publishedPorts)
+    const exposedPorts =
+      ports.length > 0
+        ? Object.fromEntries(ports.map((port) => [`${port}/tcp`, {}]))
+        : undefined
+    const portBindings =
+      ports.length > 0
+        ? Object.fromEntries(
+            ports.map((port) => [
+              `${port}/tcp`,
+              [{ HostIp: "0.0.0.0", HostPort: String(port) }],
+            ]),
+          )
+        : undefined
+
     const container = await docker.createContainer({
       Image: AGENT_IMAGE,
       Env: env,
+      ExposedPorts: exposedPorts,
       HostConfig: {
         ...(driNode ? { GroupAdd: [String(driNode.gid)] } : {}),
         Privileged: true,
         Binds: [`${YARN_CACHE_VOLUME}:${yarnCachePath}`],
+        PortBindings: portBindings,
       },
       NetworkingConfig: { EndpointsConfig: endpointsConfig },
     })
 
-    const sandbox = new DockerSandbox(container, DOCKER_SANDBOX_HOME_DIR)
+    const sandbox = new DockerSandbox(
+      container,
+      DOCKER_SANDBOX_HOME_DIR,
+      publishedPorts,
+    )
     await container.start()
     await sandbox.waitForHealthy()
     return sandbox

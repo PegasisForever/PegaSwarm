@@ -17,7 +17,8 @@
     "test": "dotenvx run --quiet --ignore=MISSING_ENV_FILE -- vitest run",
     "dev:start-db": "cd ../.. && docker compose -f docker-compose.dev.yml up -d",
     "dev:inspect-workflow": "dotenvx run --quiet --ignore=MISSING_ENV_FILE -- workflow inspect runs --web",
-    "dev:setup-workflow-world": "npm exec workflow-postgres-setup"
+    "dev:setup-workflow-world": "npm exec workflow-postgres-setup",
+    "dev:interactive-sandbox": "dotenvx run --quiet --ignore=MISSING_ENV_FILE -- node --import tsx src/dev/interactive-sandbox.ts"
   },
   "dependencies": {
     "@chat-adapter/linear": "^4.28.1",
@@ -41,6 +42,7 @@
     "eslint": "^9",
     "nitro": "npm:nitro@latest",
     "rollup": "^4.60.2",
+    "tsx": "^4.20.3",
     "typescript": "^5.9.3",
     "vitest": "^2.1.8"
   }

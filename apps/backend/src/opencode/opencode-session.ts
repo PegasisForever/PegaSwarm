@@ -21,7 +21,7 @@ export type OpencodeSessionParams = {
 
 export class OpencodeSession {
   private client: OpencodeClient | null = null
-  private sessionId: string | null = null
+  sessionId: string | null = null
   private modelID: string
   private providerID: string
 

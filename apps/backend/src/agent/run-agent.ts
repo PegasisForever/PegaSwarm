@@ -18,6 +18,7 @@ const OPENCODE_CONFIG_PATH = "~/.config/opencode/opencode.json"
 export async function runAgent<T>(
   sandbox: Sandbox,
   params: AgentParams<T>,
+  interactive?: boolean,
 ): Promise<AgentRunResult<T>> {
   const session = new OpencodeSession({
     modelID: params.modelID,
@@ -74,6 +75,7 @@ export async function runAgent<T>(
       JSON.stringify({
         $schema: "https://opencode.ai/config.json",
         experimental: { mcp_timeout: 7 * 24 * 60 * 60 * 1000 }, // 7 days
+        permission: "allow",
         mcp,
       }),
       homeDir,
@@ -91,6 +93,14 @@ export async function runAgent<T>(
     const containerIp = await sandbox.getIp()
     await session.init(`http://${containerIp}:4096`)
 
+    if (interactive) {
+      console.log(
+        `Connect opencode: \`opencode attach -s ${session.sessionId} http://localhost:4096\``,
+      )
+      console.log(`View VNC: http://localhost:6901`)
+      return { result: undefined as T, branch }
+    }
+
     const result = await session.prompt(
       params.prompt,
       params.schema,
@@ -99,6 +109,6 @@ export async function runAgent<T>(
 
     return { result, branch }
   } finally {
-    await sandbox.dispose()
+    if (!interactive) await sandbox.dispose()
   }
 }

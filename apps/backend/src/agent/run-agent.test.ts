@@ -88,8 +88,7 @@ describe("runAgent (Docker)", () => {
       const params = {
         doubleCheck: false,
         repoId,
-        prompt:
-          "List every tool name you can call. Do not invoke any tools.",
+        prompt: "List every tool name you can call. Do not invoke any tools.",
         schema: z.object({ tools: z.array(z.string()) }),
         modelID: "gpt-5.4-mini",
         providerID: "openai",
@@ -122,6 +121,35 @@ describe("runAgent (Docker)", () => {
         prompt:
           "Use the comment-md MCP tools to share a document with content 'Hello, world!'. Return the share URL.",
         schema: z.object({ sharedUrl: z.string() }),
+        modelID: "gpt-5.4-mini",
+        providerID: "openai",
+        credentials: {
+          OPENCODE_AUTH: opencodeAuth,
+        },
+      }
+
+      const { result } = await runAgent(
+        await DockerSandbox.create({ credentials: params.credentials }),
+        params,
+      )
+
+      console.log(result)
+    },
+    60 * 1000,
+  )
+
+  it(
+    "custom",
+    async () => {
+      const opencodeAuth = process.env.OPENCODE_AUTH
+      if (!opencodeAuth) throw new Error("OPENCODE_AUTH env var is required")
+
+      const params = {
+        doubleCheck: false,
+        repoId,
+        prompt:
+          "list all the ports used and their processes",
+        schema: z.object({ response: z.string() }),
         modelID: "gpt-5.4-mini",
         providerID: "openai",
         credentials: {
