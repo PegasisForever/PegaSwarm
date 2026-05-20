@@ -84,6 +84,7 @@ export async function runAgent<T>(
       params.schema,
       params.doubleCheck,
     )
+
     return { result, branch }
   } finally {
     await sandbox.dispose()

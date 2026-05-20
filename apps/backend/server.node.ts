@@ -5,7 +5,7 @@ import { appRouter, type AppRouter, type TRPCContext } from "./src/router"
 import { bot } from "./src/linear/bot"
 import { startLinearMcpServer } from "./src/opencode/mcp-server"
 
-startLinearMcpServer()
+await startLinearMcpServer()
 
 const app = Fastify({ logger: { level: "warn" } })
 

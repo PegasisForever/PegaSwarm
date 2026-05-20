@@ -1,5 +1,6 @@
 import type { Message } from "chat"
-import { bot, linearClient } from "./bot"
+import { bot } from "./bot"
+import { linearClient } from "./client"
 
 export type QueuedReply = {
   threadId: string

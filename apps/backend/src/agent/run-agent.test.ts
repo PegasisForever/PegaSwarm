@@ -1,14 +1,22 @@
-import { beforeAll, describe, it, expect } from "vitest"
+import type { FastifyInstance } from "fastify"
+import { afterAll, beforeAll, describe, it, expect } from "vitest"
 import { z } from "zod"
 import { runAgent } from "./run-agent"
 import { createGitDaemonRepo } from "../git-daemon"
+import { startLinearMcpServer } from "../opencode/mcp-server"
 import { DockerSandbox } from "../sandbox/docker-sandbox"
 
 describe("runAgent (Docker)", () => {
   let repoId: string
+  let linearMcpServer: FastifyInstance
 
   beforeAll(async () => {
     repoId = await createGitDaemonRepo("octocat/Hello-World")
+    linearMcpServer = await startLinearMcpServer()
+  })
+
+  afterAll(async () => {
+    await linearMcpServer.close()
   })
 
   it(
@@ -67,6 +75,37 @@ describe("runAgent (Docker)", () => {
 
       expect(result.width).toEqual(1920)
       expect(result.height).toEqual(1080)
+    },
+    60 * 1000,
+  )
+
+  it(
+    "lists MCP tool names available to the agent",
+    async () => {
+      const opencodeAuth = process.env.OPENCODE_AUTH
+      if (!opencodeAuth) throw new Error("OPENCODE_AUTH env var is required")
+
+      const params = {
+        doubleCheck: false,
+        repoId,
+        prompt:
+          "List every tool name you can call. Do not invoke any tools.",
+        schema: z.object({ tools: z.array(z.string()) }),
+        modelID: "gpt-5.4-mini",
+        providerID: "openai",
+        credentials: {
+          OPENCODE_AUTH: opencodeAuth,
+        },
+        linearChannelId: "linear:00000000-0000-0000-0000-000000000001",
+      }
+
+      const { result } = await runAgent(
+        await DockerSandbox.create({ credentials: params.credentials }),
+        params,
+      )
+
+      console.log("MCP tools:", [...result.tools].sort())
+      expect(result.tools.length).toBeGreaterThan(0)
     },
     60 * 1000,
   )

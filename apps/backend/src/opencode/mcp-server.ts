@@ -138,10 +138,10 @@ function registerMcpRoutes(app: FastifyInstance): void {
   })
 }
 
-export function startLinearMcpServer(): void {
+export async function startLinearMcpServer(): Promise<FastifyInstance> {
   const app = Fastify({ logger: { level: "warn" } })
   registerMcpRoutes(app)
-  void app.listen({ port: MCP_PORT, host: "0.0.0.0" }).then(() => {
-    console.log(`Linear MCP server listening on port ${MCP_PORT}`)
-  })
+  await app.listen({ port: MCP_PORT, host: "0.0.0.0" })
+  console.log(`Linear MCP server listening on port ${MCP_PORT}`)
+  return app
 }
