@@ -137,33 +137,4 @@ describe("runAgent (Docker)", () => {
     },
     60 * 1000,
   )
-
-  it(
-    "custom",
-    async () => {
-      const opencodeAuth = process.env.OPENCODE_AUTH
-      if (!opencodeAuth) throw new Error("OPENCODE_AUTH env var is required")
-
-      const params = {
-        doubleCheck: false,
-        repoId,
-        prompt:
-          "list all the ports used and their processes",
-        schema: z.object({ response: z.string() }),
-        modelID: "gpt-5.4-mini",
-        providerID: "openai",
-        credentials: {
-          OPENCODE_AUTH: opencodeAuth,
-        },
-      }
-
-      const { result } = await runAgent(
-        await DockerSandbox.create({ credentials: params.credentials }),
-        params,
-      )
-
-      console.log(result)
-    },
-    60 * 1000,
-  )
 })

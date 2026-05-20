@@ -148,6 +148,22 @@ export class DockerSandbox extends Sandbox {
       throw new Error(`Failed to write ${path} in container (exit ${exitCode})`)
   }
 
+  async configureGitIdentity(email: string, name: string): Promise<void> {
+    for (const [key, value] of [
+      ["user.email", email],
+      ["user.name", name],
+    ] as const) {
+      const { exitCode, stderr } = await this.exec(
+        ["git", "config", "--global", key, value],
+        this.homeDir,
+      )
+      if (exitCode !== 0)
+        throw new Error(
+          `Failed to set git ${key} (exit ${exitCode}): ${stderr.trim()}`,
+        )
+    }
+  }
+
   async cloneRepo(
     cloneUrl: string,
     cwd: string,

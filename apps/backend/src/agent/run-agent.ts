@@ -10,7 +10,13 @@ import {
   pickPreferredNetworkAddress,
 } from "../sandbox/docker-utils.ts"
 import type { Sandbox } from "../sandbox/sandbox.ts"
-import { commentMdServerUrl, gitDaemonAddress, MCP_PORT } from "../config.ts"
+import {
+  commentMdServerUrl,
+  gitDaemonAddress,
+  gitUserEmail,
+  gitUserName,
+  MCP_PORT,
+} from "../config.ts"
 
 const OPENCODE_AUTH_PATH = "~/.local/share/opencode/auth.json"
 const OPENCODE_CONFIG_PATH = "~/.config/opencode/opencode.json"
@@ -80,6 +86,8 @@ export async function runAgent<T>(
       }),
       homeDir,
     )
+
+    await sandbox.configureGitIdentity(gitUserEmail, gitUserName)
 
     const branch = randomUUID()
     const repoDir = await sandbox.cloneRepo(
