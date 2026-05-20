@@ -10,7 +10,7 @@ export const bot = new Chat({
   userName: "PegaSwarm",
   adapters: { linear: linearAdapter },
   state: createPostgresState(),
-})
+}).registerSingleton()
 
 void bot.initialize()
 

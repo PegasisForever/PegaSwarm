@@ -1,4 +1,4 @@
-import { Message } from "chat"
+import { Chat, Message } from "chat"
 import { z } from "zod"
 import type { AgentCredentials } from "../agent/agent-params.ts"
 import { runAgent } from "../agent/run-agent.ts"
@@ -42,7 +42,8 @@ export async function createWorkflowStatusPostStep(
   content: string,
 ): Promise<string> {
   "use step"
-  const { bot } = await import("../linear/bot.ts")
+  const bot = Chat.getSingleton()
+  await bot.initialize()
   const sent = await bot.thread(linearThreadId).post(content)
   if (!sent.id) throw new Error("workflow status post returned no message id")
   return sent.id
@@ -54,7 +55,8 @@ export async function updateWorkflowStatusPostStep(
   content: string,
 ): Promise<void> {
   "use step"
-  const { bot } = await import("../linear/bot.ts")
+  const bot = Chat.getSingleton()
+  await bot.initialize()
   const thread = bot.thread(linearThreadId)
   const placeholder = new Message({
     id: messageId,
