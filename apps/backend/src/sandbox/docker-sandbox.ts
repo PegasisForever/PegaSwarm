@@ -136,6 +136,11 @@ export class DockerSandbox extends Sandbox {
     return pickPreferredNetworkAddress(networks)
   }
 
+  async getId(): Promise<string> {
+    const { Id } = await this.container.inspect()
+    return Id
+  }
+
   async writeFile(path: string, content: string, cwd: string): Promise<void> {
     const dir = path.substring(0, path.lastIndexOf("/"))
     const base64 = Buffer.from(content).toString("base64")

@@ -3,6 +3,8 @@ export abstract class Sandbox {
 
   abstract getIp(): Promise<string>
 
+  abstract getId(): Promise<string>
+
   abstract writeFile(path: string, content: string, cwd: string): Promise<void>
 
   abstract configureGitIdentity(email: string, name: string): Promise<void>

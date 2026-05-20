@@ -6,6 +6,7 @@ import { agentCredentialsFromEnv } from "../workflow/steps.ts"
 import { createGitDaemonRepo } from "../git-daemon.ts"
 import { projectGithubUrl } from "../config.ts"
 import { DockerSandbox } from "../sandbox/docker-sandbox.ts"
+import { startLinearMcpServer } from "../opencode/mcp-server.ts"
 
 const PUBLISHED_PORTS = {
   opencode: 4096,
@@ -14,6 +15,7 @@ const PUBLISHED_PORTS = {
 
 async function main() {
   const credentials = agentCredentialsFromEnv()
+  const linearMcpServer = await startLinearMcpServer()
   const repoId = await createGitDaemonRepo(projectGithubUrl)
   const sandbox = await DockerSandbox.create({
     credentials,
@@ -26,6 +28,7 @@ async function main() {
     disposing = true
     console.log("\nDisposing sandbox...")
     await sandbox.dispose()
+    await linearMcpServer.close()
     process.exit(0)
   }
 
@@ -39,6 +42,7 @@ async function main() {
       modelID: "gpt-5.4-mini",
       providerID: "openai",
       credentials,
+      linearChannelId: "linear:00000000-0000-0000-0000-000000000001",
     },
     true,
   )
@@ -50,10 +54,7 @@ async function main() {
   const keepAlive = setInterval(() => {}, 24 * 60 * 60 * 1000)
 
   try {
-    await Promise.race([
-      once(process, "SIGINT"),
-      once(process, "SIGTERM"),
-    ])
+    await Promise.race([once(process, "SIGINT"), once(process, "SIGTERM")])
   } finally {
     clearInterval(keepAlive)
     await dispose()

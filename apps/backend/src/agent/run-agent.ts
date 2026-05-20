@@ -65,7 +65,7 @@ export async function runAgent<T>(
       const backendIp = pickPreferredNetworkAddress(
         await getBackendDockerNetworks(),
       )
-      mcp.linear = {
+      mcp["ask-question"] = {
         type: "remote",
         url: `http://${backendIp}:${MCP_PORT}/mcp`,
         headers: {
@@ -103,9 +103,10 @@ export async function runAgent<T>(
 
     if (interactive) {
       console.log(
-        `Connect opencode: \`opencode attach -s ${session.sessionId} http://localhost:4096\``,
+        `OpenCode: opencode attach -s ${session.sessionId} http://localhost:4096`,
       )
-      console.log(`View VNC: http://localhost:6901`)
+      console.log(`Shell:    docker exec -it ${(await sandbox.getId()).slice(0, 8)} bash`)
+      console.log(`VNC:      http://localhost:6901`)
       return { result: undefined as T, branch }
     }
 

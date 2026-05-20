@@ -40,13 +40,13 @@ function resolveSession(
 }
 
 function buildMcpServer(): McpServer {
-  const server = new McpServer({ name: "pegaswarm-linear", version: "0.1.0" })
+  const server = new McpServer({ name: "ask-question", version: "0.1.0" })
 
   server.registerTool(
     "createQuestionThread",
     {
       description:
-        "Create a new question thread on the linked Linear channel. Returns the thread ID to use with the other tools.",
+        "Create a new question thread to ask the user a question. To ask multiple questions, call this tool multiple times. **IMPORTANT**: use this tool instead of the `question` tool. Returns the thread ID to use with the other tools.",
       inputSchema: { content: z.string() },
     },
     async ({ content }, extra) => {
