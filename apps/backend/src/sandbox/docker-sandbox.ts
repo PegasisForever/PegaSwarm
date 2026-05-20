@@ -1,8 +1,8 @@
 import type Docker from "dockerode"
 import { PassThrough } from "node:stream"
-import { isProduction } from "../config"
-import type { AgentCredentials } from "../agent/agent-params"
-import { Sandbox } from "./sandbox"
+import { isProduction } from "../config.ts"
+import type { AgentCredentials } from "../agent/agent-params.ts"
+import { Sandbox } from "./sandbox.ts"
 import {
   detectDriNode,
   docker,
@@ -14,7 +14,7 @@ import {
   YARN_CACHE_VOLUME,
   yarnCacheMountPath,
   type ExecResult,
-} from "./docker-utils"
+} from "./docker-utils.ts"
 
 const AGENT_IMAGE = "pegasis0/pegaswarm-worker:latest"
 export const DOCKER_SANDBOX_HOME_DIR = "/home/kasm-user"

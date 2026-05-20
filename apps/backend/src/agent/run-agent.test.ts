@@ -1,10 +1,10 @@
 import type { FastifyInstance } from "fastify"
 import { afterAll, beforeAll, describe, it, expect } from "vitest"
 import { z } from "zod"
-import { runAgent } from "./run-agent"
-import { createGitDaemonRepo } from "../git-daemon"
-import { startLinearMcpServer } from "../opencode/mcp-server"
-import { DockerSandbox } from "../sandbox/docker-sandbox"
+import { runAgent } from "./run-agent.ts"
+import { createGitDaemonRepo } from "../git-daemon.ts"
+import { startLinearMcpServer } from "../opencode/mcp-server.ts"
+import { DockerSandbox } from "../sandbox/docker-sandbox.ts"
 
 describe("runAgent (Docker)", () => {
   let repoId: string
@@ -111,7 +111,7 @@ describe("runAgent (Docker)", () => {
   )
 
   it(
-    "can access Jot MCP",
+    "can access Comment-md MCP",
     async () => {
       const opencodeAuth = process.env.OPENCODE_AUTH
       if (!opencodeAuth) throw new Error("OPENCODE_AUTH env var is required")
@@ -119,7 +119,8 @@ describe("runAgent (Docker)", () => {
       const params = {
         doubleCheck: false,
         repoId,
-        prompt: "create a new note with content 'Hello, world!' and share it with edit permission",
+        prompt:
+          "Use the comment-md MCP tools to share a document with content 'Hello, world!'. Return the share URL.",
         schema: z.object({ sharedUrl: z.string() }),
         modelID: "gpt-5.4-mini",
         providerID: "openai",

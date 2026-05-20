@@ -1,3 +1,6 @@
+export const BACKEND_PORT: number = 3000
+export const MCP_PORT: number = 3001
+
 function readEnv(name: string, fallback?: string) {
   return process.env[name] ?? fallback
 }
@@ -14,7 +17,7 @@ function requireEnv(name: string): string {
 export const linearApiKey = requireEnv("LINEAR_API_KEY")
 export const linearWebhookSecret = readEnv("LINEAR_WEBHOOK_SECRET")
 
-export const jotMcpAddress = requireEnv("JOT_MCP_ADDRESS")
+export const commentMdServerUrl = requireEnv("COMMENT_MD_SERVER_URL")
 export const gitDaemonAddress = requireEnv("GIT_DAEMON_ADDRESS")
 export const gitDaemonMgmtAddress = requireEnv("GIT_DAEMON_MGMT_ADDRESS")
 export const projectGithubUrl = requireEnv("PROJECT_GITHUB_URL")

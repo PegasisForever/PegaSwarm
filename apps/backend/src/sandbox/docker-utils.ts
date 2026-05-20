@@ -1,7 +1,7 @@
 import Docker from "dockerode"
 import { hostname } from "node:os"
 import { PassThrough } from "node:stream"
-import { drinode } from "../config"
+import { drinode } from "../config.ts"
 
 export const docker = new Docker()
 

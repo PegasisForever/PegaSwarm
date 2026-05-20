@@ -35,6 +35,11 @@ RUN mkdir -p ~/.local/bin/ && \
     https://github.com/PegasisForever/computer-use/releases/latest/download/computer-use-linux-x86_64 && \
     chmod +x ~/.local/bin/computer-use
 
+# comment-md mcp
+RUN curl -L -o ~/.local/bin/comment-md \
+https://github.com/PegasisForever/comment-md/releases/latest/download/comment-md-linux-x64 && \
+chmod +x ~/.local/bin/comment-md
+
 # patched vnc_startup.sh and config to not use ssl
 COPY vnc_startup.sh /dockerstartup/vnc_startup.sh
 COPY kasmvnc.yaml /etc/kasmvnc/kasmvnc.yaml

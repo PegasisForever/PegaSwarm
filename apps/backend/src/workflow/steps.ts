@@ -1,16 +1,16 @@
 import { Message } from "chat"
 import { z } from "zod"
-import type { AgentCredentials } from "../agent/agent-params"
-import { runAgent } from "../agent/run-agent"
-import { projectGithubUrl } from "../config"
-import { createGitDaemonRepo } from "../git-daemon"
-import { fetchLinearTicket, type LinearTicket } from "../linear/fetch-ticket"
-import { buildPrdAgentPrompt } from "./prompts"
-import { DockerSandbox } from "../sandbox/docker-sandbox"
+import type { AgentCredentials } from "../agent/agent-params.ts"
+import { runAgent } from "../agent/run-agent.ts"
+import { projectGithubUrl } from "../config.ts"
+import { createGitDaemonRepo } from "../git-daemon.ts"
+import { fetchLinearTicket, type LinearTicket } from "../linear/fetch-ticket.ts"
+import { buildPrdAgentPrompt } from "./prompts.ts"
+import { DockerSandbox } from "../sandbox/docker-sandbox.ts"
 
 export const prdAgentResultSchema = z.object({
   prdPath: z.string(),
-  jotShareUrl: z.string(),
+  commentMdShareUrl: z.string(),
 })
 
 export type PrdAgentResult = z.infer<typeof prdAgentResultSchema>
@@ -43,7 +43,7 @@ export async function createWorkflowStatusPostStep(
   content: string,
 ): Promise<string> {
   "use step"
-  const { bot } = await import("../linear/bot")
+  const { bot } = await import("../linear/bot.ts")
   const sent = await bot.thread(linearThreadId).post(content)
   if (!sent.id) throw new Error("workflow status post returned no message id")
   return sent.id
@@ -55,7 +55,7 @@ export async function updateWorkflowStatusPostStep(
   content: string,
 ): Promise<void> {
   "use step"
-  const { bot } = await import("../linear/bot")
+  const { bot } = await import("../linear/bot.ts")
   const thread = bot.thread(linearThreadId)
   const placeholder = new Message({
     id: messageId,
@@ -76,7 +76,7 @@ export async function updateWorkflowStatusPostStep(
   await thread.createSentMessageFromMessage(placeholder).edit(content)
 }
 
-/** Questions, PRD authoring, jot share, and user approval — one durable agent run. */
+/** Questions, PRD authoring, comment-md share, and user approval — one durable agent run. */
 export async function runPrdAgentStep(params: {
   repoId: string
   ticket: LinearTicket

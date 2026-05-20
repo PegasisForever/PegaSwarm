@@ -1,4 +1,4 @@
-import { linearClient } from "./client"
+import { linearClient } from "./client.ts"
 
 export type LinearTicket = {
   issueId: string

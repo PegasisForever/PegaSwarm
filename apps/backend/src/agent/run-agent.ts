@@ -1,17 +1,16 @@
 import { randomUUID } from "node:crypto"
-import { MCP_PORT } from "../../nitro.config"
-import type { AgentParams, AgentRunResult } from "./agent-params"
-import { OpencodeSession } from "../opencode/opencode-session"
+import type { AgentParams, AgentRunResult } from "./agent-params.ts"
+import { OpencodeSession } from "../opencode/opencode-session.ts"
 import {
   MCP_LINEAR_CHANNEL_ID_HEADER,
   MCP_SESSION_ID_HEADER,
-} from "../opencode/mcp-headers"
+} from "../opencode/mcp-headers.ts"
 import {
   getBackendDockerNetworks,
   pickPreferredNetworkAddress,
-} from "../sandbox/docker-utils"
-import type { Sandbox } from "../sandbox/sandbox"
-import { gitDaemonAddress, jotMcpAddress } from "../config"
+} from "../sandbox/docker-utils.ts"
+import type { Sandbox } from "../sandbox/sandbox.ts"
+import { commentMdServerUrl, gitDaemonAddress, MCP_PORT } from "../config.ts"
 
 const OPENCODE_AUTH_PATH = "~/.local/share/opencode/auth.json"
 const OPENCODE_CONFIG_PATH = "~/.config/opencode/opencode.json"
@@ -35,10 +34,17 @@ export async function runAgent<T>(
     )
 
     const mcp: Record<string, unknown> = {
-      jot: {
-        type: "remote",
-        url: jotMcpAddress,
-        enabled: true,
+      "computer-use": {
+        type: "stdio",
+        command: `${homeDir}/.local/bin/computer-use`,
+      },
+      "comment-md": {
+        type: "stdio",
+        command: `${homeDir}/.local/bin/comment-md`,
+        args: ["mcp"],
+        env: {
+          COMMENT_MD_SERVER_URL: commentMdServerUrl,
+        },
       },
     }
 
@@ -49,7 +55,6 @@ export async function runAgent<T>(
       mcp.linear = {
         type: "remote",
         url: `http://${backendIp}:${MCP_PORT}/mcp`,
-        enabled: true,
         headers: {
           [MCP_SESSION_ID_HEADER]: randomUUID(),
           [MCP_LINEAR_CHANNEL_ID_HEADER]: params.linearChannelId,

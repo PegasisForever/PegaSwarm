@@ -1,10 +1,10 @@
 import { Chat } from "chat"
 import { createPostgresState } from "@chat-adapter/state-pg"
 import { start } from "workflow/api"
-import { lookupSessionByThreadId } from "./question-threads"
-import { linearAdapter } from "./client"
-export { linearClient, type LinearClient } from "./client"
-import { ticketPrdWorkflow } from "../workflow/workflow"
+import { lookupSessionByThreadId } from "./question-threads.ts"
+import { linearAdapter } from "./client.ts"
+export { linearClient, type LinearClient } from "./client.ts"
+import { ticketPrdWorkflow } from "../workflow/workflow.ts"
 
 export const bot = new Chat({
   userName: "PegaSwarm",

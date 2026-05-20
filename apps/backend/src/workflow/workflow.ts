@@ -4,8 +4,8 @@ import {
   fetchLinearTicketStep,
   runPrdAgentStep,
   updateWorkflowStatusPostStep,
-} from "./steps"
-import { formatWorkflowStatus } from "./linear-status"
+} from "./steps.ts"
+import { formatWorkflowStatus } from "./linear-status.ts"
 
 export type TicketPrdWorkflowInput = {
   /** Linear issue channel, e.g. linear:{issueUuid} */
@@ -81,7 +81,7 @@ export async function ticketPrdWorkflow(
     linearChannelId: input.linearChannelId,
   })
 
-  completedTasks.prdAgent = `PRD finished at ${agent.jotShareUrl}`
+  completedTasks.prdAgent = `PRD finished at ${agent.commentMdShareUrl}`
   inProgressTasks = {}
   await publishWorkflowStatus(
     input.linearThreadId,

@@ -1,9 +1,9 @@
 import Fastify from "fastify"
 import { fastifyTRPCPlugin, type FastifyTRPCPluginOptions } from "@trpc/server/adapters/fastify"
 import { NodeRequest, sendNodeResponse } from "srvx/node"
-import { appRouter, type AppRouter, type TRPCContext } from "./src/router"
-import { bot } from "./src/linear/bot"
-import { startLinearMcpServer } from "./src/opencode/mcp-server"
+import { appRouter, type AppRouter, type TRPCContext } from "./src/router.ts"
+import { bot } from "./src/linear/bot.ts"
+import { startLinearMcpServer } from "./src/opencode/mcp-server.ts"
 
 await startLinearMcpServer()
 

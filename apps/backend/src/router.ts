@@ -1,7 +1,7 @@
 import { initTRPC } from "@trpc/server"
 import { start } from "workflow/api"
 import { z } from "zod"
-import { echoWorkflow } from "./workflows"
+import { echoWorkflow } from "./workflows.ts"
 
 export type TRPCContext = Record<string, never>
 

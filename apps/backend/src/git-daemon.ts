@@ -1,4 +1,4 @@
-import { gitDaemonMgmtAddress } from "./config"
+import { gitDaemonMgmtAddress } from "./config.ts"
 
 export async function createGitDaemonRepo(githubUrl: string): Promise<string> {
   const response = await fetch(`${gitDaemonMgmtAddress}/repos`, {

@@ -14,17 +14,18 @@ services:
             interval: 5s
             timeout: 3s
             retries: 20
-    jot:
-        image: pegasis0/jot:latest
+    comment-md:
+        image: pegasis0/comment-md:latest
         restart: unless-stopped
-        ports: # MCP at port 3211
-            - "3210:3210"       # web UI
+        ports:
+            - "3210:3210"
         environment:
-            MCP_HOST: 0.0.0.0
-            MCP_AUTHOR_LABEL: agent
-            JOT_PUBLIC_BASE_URL: http://localhost:3210
+            HOST: 0.0.0.0
+            PORT: 3210
+            COMMENT_MD_SHARE_BASE_URL: http://localhost:3210
+            DATABASE_URL: file:/data/comment-md.db
         volumes:
-            - jot_data:/app/data
+            - comment_md_data:/data
     git-daemon:
         image: pegasis0/git-daemon:latest
         env_file:
@@ -36,5 +37,5 @@ services:
 
 volumes:
     pegaswarm_db_data:
-    jot_data:
     git_daemon_repos:
+    comment_md_data:
