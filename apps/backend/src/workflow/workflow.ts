@@ -18,7 +18,7 @@ export type TicketPrdWorkflowResult = {
   status: "completed"
   ticketLabel: string
   branch: string
-  prdPath: string
+  commentMdShareUrl: string
 }
 
 async function publishWorkflowStatus(
@@ -81,7 +81,7 @@ export async function ticketPrdWorkflow(
     linearChannelId: input.linearChannelId,
   })
 
-  completedTasks.prdAgent = `PRD finished at ${agent.commentMdShareUrl}`
+  completedTasks.prdAgent = `PRD finished at ${agent.commentMdShareUrl}, repo: ${repoId}, branch: ${branch}`
   inProgressTasks = {}
   await publishWorkflowStatus(
     input.linearThreadId,
@@ -94,6 +94,6 @@ export async function ticketPrdWorkflow(
     status: "completed",
     ticketLabel: ticket.label,
     branch,
-    prdPath: agent.prdPath,
+    commentMdShareUrl: agent.commentMdShareUrl,
   }
 }

@@ -9,7 +9,6 @@ import { buildPrdAgentPrompt } from "./prompts.ts"
 import { DockerSandbox } from "../sandbox/docker-sandbox.ts"
 
 export const prdAgentResultSchema = z.object({
-  prdPath: z.string(),
   commentMdShareUrl: z.string(),
 })
 
@@ -91,7 +90,7 @@ export async function runPrdAgentStep(params: {
       repoId: params.repoId,
       prompt: buildPrdAgentPrompt(params.ticket),
       schema: prdAgentResultSchema,
-      modelID: "gpt-5.4-mini",
+      modelID: "gpt-5.5",
       providerID: "openai",
       credentials,
       linearChannelId: params.linearChannelId,

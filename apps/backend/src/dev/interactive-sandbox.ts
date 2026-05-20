@@ -39,10 +39,10 @@ async function main() {
       repoId,
       prompt: "",
       schema: z.custom<void>(),
-      modelID: "gpt-5.4-mini",
+      modelID: "gpt-5.5",
       providerID: "openai",
       credentials,
-      linearChannelId: "linear:00000000-0000-0000-0000-000000000001",
+      linearChannelId: "linear:369b0369-bb96-40d6-96af-431dbfedce8d",
     },
     true,
   )
