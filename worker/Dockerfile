@@ -40,6 +40,11 @@ RUN curl -L -o ~/.local/bin/comment-md \
 https://github.com/PegasisForever/comment-md/releases/latest/download/comment-md-linux-x64 && \
 chmod +x ~/.local/bin/comment-md
 
+# s3-upload mcp
+RUN curl -L -o ~/.local/bin/s3-upload-mcp \
+https://github.com/PegasisForever/s3-upload-mcp/releases/latest/download/s3-upload-linux-x86_64 && \
+chmod +x ~/.local/bin/s3-upload-mcp
+
 # portable node 24 (used by chrome-devtools-mcp wrapper)
 RUN mkdir -p ~/.local/lib/node24 \
     && curl -fsSL https://nodejs.org/dist/v24.15.0/node-v24.15.0-linux-x64.tar.xz \

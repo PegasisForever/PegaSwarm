@@ -60,6 +60,19 @@ export async function runAgent<T>(
         command: [`${homeDir}/.local/bin/chrome-devtools-mcp`],
         enabled: true,
       },
+      "s3-upload": {
+        type: "local",
+        command: [`${homeDir}/.local/bin/s3-upload-mcp`],
+        environment: {
+          AWS_ACCESS_KEY_ID: "minioadmin",
+          AWS_SECRET_ACCESS_KEY: "minioadmin",
+          AWS_REGION: "us-east-1",
+          S3_BUCKET: "pegaswarm",
+          S3_ENDPOINT_URL: "http://minio:9000",
+          S3_UPLOAD_BASE_URL: "http://localhost:9000",
+        },
+        enabled: true,
+      },
       linear: {
         type: "remote",
         url: "https://mcp.linear.app/mcp",
@@ -67,6 +80,7 @@ export async function runAgent<T>(
         headers: {
           Authorization: `Bearer ${linearApiKey}`,
         },
+        enabled: true,
       },
     }
 
