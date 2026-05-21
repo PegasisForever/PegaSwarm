@@ -47,6 +47,18 @@ export class StatusTextStore {
     return this.toPublishTarget(located.messageId, located.message, now)
   }
 
+  setCompletedStatusSuffix(
+    hookToken: string,
+    text: string,
+    now = Date.now(),
+  ): StatusPublishTarget | null {
+    const located = this.findRun(hookToken)
+    if (!located || located.run.status !== "completed") return null
+
+    located.run.statusSuffix = text
+    return this.toPublishTarget(located.messageId, located.message, now)
+  }
+
   failRun(
     hookToken: string,
     error: string,

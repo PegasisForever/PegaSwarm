@@ -1,6 +1,8 @@
 import {
   CreateGitDaemonRepoResponseSchema,
+  SetAgentRunStatusSuffixRequestSchema,
   StartAgentRunRequestSchema,
+  type SetAgentRunStatusSuffixRequest,
   type StartAgentRunRequest,
 } from "@pegaswarm/contracts"
 import { backendUrl } from "../config.ts"
@@ -39,6 +41,23 @@ export async function startAgentRun(
     const text = await response.text()
     throw new Error(
       `POST /api/agents/runs failed (${response.status}): ${text}`,
+    )
+  }
+}
+
+export async function setAgentRunStatusSuffix(
+  request: SetAgentRunStatusSuffixRequest,
+): Promise<void> {
+  const body = SetAgentRunStatusSuffixRequestSchema.parse(request)
+  const response = await backendFetch("/api/agents/runs/status-suffix", {
+    method: "POST",
+    body: JSON.stringify(body),
+  })
+
+  if (!response.ok) {
+    const text = await response.text()
+    throw new Error(
+      `POST /api/agents/runs/status-suffix failed (${response.status}): ${text}`,
     )
   }
 }

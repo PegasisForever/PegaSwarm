@@ -25,6 +25,20 @@ export const StartAgentRunResponseSchema = z.object({
   accepted: z.literal(true),
 })
 
+export const SetAgentRunStatusSuffixRequestSchema = z.object({
+  hookToken: z.string(),
+  /** Appended on the completed status line after the run name, before duration. */
+  text: z.string(),
+})
+
+export type SetAgentRunStatusSuffixRequest = z.infer<
+  typeof SetAgentRunStatusSuffixRequestSchema
+>
+
+export const SetAgentRunStatusSuffixResponseSchema = z.object({
+  updated: z.literal(true),
+})
+
 export const StartTicketPrdWorkflowRequestSchema = z.object({
   linearChannelId: z.string(),
   linearThreadId: z.string(),

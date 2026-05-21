@@ -57,4 +57,28 @@ describe("StatusTextStore", () => {
     const failed = store.failRun("agent:run-1", "boom", 120_000)
     expect(failed?.content).toBe(":x: Write PRD [2m]\n> boom")
   })
+
+  it("sets status suffix only for completed runs", () => {
+    const store = new StatusTextStore()
+    store.bindMessage("msg-1", "thread-1")
+    store.addRun("msg-1", {
+      hookToken: "agent:run-1",
+      name: "Write PRD",
+      startedAt: 0,
+      status: "running",
+    })
+
+    expect(store.setCompletedStatusSuffix("agent:run-1", "done")).toBeNull()
+
+    store.completeRun("agent:run-1", 6 * 60_000)
+    const updated = store.setCompletedStatusSuffix(
+      "agent:run-1",
+      "https://example.com/prd",
+      6 * 60_000,
+    )
+
+    expect(updated?.content).toBe(
+      ":white_check_mark: Write PRD https://example.com/prd [6m]",
+    )
+  })
 })

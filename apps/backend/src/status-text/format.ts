@@ -17,7 +17,8 @@ export function formatAgentRunStatus(
     const duration = formatDurationMinutes(run.startedAt, endAt)
 
     if (run.status === "completed") {
-      lines.push(`:white_check_mark: ${run.name} ${duration}`)
+      const suffix = run.statusSuffix ? ` ${run.statusSuffix}` : ""
+      lines.push(`:white_check_mark: ${run.name}${suffix} ${duration}`)
       continue
     }
 

@@ -82,6 +82,22 @@ describe("formatAgentRunStatus", () => {
     )
   })
 
+  it("includes status suffix on completed runs", () => {
+    const runs: AgentRunEntry[] = [
+      entry({
+        name: "Write PRD",
+        status: "completed",
+        startedAt: 0,
+        completedAt: 6 * 60_000,
+        statusSuffix: "https://example.com/prd",
+      }),
+    ]
+
+    expect(formatAgentRunStatus(runs, now)).toBe(
+      ":white_check_mark: Write PRD https://example.com/prd [6m]",
+    )
+  })
+
   it("omits quote lines for completed runs and empty running text", () => {
     const runs: AgentRunEntry[] = [
       entry({

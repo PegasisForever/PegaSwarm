@@ -1,4 +1,6 @@
 import {
+  SetAgentRunStatusSuffixRequestSchema,
+  SetAgentRunStatusSuffixResponseSchema,
   StartAgentRunRequestSchema,
   StartAgentRunResponseSchema,
   type StartAgentRunRequest,
@@ -102,5 +104,21 @@ export function registerAgentRoutes(app: FastifyInstance): void {
     return reply
       .status(202)
       .send(StartAgentRunResponseSchema.parse({ accepted: true }))
+  })
+
+  app.post("/api/agents/runs/status-suffix", async (request, reply) => {
+    const body = SetAgentRunStatusSuffixRequestSchema.parse(request.body)
+    const updated = await agentRunStatus.setCompletedRunStatusSuffix(
+      body.hookToken,
+      body.text,
+    )
+    if (!updated) {
+      return reply.status(404).send({
+        error: "Agent run not found or not completed",
+      })
+    }
+    return reply.send(
+      SetAgentRunStatusSuffixResponseSchema.parse({ updated: true }),
+    )
   })
 }

@@ -7,6 +7,8 @@ export type AgentRunEntry = {
   completedAt?: number
   status: AgentRunStatus
   latestText?: string
+  /** Shown on the completed line after the run name, before duration. */
+  statusSuffix?: string
   error?: string
 }
 

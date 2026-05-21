@@ -5,6 +5,7 @@ import {
   createGitDaemonRepoStep,
   prdAgentResultSchema,
   runAgentStep,
+  setAgentRunStatusSuffixStep,
   type PrdAgentResult,
 } from "./steps.ts"
 import { buildPrdAgentPrompt } from "./prompts.ts"
@@ -54,6 +55,11 @@ export async function ticketPrdWorkflow(
   }
 
   const { result: agent, branch } = payload
+
+  await setAgentRunStatusSuffixStep({
+    hookToken,
+    text: `[PRD](${agent.commentMdShareUrl})`,
+  })
 
   return {
     status: "completed",

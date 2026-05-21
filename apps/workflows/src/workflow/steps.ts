@@ -1,6 +1,10 @@
 import { type StartAgentRunRequest } from "@pegaswarm/contracts"
 import { z } from "zod"
-import { createGitDaemonRepo, startAgentRun } from "../clients/backend.ts"
+import {
+  createGitDaemonRepo,
+  setAgentRunStatusSuffix,
+  startAgentRun,
+} from "../clients/backend.ts"
 
 export const prdAgentResultSchema = z.object({
   commentMdShareUrl: z.string(),
@@ -22,3 +26,11 @@ export async function runAgentStep(
   await startAgentRun(request)
 }
 runAgentStep.maxRetries = 0
+
+export async function setAgentRunStatusSuffixStep(
+  request: Parameters<typeof setAgentRunStatusSuffix>[0],
+): Promise<void> {
+  "use step"
+  await setAgentRunStatusSuffix(request)
+}
+setAgentRunStatusSuffixStep.maxRetries = 0

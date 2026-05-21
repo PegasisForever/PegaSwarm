@@ -48,6 +48,17 @@ export class AgentRunStatusService {
     this.stopTickingIfIdle()
   }
 
+  async setCompletedRunStatusSuffix(
+    hookToken: string,
+    text: string,
+  ): Promise<boolean> {
+    const target = this.store.setCompletedStatusSuffix(hookToken, text)
+    if (!target) return false
+
+    await this.publish(target)
+    return true
+  }
+
   async failAgentRun(hookToken: string, error: string): Promise<void> {
     const target = this.store.failRun(hookToken, error)
     if (!target) return
