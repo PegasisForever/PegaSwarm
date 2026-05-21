@@ -7,10 +7,10 @@ export function formatWorkflowStatus(snapshot: WorkflowStatusSnapshot): string {
   const lines: string[] = []
 
   for (const text of Object.values(snapshot.completedTasks)) {
-    lines.push(`✓ ${text}`)
+    lines.push(`:white_check_mark: ${text}`)
   }
   for (const text of Object.values(snapshot.inProgressTasks)) {
-    lines.push(`◦ ${text}`)
+    lines.push(`:loading: ${text}`)
   }
 
   return `${lines.join("\n") || "◦ Starting…"}`
