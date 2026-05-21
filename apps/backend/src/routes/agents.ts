@@ -25,33 +25,54 @@ function scheduleAgentRun(raw: unknown): void {
 async function runAgentJob(request: StartAgentRunRequest): Promise<void> {
   const schema = z.fromJSONSchema(request.resultSchema)
   const credentials = agentCredentialsFromEnv()
+  const hookPrefix = request.hookToken.includes(":")
+    ? request.hookToken.slice(0, request.hookToken.indexOf(":") + 8)
+    : `${request.hookToken.slice(0, 8)}…`
 
   try {
-    const { result, branch } = await runAgent(
-      await DockerSandbox.create({ credentials }),
-      {
-        repoId: request.repoId,
-        initBranch: request.initBranch,
-        prompt: request.prompt,
-        schema,
-        modelID: request.modelID,
-        providerID: request.providerID,
-        doubleCheck: request.doubleCheck,
-        credentials,
-        linearChannelId: request.linearChannelId,
-      },
-    )
+    console.log("[agent] starting run", {
+      hookToken: hookPrefix,
+      initBranch: request.initBranch,
+    })
+
+    console.log("[agent] creating sandbox")
+    const sandbox = await DockerSandbox.create({ credentials })
+    console.log("[agent] sandbox ready, running agent")
+
+    const { result, branch } = await runAgent(sandbox, {
+      repoId: request.repoId,
+      initBranch: request.initBranch,
+      prompt: request.prompt,
+      schema,
+      modelID: request.modelID,
+      providerID: request.providerID,
+      doubleCheck: request.doubleCheck,
+      credentials,
+      linearChannelId: request.linearChannelId,
+    })
+
+    console.log("[agent] agent finished", { branch })
 
     const parsed = schema.parse(result)
+    console.log("[agent] result validated, resuming workflow hook", {
+      hookToken: hookPrefix,
+      branch,
+    })
     await resumeWorkflowHook({
       token: request.hookToken,
       data: { result: parsed, branch },
     })
+    console.log("[agent] workflow hook resumed")
   } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err)
+    console.error("[agent] run failed:", message, err)
+    console.log("[agent] resuming workflow hook with error", {
+      hookToken: hookPrefix,
+    })
     await resumeWorkflowHook({
       token: request.hookToken,
       data: {
-        error: err instanceof Error ? err.message : String(err),
+        error: message,
       },
     })
     throw err
@@ -61,6 +82,8 @@ async function runAgentJob(request: StartAgentRunRequest): Promise<void> {
 export function registerAgentRoutes(app: FastifyInstance): void {
   app.post("/api/agents/runs", async (request, reply) => {
     scheduleAgentRun(request.body)
-    return reply.status(202).send(StartAgentRunResponseSchema.parse({ accepted: true }))
+    return reply
+      .status(202)
+      .send(StartAgentRunResponseSchema.parse({ accepted: true }))
   })
 }

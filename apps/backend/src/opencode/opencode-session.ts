@@ -6,10 +6,15 @@ const AgentFeedbackSchema = z.object({
 })
 
 const MAX_RETRIES = 5
+const POLL_INTERVAL_MS = 5_000
 
 function extractJson(text: string): string {
   const match = /```(?:json)?\s*([\s\S]*?)```/.exec(text)
   return match?.[1]?.trim() ?? text.trim()
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 type OpencodeClient = ReturnType<typeof createOpencodeClient>
@@ -17,6 +22,25 @@ type OpencodeClient = ReturnType<typeof createOpencodeClient>
 export type OpencodeSessionParams = {
   modelID: string
   providerID: string
+}
+
+type MessageListItem = NonNullable<
+  Awaited<ReturnType<OpencodeClient["session"]["messages"]>>["data"]
+>[number]
+
+function isTerminalAssistantMessage(
+  message: MessageListItem,
+): message is MessageListItem & {
+  info: { role: "assistant"; time: { completed: number }; finish?: string }
+} {
+  if (message.info.role !== "assistant") return false
+  if (message.info.time.completed == null) return false
+  // Each agent loop step creates a completed assistant message. Tool-call
+  // turns finish with "tool-calls" before the loop continues; sync prompt
+  // waits for runLoop to exit and returns lastAssistant (terminal finish).
+  return (
+    message.info.finish !== "tool-calls" && message.info.finish !== "unknown"
+  )
 }
 
 export class OpencodeSession {
@@ -53,6 +77,54 @@ export class OpencodeSession {
     return this.sessionId
   }
 
+  private async promptAsyncAndGetResponse(
+    client: OpencodeClient,
+    messageText: string,
+  ): Promise<{ parts: Array<{ type: string; text?: string }> }> {
+    const { data: messagesBefore } = await client.session.messages({
+      path: { id: this.sessionId! },
+    })
+    const messageCountBefore = messagesBefore?.length ?? 0
+
+    const { error: promptError } = await client.session.promptAsync({
+      path: { id: this.sessionId! },
+      body: {
+        model: { providerID: this.providerID, modelID: this.modelID },
+        parts: [{ type: "text", text: messageText }],
+      },
+    })
+    if (promptError)
+      throw new Error(`Failed to send prompt: ${JSON.stringify(promptError)}`)
+
+    // Poll until the prompt's terminal assistant message exists. Intermediate
+    // tool-call turns also get time.completed, so completed alone is not enough.
+    while (true) {
+      const { data: messages, error: messagesError } =
+        await client.session.messages({
+          path: { id: this.sessionId! },
+        })
+      if (!messages)
+        throw new Error(
+          `Failed to list messages: ${JSON.stringify(messagesError)}`,
+        )
+
+      const assistantMessage = messages
+        .slice(messageCountBefore)
+        .filter(isTerminalAssistantMessage)
+        .at(-1)
+
+      if (assistantMessage) {
+        if (assistantMessage.info.error)
+          throw new Error(
+            `Assistant message failed: ${JSON.stringify(assistantMessage.info.error)}`,
+          )
+        return assistantMessage
+      }
+
+      await sleep(POLL_INTERVAL_MS)
+    }
+  }
+
   private async promptInner<T>(
     userPrompt: string,
     schema: z.ZodType<T>,
@@ -72,16 +144,7 @@ export class OpencodeSession {
           ? initialPrompt
           : `Your previous response could not be parsed. Error: ${lastParseError}\n\nPlease respond with valid JSON matching the schema:\n\`\`\`json\n${jsonSchema}\n\`\`\``
 
-      const { data: result, error: promptError } =
-        await client.session.prompt({
-          path: { id: this.sessionId },
-          body: {
-            model: { providerID: this.providerID, modelID: this.modelID },
-            parts: [{ type: "text", text: messageText }],
-          },
-        })
-      if (!result)
-        throw new Error(`Failed to send prompt: ${JSON.stringify(promptError)}`)
+      const result = await this.promptAsyncAndGetResponse(client, messageText)
 
       const rawText = result.parts
         .filter((p) => p.type === "text")
@@ -116,11 +179,13 @@ export class OpencodeSession {
     await this.promptInner(
       `Provide feedback for the instructions of the task above, is instructions clear about the task? (this is not about the code, about the instructions)`,
       AgentFeedbackSchema,
-    ).then(result => {
-      console.log("feedbacks", result.feedbacks)
-    }).catch(error => {
-      console.error("error", error)
-    })
+    )
+      .then((result) => {
+        console.log("feedbacks", result.feedbacks)
+      })
+      .catch((error) => {
+        console.error("error", error)
+      })
 
     return response
   }
