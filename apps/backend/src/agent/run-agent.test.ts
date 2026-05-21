@@ -32,6 +32,7 @@ describe("runAgent (Docker)", () => {
         schema: z.object({ files: z.array(z.string()) }),
         modelID: "gpt-5.4-mini",
         providerID: "openai",
+        variant: "none",
         credentials: {
           OPENCODE_AUTH: opencodeAuth,
         },
@@ -63,6 +64,7 @@ describe("runAgent (Docker)", () => {
         schema: z.object({ width: z.number(), height: z.number() }),
         modelID: "gpt-5.4-mini",
         providerID: "openai",
+        variant: "none",
         credentials: {
           OPENCODE_AUTH: opencodeAuth,
         },
@@ -92,6 +94,7 @@ describe("runAgent (Docker)", () => {
         schema: z.object({ tools: z.array(z.string()) }),
         modelID: "gpt-5.4-mini",
         providerID: "openai",
+        variant: "none",
         credentials: {
           OPENCODE_AUTH: opencodeAuth,
         },
@@ -123,6 +126,7 @@ describe("runAgent (Docker)", () => {
         schema: z.object({ sharedUrl: z.string() }),
         modelID: "gpt-5.4-mini",
         providerID: "openai",
+        variant: "none",
         credentials: {
           OPENCODE_AUTH: opencodeAuth,
         },

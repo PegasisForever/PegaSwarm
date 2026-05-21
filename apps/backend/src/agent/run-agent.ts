@@ -31,6 +31,7 @@ export async function runAgent<T>(
   const session = new OpencodeSession({
     modelID: params.modelID,
     providerID: params.providerID,
+    variant: params.variant,
     systemMessage: params.systemMessage,
   })
 

@@ -15,6 +15,8 @@ export const StartAgentRunRequestSchema = z.object({
   resultSchema: JsonSchemaObjectSchema,
   modelID: z.string(),
   providerID: z.string(),
+  /** OpenCode reasoning-effort variant (e.g. low, medium, high). */
+  variant: z.string(),
   doubleCheck: z.boolean(),
   linearChannelId: z.string().optional(),
 })

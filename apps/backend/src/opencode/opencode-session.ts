@@ -18,9 +18,15 @@ type OpencodeClient = ReturnType<typeof createOpencodeClient>
 export type OpencodeSessionParams = {
   modelID: string
   providerID: string
+  /** OpenCode reasoning-effort variant; sent on every promptAsync. */
+  variant: string
   /** Sent as OpenCode `system` on every promptAsync in this session. */
   systemMessage?: string
 }
+
+type PromptAsyncBody = NonNullable<
+  Parameters<OpencodeClient["session"]["promptAsync"]>[0]["body"]
+> & { variant: string }
 
 export type PromptTextCallback = (text: string) => void
 
@@ -64,11 +70,13 @@ export class OpencodeSession {
   sessionId: string | null = null
   private modelID: string
   private providerID: string
+  private variant: string
   private systemMessage: string | undefined
 
   constructor(params: OpencodeSessionParams) {
     this.modelID = params.modelID
     this.providerID = params.providerID
+    this.variant = params.variant
     this.systemMessage = params.systemMessage
   }
 
@@ -109,11 +117,12 @@ export class OpencodeSession {
       path: { id: this.sessionId! },
       body: {
         model: { providerID: this.providerID, modelID: this.modelID },
+        variant: this.variant,
         ...(this.systemMessage !== undefined
           ? { system: this.systemMessage }
           : {}),
         parts: [{ type: "text", text: messageText }],
-      },
+      } as PromptAsyncBody,
     })
     if (promptError)
       throw new Error(`Failed to send prompt: ${JSON.stringify(promptError)}`)

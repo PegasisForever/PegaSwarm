@@ -8,6 +8,7 @@ import {
   setAgentRunStatusSuffixStep,
   type PrdAgentResult,
 } from "./steps.ts"
+import { agentModelID, agentProviderID, agentVariant } from "../config.ts"
 import { buildPrdAgentPrompt } from "./prompts.ts"
 
 export type TicketPrdWorkflowInput = StartTicketPrdWorkflowRequest
@@ -43,8 +44,9 @@ export async function ticketPrdWorkflow(
     repoId,
     prompt: buildPrdAgentPrompt(input.ticketLabel),
     resultSchema: z.toJSONSchema(prdAgentResultSchema),
-    modelID: "gpt-5.5",
-    providerID: "openai",
+    modelID: agentModelID,
+    providerID: agentProviderID,
+    variant: agentVariant,
     doubleCheck: false,
     linearChannelId: input.linearChannelId,
   })

@@ -56,6 +56,7 @@ async function runAgentJob(request: StartAgentRunRequest): Promise<void> {
       schema,
       modelID: request.modelID,
       providerID: request.providerID,
+      variant: request.variant,
       doubleCheck: request.doubleCheck,
       credentials,
       linearChannelId: request.linearChannelId,

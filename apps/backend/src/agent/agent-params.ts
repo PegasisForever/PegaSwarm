@@ -26,6 +26,8 @@ export type AgentParams<T> = {
 
   modelID: string
   providerID: string
+  /** OpenCode reasoning-effort variant (e.g. low, medium, high). */
+  variant: string
 
   doubleCheck: boolean
 
