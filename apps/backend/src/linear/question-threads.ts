@@ -154,8 +154,18 @@ export class QuestionThreadSession {
 
   private assertOwnsThread(threadId: string): void {
     const entry = this.openThreads.get(threadId)
-    if (!entry) throw new Error(`thread ${threadId} not owned by this session`)
-    if (entry.resolved) throw new Error(`thread ${threadId} already resolved`)
+    if (entry) {
+      if (entry.resolved) throw new Error(`thread ${threadId} already resolved`)
+      return
+    }
+
+    const owner = lookupSessionByThreadId(threadId)
+    if (!owner) throw new Error(`unknown threadId: ${threadId}`)
+    if (owner !== this) {
+      throw new Error(`thread ${threadId} not owned by this session`)
+    }
+
+    throw new Error(`unknown threadId: ${threadId}`)
   }
 }
 
