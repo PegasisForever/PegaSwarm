@@ -12,6 +12,7 @@ export async function createGitDaemonRepoStep(): Promise<string> {
   "use step"
   return createGitDaemonRepo()
 }
+createGitDaemonRepoStep.maxRetries = 0
 
 /** Schedules an agent run on the backend; completion resumes the workflow hook. */
 export async function runAgentStep(
@@ -20,3 +21,4 @@ export async function runAgentStep(
   "use step"
   await startAgentRun(request)
 }
+runAgentStep.maxRetries = 0
