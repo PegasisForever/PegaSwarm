@@ -19,20 +19,24 @@ export async function ticketPrdWorkflow(
 
   const repoId = await createGitDaemonRepoStep()
 
-  const { result, hookToken } = await runAgentWithHook<PrdAgentResult>({
-    name: "Write PRD",
+  const commonAgentParams = {
     repoId,
-    prompt: buildPrdAgentPrompt(input.ticketLabel),
-    resultSchema: z.toJSONSchema(prdAgentResultSchema),
     modelID: agentModelID,
     providerID: agentProviderID,
     variant: agentVariant,
     doubleCheck: false,
     linearChannelId: input.linearChannelId,
+  }
+
+  const prdAgent = await runAgentWithHook<PrdAgentResult>({
+    ...commonAgentParams,
+    name: "Write PRD",
+    prompt: buildPrdAgentPrompt(input.ticketLabel),
+    resultSchema: z.toJSONSchema(prdAgentResultSchema),
   })
 
   await setAgentRunStatusSuffixStep({
-    hookToken,
-    text: `[PRD](${result.commentMdShareUrl})`,
+    hookToken: prdAgent.hookToken,
+    text: `[PRD](${prdAgent.result.commentMdShareUrl})`,
   })
 }
