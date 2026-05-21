@@ -34,4 +34,6 @@ export type AgentParams<T> = {
    * tied to this Linear channel.
    */
   linearChannelId?: string
+
+  onTextPart?: (text: string) => void
 }

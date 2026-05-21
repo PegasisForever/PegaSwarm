@@ -1,10 +1,6 @@
 import { createOpencodeClient } from "@opencode-ai/sdk"
 import { z } from "zod"
 
-const AgentFeedbackSchema = z.object({
-  feedbacks: z.array(z.string()),
-})
-
 const MAX_RETRIES = 5
 const POLL_INTERVAL_MS = 5_000
 
@@ -24,6 +20,8 @@ export type OpencodeSessionParams = {
   providerID: string
 }
 
+export type PromptTextCallback = (text: string) => void
+
 type MessageListItem = NonNullable<
   Awaited<ReturnType<OpencodeClient["session"]["messages"]>>["data"]
 >[number]
@@ -35,12 +33,28 @@ function isTerminalAssistantMessage(
 } {
   if (message.info.role !== "assistant") return false
   if (message.info.time.completed == null) return false
-  // Each agent loop step creates a completed assistant message. Tool-call
-  // turns finish with "tool-calls" before the loop continues; sync prompt
-  // waits for runLoop to exit and returns lastAssistant (terminal finish).
   return (
     message.info.finish !== "tool-calls" && message.info.finish !== "unknown"
   )
+}
+
+function emitTextParts(
+  messages: MessageListItem[],
+  seen: Map<string, string>,
+  onTextPart?: PromptTextCallback,
+): void {
+  if (!onTextPart) return
+  for (const message of messages) {
+    if (message.info.role !== "assistant") continue
+    for (const part of message.parts) {
+      if (part.type !== "text") continue
+      const text = part.text.trim()
+      if (!text) continue
+      if (seen.get(part.id) === text) continue
+      seen.set(part.id, text)
+      onTextPart(text)
+    }
+  }
 }
 
 export class OpencodeSession {
@@ -80,6 +94,7 @@ export class OpencodeSession {
   private async promptAsyncAndGetResponse(
     client: OpencodeClient,
     messageText: string,
+    onTextPart?: PromptTextCallback,
   ): Promise<{ parts: Array<{ type: string; text?: string }> }> {
     const { data: messagesBefore } = await client.session.messages({
       path: { id: this.sessionId! },
@@ -96,8 +111,8 @@ export class OpencodeSession {
     if (promptError)
       throw new Error(`Failed to send prompt: ${JSON.stringify(promptError)}`)
 
-    // Poll until the prompt's terminal assistant message exists. Intermediate
-    // tool-call turns also get time.completed, so completed alone is not enough.
+    const seenTextParts = new Map<string, string>()
+
     while (true) {
       const { data: messages, error: messagesError } =
         await client.session.messages({
@@ -108,8 +123,10 @@ export class OpencodeSession {
           `Failed to list messages: ${JSON.stringify(messagesError)}`,
         )
 
-      const assistantMessage = messages
-        .slice(messageCountBefore)
+      const newMessages = messages.slice(messageCountBefore)
+      emitTextParts(newMessages, seenTextParts, onTextPart)
+
+      const assistantMessage = newMessages
         .filter(isTerminalAssistantMessage)
         .at(-1)
 
@@ -128,6 +145,7 @@ export class OpencodeSession {
   private async promptInner<T>(
     userPrompt: string,
     schema: z.ZodType<T>,
+    onTextPart?: PromptTextCallback,
   ): Promise<T> {
     if (!this.client || !this.sessionId)
       throw new Error("Session not initialized. Call init() first.")
@@ -144,7 +162,11 @@ export class OpencodeSession {
           ? initialPrompt
           : `Your previous response could not be parsed. Error: ${lastParseError}\n\nPlease respond with valid JSON matching the schema:\n\`\`\`json\n${jsonSchema}\n\`\`\``
 
-      const result = await this.promptAsyncAndGetResponse(client, messageText)
+      const result = await this.promptAsyncAndGetResponse(
+        client,
+        messageText,
+        onTextPart,
+      )
 
       const rawText = result.parts
         .filter((p) => p.type === "text")
@@ -169,23 +191,14 @@ export class OpencodeSession {
     userPrompt: string,
     schema: z.ZodType<T>,
     doubleCheck: boolean,
+    onTextPart?: PromptTextCallback,
   ): Promise<T> {
-    let response = await this.promptInner(userPrompt, schema)
+    let response = await this.promptInner(userPrompt, schema, onTextPart)
 
     if (doubleCheck) {
       const doubleCheckPrompt = `Double check your previous response and make sure it is correct.\n\nOriginal prompt: ${userPrompt}`
-      response = await this.promptInner(doubleCheckPrompt, schema)
+      response = await this.promptInner(doubleCheckPrompt, schema, onTextPart)
     }
-    await this.promptInner(
-      `Provide feedback for the instructions of the task above, is instructions clear about the task? (this is not about the code, about the instructions)`,
-      AgentFeedbackSchema,
-    )
-      .then((result) => {
-        console.log("feedbacks", result.feedbacks)
-      })
-      .catch((error) => {
-        console.error("error", error)
-      })
 
     return response
   }

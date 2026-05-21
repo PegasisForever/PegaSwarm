@@ -125,6 +125,7 @@ export async function runAgent<T>(
       params.prompt,
       params.schema,
       params.doubleCheck,
+      params.onTextPart,
     )
 
     return { result, branch }

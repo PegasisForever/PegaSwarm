@@ -1,8 +1,12 @@
 import { Chat } from "chat"
 import { createPostgresState } from "@chat-adapter/state-pg"
+import { agentRunStatus } from "../status-text/service.ts"
+import { INITIALIZING_STATUS_TEXT } from "../status-text/types.ts"
+import { registerWorkflowContext } from "../status-text/workflow-context.ts"
 import { startTicketPrdWorkflow } from "../clients/workflows.ts"
 import { fetchLinearTicketLabel } from "./fetch-ticket-label.ts"
 import { lookupSessionByThreadId } from "./question-threads.ts"
+import { postLinearThreadMessage } from "./thread-messages.ts"
 import { linearAdapter } from "./client.ts"
 export { linearClient, type LinearClient } from "./client.ts"
 
@@ -20,11 +24,17 @@ bot.onNewMessage(/@pegaswarm/i, async (thread, message) => {
   await thread.subscribe()
 
   const ticketLabel = await fetchLinearTicketLabel(thread.channelId)
-  await startTicketPrdWorkflow({
+  const { runId } = await startTicketPrdWorkflow({
     linearChannelId: thread.channelId,
     linearThreadId: thread.id,
     ticketLabel,
   })
+  const messageId = await postLinearThreadMessage(
+    thread.id,
+    INITIALIZING_STATUS_TEXT,
+  )
+  registerWorkflowContext(runId, messageId)
+  agentRunStatus.bindStatusMessage(messageId, thread.id)
 })
 
 bot.onSubscribedMessage((thread, message) => {

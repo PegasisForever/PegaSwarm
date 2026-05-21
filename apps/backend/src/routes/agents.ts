@@ -5,6 +5,7 @@ import {
 } from "@pegaswarm/contracts"
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
+import { agentRunStatus } from "../status-text/service.ts"
 import { agentCredentialsFromEnv } from "../agent/credentials.ts"
 import { runAgent } from "../agent/run-agent.ts"
 import { resumeWorkflowHook } from "../clients/workflows.ts"
@@ -12,12 +13,12 @@ import { DockerSandbox } from "../sandbox/docker-sandbox.ts"
 
 function scheduleAgentRun(raw: unknown): void {
   const request = StartAgentRunRequestSchema.parse(raw)
-  void runAgentJob(request).catch((err: unknown) => {
-    void resumeWorkflowHook({
+  void runAgentJob(request).catch(async (err: unknown) => {
+    const message = err instanceof Error ? err.message : String(err)
+    await agentRunStatus.failAgentRun(request.hookToken, message)
+    await resumeWorkflowHook({
       token: request.hookToken,
-      data: {
-        error: err instanceof Error ? err.message : String(err),
-      },
+      data: { error: message },
     })
   })
 }
@@ -32,7 +33,13 @@ async function runAgentJob(request: StartAgentRunRequest): Promise<void> {
   try {
     console.log("[agent] starting run", {
       hookToken: hookPrefix,
+      name: request.name,
       initBranch: request.initBranch,
+    })
+
+    await agentRunStatus.registerAgentRun({
+      hookToken: request.hookToken,
+      name: request.name,
     })
 
     console.log("[agent] creating sandbox")
@@ -49,11 +56,19 @@ async function runAgentJob(request: StartAgentRunRequest): Promise<void> {
       doubleCheck: request.doubleCheck,
       credentials,
       linearChannelId: request.linearChannelId,
+      onTextPart: (text) => {
+        void agentRunStatus
+          .updateAgentRunText(request.hookToken, text)
+          .catch((err: unknown) => {
+            console.error("[agent] failed to publish status text update:", err)
+          })
+      },
     })
 
     console.log("[agent] agent finished", { branch })
 
     const parsed = schema.parse(result)
+    await agentRunStatus.completeAgentRun(request.hookToken)
     console.log("[agent] result validated, resuming workflow hook", {
       hookToken: hookPrefix,
       branch,
@@ -66,6 +81,7 @@ async function runAgentJob(request: StartAgentRunRequest): Promise<void> {
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err)
     console.error("[agent] run failed:", message, err)
+    await agentRunStatus.failAgentRun(request.hookToken, message)
     console.log("[agent] resuming workflow hook with error", {
       hookToken: hookPrefix,
     })

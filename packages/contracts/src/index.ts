@@ -5,6 +5,8 @@ export const JsonSchemaObjectSchema = z.record(z.string(), z.unknown())
 
 export const StartAgentRunRequestSchema = z.object({
   hookToken: z.string(),
+  /** Display label for status updates, e.g. "Write PRD" */
+  name: z.string(),
   repoId: z.string(),
   initBranch: z.string().optional(),
   prompt: z.string(),
