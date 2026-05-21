@@ -18,6 +18,8 @@ type OpencodeClient = ReturnType<typeof createOpencodeClient>
 export type OpencodeSessionParams = {
   modelID: string
   providerID: string
+  /** Sent as OpenCode `system` on every promptAsync in this session. */
+  systemMessage?: string
 }
 
 export type PromptTextCallback = (text: string) => void
@@ -62,10 +64,12 @@ export class OpencodeSession {
   sessionId: string | null = null
   private modelID: string
   private providerID: string
+  private systemMessage: string | undefined
 
   constructor(params: OpencodeSessionParams) {
     this.modelID = params.modelID
     this.providerID = params.providerID
+    this.systemMessage = params.systemMessage
   }
 
   async init(baseUrl: string, sessionId?: string): Promise<string> {
@@ -105,6 +109,9 @@ export class OpencodeSession {
       path: { id: this.sessionId! },
       body: {
         model: { providerID: this.providerID, modelID: this.modelID },
+        ...(this.systemMessage !== undefined
+          ? { system: this.systemMessage }
+          : {}),
         parts: [{ type: "text", text: messageText }],
       },
     })

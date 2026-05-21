@@ -10,6 +10,8 @@ export const StartAgentRunRequestSchema = z.object({
   repoId: z.string(),
   initBranch: z.string().optional(),
   prompt: z.string(),
+  /** OpenCode per-prompt system instructions; sent on every prompt in the run. */
+  systemMessage: z.string().optional(),
   resultSchema: JsonSchemaObjectSchema,
   modelID: z.string(),
   providerID: z.string(),

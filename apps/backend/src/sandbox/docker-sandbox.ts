@@ -1,6 +1,10 @@
 import type Docker from "dockerode"
 import { PassThrough } from "node:stream"
-import { isProduction } from "../config.ts"
+import {
+  agentImage,
+  dockerSandboxHomeDir,
+  isProduction,
+} from "../config.ts"
 import type { AgentCredentials } from "../agent/agent-params.ts"
 import { Sandbox } from "./sandbox.ts"
 import {
@@ -15,9 +19,6 @@ import {
   yarnCacheMountPath,
   type ExecResult,
 } from "./docker-utils.ts"
-
-const AGENT_IMAGE = "pegasis0/pegaswarm-worker:latest"
-export const DOCKER_SANDBOX_HOME_DIR = "/home/kasm-user"
 
 const OPENCODE_READY = "opencode server listening on"
 
@@ -51,7 +52,7 @@ export class DockerSandbox extends Sandbox {
     const driNode = await driNodeDetection
 
     await ensureYarnCacheVolume()
-    const yarnCachePath = yarnCacheMountPath(DOCKER_SANDBOX_HOME_DIR)
+    const yarnCachePath = yarnCacheMountPath(dockerSandboxHomeDir)
 
     const env = [
       ...(params.credentials.GITHUB_TOKEN
@@ -63,7 +64,7 @@ export class DockerSandbox extends Sandbox {
       ...(driNode ? [`DRINODE=${driNode.path}`, "HW3D=1"] : []),
     ]
 
-    if (isProduction) await followProgress(await docker.pull(AGENT_IMAGE))
+    if (isProduction) await followProgress(await docker.pull(agentImage))
 
     const backendNetworks = await getBackendDockerNetworks()
     const endpointsConfig = Object.fromEntries(
@@ -87,7 +88,7 @@ export class DockerSandbox extends Sandbox {
         : undefined
 
     const container = await docker.createContainer({
-      Image: AGENT_IMAGE,
+      Image: agentImage,
       Env: env,
       ExposedPorts: exposedPorts,
       HostConfig: {
@@ -101,7 +102,7 @@ export class DockerSandbox extends Sandbox {
 
     const sandbox = new DockerSandbox(
       container,
-      DOCKER_SANDBOX_HOME_DIR,
+      dockerSandboxHomeDir,
       publishedPorts,
     )
     await container.start()

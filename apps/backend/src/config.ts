@@ -15,6 +15,7 @@ function requireEnv(name: string): string {
 }
 
 export const linearApiKey = requireEnv("LINEAR_API_KEY")
+export const context7ApiKey = requireEnv("CONTEXT7_API_KEY")
 export const linearWebhookSecret = readEnv("LINEAR_WEBHOOK_SECRET")
 
 export const commentMdServerUrl = requireEnv("COMMENT_MD_SERVER_URL")
@@ -25,3 +26,12 @@ export const gitUserEmail = requireEnv("GIT_USER_EMAIL")
 export const gitUserName = requireEnv("GIT_USER_NAME")
 
 export const workflowsUrl = requireEnv("WORKFLOWS_URL")
+
+export const agentImage = readEnv(
+  "AGENT_IMAGE",
+  "pegasis0/pegaswarm-worker:latest",
+)!
+export const dockerSandboxHomeDir = readEnv(
+  "DOCKER_SANDBOX_HOME_DIR",
+  "/home/kasm-user",
+)!

@@ -50,6 +50,7 @@ async function runAgentJob(request: StartAgentRunRequest): Promise<void> {
       repoId: request.repoId,
       initBranch: request.initBranch,
       prompt: request.prompt,
+      systemMessage: request.systemMessage,
       schema,
       modelID: request.modelID,
       providerID: request.providerID,

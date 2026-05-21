@@ -20,6 +20,8 @@ export type AgentParams<T> = {
   /** Branch to clone; default branch when omitted */
   initBranch?: string
   prompt: string
+  /** OpenCode per-prompt system instructions; sent on every prompt in the run. */
+  systemMessage?: string
   schema: z.ZodType<T>
 
   modelID: string
