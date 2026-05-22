@@ -1,15 +1,15 @@
 import {
   type ResumeHookRequest,
-  StartTicketPrdWorkflowRequestSchema,
-  type StartTicketPrdWorkflowRequest,
+  StartPegaSwarmWorkflowRequestSchema,
+  type StartPegaSwarmWorkflowRequest,
 } from "@pegaswarm/contracts"
 import { workflowsUrl } from "../config.ts"
 
-export async function startTicketPrdWorkflow(
-  input: StartTicketPrdWorkflowRequest,
+export async function startPegaSwarmWorkflow(
+  input: StartPegaSwarmWorkflowRequest,
 ): Promise<{ runId: string }> {
-  const body = StartTicketPrdWorkflowRequestSchema.parse(input)
-  const response = await fetch(`${workflowsUrl}/api/workflows/ticket-prd`, {
+  const body = StartPegaSwarmWorkflowRequestSchema.parse(input)
+  const response = await fetch(`${workflowsUrl}/api/workflows/pegaswarm`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -18,7 +18,7 @@ export async function startTicketPrdWorkflow(
   if (!response.ok) {
     const text = await response.text()
     throw new Error(
-      `POST /api/workflows/ticket-prd failed (${response.status}): ${text}`,
+      `POST /api/workflows/pegaswarm failed (${response.status}): ${text}`,
     )
   }
 

@@ -2,14 +2,14 @@ import type { FastifyInstance } from "fastify"
 import { start, resumeHook } from "workflow/api"
 import {
   ResumeHookRequestSchema,
-  StartTicketPrdWorkflowRequestSchema,
+  StartPegaSwarmWorkflowRequestSchema,
 } from "@pegaswarm/contracts"
-import { ticketPrdWorkflow } from "../workflow/workflow.ts"
+import { pegaSwarmWorkflow } from "../workflow/workflows.ts"
 
 export function registerWorkflowRoutes(app: FastifyInstance): void {
-  app.post("/api/workflows/ticket-prd", async (request, reply) => {
-    const body = StartTicketPrdWorkflowRequestSchema.parse(request.body)
-    const run = await start(ticketPrdWorkflow, [body])
+  app.post("/api/workflows/pegaswarm", async (request, reply) => {
+    const body = StartPegaSwarmWorkflowRequestSchema.parse(request.body)
+    const run = await start(pegaSwarmWorkflow, [body])
     return reply.send({ runId: run.runId })
   })
 

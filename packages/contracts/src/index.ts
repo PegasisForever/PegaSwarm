@@ -41,18 +41,23 @@ export const SetAgentRunStatusSuffixResponseSchema = z.object({
   updated: z.literal(true),
 })
 
-export const StartTicketPrdWorkflowRequestSchema = z.object({
+export const StartPegaSwarmWorkflowRequestSchema = z.object({
   linearChannelId: z.string(),
   linearThreadId: z.string(),
   /** Human-readable issue key from Linear, e.g. WEB-01 */
   ticketLabel: z.string(),
+  /** Optional GitHub remote URL the final PR agent will push to. */
+  githubRemoteUrl: z.string().optional(),
+  /** Base branch the final PR is opened against. Defaults to main. */
+  // TODO: make this optional, and clone the same base branch
+  baseBranch: z.string().optional(),
 })
 
-export type StartTicketPrdWorkflowRequest = z.infer<
-  typeof StartTicketPrdWorkflowRequestSchema
+export type StartPegaSwarmWorkflowRequest = z.infer<
+  typeof StartPegaSwarmWorkflowRequestSchema
 >
 
-export const StartTicketPrdWorkflowResponseSchema = z.object({
+export const StartPegaSwarmWorkflowResponseSchema = z.object({
   runId: z.string(),
 })
 

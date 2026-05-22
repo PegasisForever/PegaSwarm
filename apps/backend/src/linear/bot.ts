@@ -3,7 +3,8 @@ import { createPostgresState } from "@chat-adapter/state-pg"
 import { agentRunStatus } from "../status-text/service.ts"
 import { INITIALIZING_STATUS_TEXT } from "../status-text/types.ts"
 import { registerWorkflowContext } from "../status-text/workflow-context.ts"
-import { startTicketPrdWorkflow } from "../clients/workflows.ts"
+import { projectGithubUrl } from "../config.ts"
+import { startPegaSwarmWorkflow } from "../clients/workflows.ts"
 import { fetchLinearTicketLabel } from "./fetch-ticket-label.ts"
 import { lookupSessionByThreadId } from "./question-threads.ts"
 import { postLinearThreadMessage } from "./thread-messages.ts"
@@ -24,10 +25,11 @@ bot.onNewMessage(/@pegaswarm/i, async (thread, message) => {
   await thread.subscribe()
 
   const ticketLabel = await fetchLinearTicketLabel(thread.channelId)
-  const { runId } = await startTicketPrdWorkflow({
+  const { runId } = await startPegaSwarmWorkflow({
     linearChannelId: thread.channelId,
     linearThreadId: thread.id,
     ticketLabel,
+    githubRemoteUrl: projectGithubUrl,
   })
   const messageId = await postLinearThreadMessage(
     thread.id,

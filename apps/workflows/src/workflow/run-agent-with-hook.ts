@@ -6,7 +6,14 @@ type AgentHookPayload<T> =
   | { result: T; branch: string }
   | { error: string }
 
-export type RunAgentWithHookRequest = Omit<StartAgentRunRequest, "hookToken">
+export type RunAgentWithHookRequest = Omit<StartAgentRunRequest, "hookToken"> & {
+  /**
+   * Stable identifier unique within the workflow run. Becomes part of the
+   * hook token so multiple concurrent agent runs (or sequential ones that
+   * may overlap during retry) don't collide.
+   */
+  hookKey: string
+}
 
 export type RunAgentWithHookResult<T> = {
   result: T
@@ -21,13 +28,14 @@ export async function runAgentWithHook<T>(
   "use workflow"
 
   const { workflowRunId } = getWorkflowMetadata()
-  const hookToken = `agent:${workflowRunId}`
+  const { hookKey, ...agentRequest } = request
+  const hookToken = `agent:${workflowRunId}:${hookKey}`
 
   using hook = createHook<AgentHookPayload<T>>({
     token: hookToken,
   })
 
-  await runAgentStep({ hookToken, ...request })
+  await runAgentStep({ hookToken, ...agentRequest })
 
   const payload = await hook
   if ("error" in payload) {
