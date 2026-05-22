@@ -2,9 +2,18 @@ import type { FastifyInstance } from "fastify"
 import { afterAll, beforeAll, describe, it, expect } from "vitest"
 import { z } from "zod"
 import { runAgent } from "./run-agent.ts"
+import { OpencodeHarness } from "../harness/opencode/opencode-harness.ts"
 import { createGitDaemonRepo } from "../git-daemon.ts"
 import { startLinearMcpServer } from "../opencode/mcp-server.ts"
 import { DockerSandbox } from "../sandbox/docker-sandbox.ts"
+
+function testHarness() {
+  return new OpencodeHarness({
+    modelID: "gpt-5.4-mini",
+    providerID: "openai",
+    variant: "none",
+  })
+}
 
 describe("runAgent (Docker)", () => {
   let repoId: string
@@ -30,9 +39,6 @@ describe("runAgent (Docker)", () => {
         repoId,
         prompt: "List the files in this repository.",
         schema: z.object({ files: z.array(z.string()) }),
-        modelID: "gpt-5.4-mini",
-        providerID: "openai",
-        variant: "none",
         credentials: {
           OPENCODE_AUTH: opencodeAuth,
         },
@@ -40,6 +46,7 @@ describe("runAgent (Docker)", () => {
 
       const { result, branch } = await runAgent(
         await DockerSandbox.create({ credentials: params.credentials }),
+        testHarness(),
         params,
       )
 
@@ -62,9 +69,6 @@ describe("runAgent (Docker)", () => {
         repoId,
         prompt: "what is the screen resolution on this machine?",
         schema: z.object({ width: z.number(), height: z.number() }),
-        modelID: "gpt-5.4-mini",
-        providerID: "openai",
-        variant: "none",
         credentials: {
           OPENCODE_AUTH: opencodeAuth,
         },
@@ -72,6 +76,7 @@ describe("runAgent (Docker)", () => {
 
       const { result } = await runAgent(
         await DockerSandbox.create({ credentials: params.credentials }),
+        testHarness(),
         params,
       )
 
@@ -92,9 +97,6 @@ describe("runAgent (Docker)", () => {
         repoId,
         prompt: "List every tool name you can call. Do not invoke any tools.",
         schema: z.object({ tools: z.array(z.string()) }),
-        modelID: "gpt-5.4-mini",
-        providerID: "openai",
-        variant: "none",
         credentials: {
           OPENCODE_AUTH: opencodeAuth,
         },
@@ -103,6 +105,7 @@ describe("runAgent (Docker)", () => {
 
       const { result } = await runAgent(
         await DockerSandbox.create({ credentials: params.credentials }),
+        testHarness(),
         params,
       )
 
@@ -124,9 +127,6 @@ describe("runAgent (Docker)", () => {
         prompt:
           "Use the comment-md MCP tools to share a document with content 'Hello, world!'. Return the share URL.",
         schema: z.object({ sharedUrl: z.string() }),
-        modelID: "gpt-5.4-mini",
-        providerID: "openai",
-        variant: "none",
         credentials: {
           OPENCODE_AUTH: opencodeAuth,
         },
@@ -134,6 +134,7 @@ describe("runAgent (Docker)", () => {
 
       const { result } = await runAgent(
         await DockerSandbox.create({ credentials: params.credentials }),
+        testHarness(),
         params,
       )
 

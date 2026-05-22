@@ -10,6 +10,7 @@ import { z } from "zod"
 import { agentRunStatus } from "../status-text/service.ts"
 import { agentCredentialsFromEnv } from "../agent/credentials.ts"
 import { runAgent } from "../agent/run-agent.ts"
+import { OpencodeHarness } from "../harness/opencode/opencode-harness.ts"
 import { resumeWorkflowHook } from "../clients/workflows.ts"
 import { DockerSandbox } from "../sandbox/docker-sandbox.ts"
 
@@ -48,26 +49,33 @@ async function runAgentJob(request: StartAgentRunRequest): Promise<void> {
     const sandbox = await DockerSandbox.create({ credentials })
     console.log("[agent] sandbox ready, running agent")
 
-    const { result, branch } = await runAgent(sandbox, {
-      repoId: request.repoId,
-      initBranch: request.initBranch,
-      prompt: request.prompt,
-      systemMessage: request.systemMessage,
-      schema,
+    const harness = new OpencodeHarness({
       modelID: request.modelID,
       providerID: request.providerID,
       variant: request.variant,
-      doubleCheck: request.doubleCheck,
-      credentials,
-      linearChannelId: request.linearChannelId,
-      onTextPart: (text) => {
-        void agentRunStatus
-          .updateAgentRunText(request.hookToken, text)
-          .catch((err: unknown) => {
-            console.error("[agent] failed to publish status text update:", err)
-          })
-      },
     })
+
+    const { result, branch } = await runAgent(
+      sandbox,
+      harness,
+      {
+        repoId: request.repoId,
+        initBranch: request.initBranch,
+        prompt: request.prompt,
+        systemMessage: request.systemMessage,
+        schema,
+        doubleCheck: request.doubleCheck,
+        credentials,
+        linearChannelId: request.linearChannelId,
+        onTextPart: (text) => {
+          void agentRunStatus
+            .updateAgentRunText(request.hookToken, text)
+            .catch((err: unknown) => {
+              console.error("[agent] failed to publish status text update:", err)
+            })
+        },
+      },
+    )
 
     console.log("[agent] agent finished", { branch })
 

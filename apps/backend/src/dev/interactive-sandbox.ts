@@ -3,6 +3,7 @@ import { clearInterval, setInterval } from "node:timers"
 import { z } from "zod"
 import { runAgent } from "../agent/run-agent.ts"
 import { agentCredentialsFromEnv } from "../agent/credentials.ts"
+import { OpencodeHarness } from "../harness/opencode/opencode-harness.ts"
 import { createGitDaemonRepo } from "../git-daemon.ts"
 import { projectGithubUrl } from "../config.ts"
 import { DockerSandbox } from "../sandbox/docker-sandbox.ts"
@@ -32,16 +33,20 @@ async function main() {
     process.exit(0)
   }
 
+  const harness = new OpencodeHarness({
+    modelID: "gpt-5.4-mini-fast",
+    providerID: "openai",
+    variant: "none",
+  })
+
   await runAgent<void>(
     sandbox,
+    harness,
     {
       doubleCheck: false,
       repoId,
       prompt: "",
       schema: z.custom<void>(),
-      modelID: "gpt-5.4-mini-fast",
-      providerID: "openai",
-      variant: "none",
       credentials,
       linearChannelId: "linear:369b0369-bb96-40d6-96af-431dbfedce8d",
     },

@@ -6,7 +6,7 @@ import {
   isProduction,
 } from "../config.ts"
 import type { AgentCredentials } from "../agent/agent-params.ts"
-import { Sandbox } from "./sandbox.ts"
+import { Sandbox, type SandboxExecResult } from "./sandbox.ts"
 import {
   detectDriNode,
   docker,
@@ -19,8 +19,6 @@ import {
   yarnCacheMountPath,
   type ExecResult,
 } from "./docker-utils.ts"
-
-const OPENCODE_READY = "opencode server listening on"
 
 const driNodeDetection = detectDriNode()
 
@@ -198,29 +196,20 @@ export class DockerSandbox extends Sandbox {
       )
   }
 
-  async startOpencodeServer(cwd: string): Promise<void> {
-    const startScript = [
-      "bash",
-      "-c",
-      `nohup /home/kasm-user/.opencode/bin/opencode serve --hostname 0.0.0.0 --port 4096 >/tmp/opencode.log 2>&1 &
-    for i in $(seq 1 30); do
-      grep -q '${OPENCODE_READY}' /tmp/opencode.log 2>/dev/null && exit 0
-      sleep 1
-    done
-    cat /tmp/opencode.log >&2
-    exit 1`,
-    ]
+  async exec(cmd: string[], cwd: string): Promise<SandboxExecResult> {
+    return this.execInContainer(cmd, cwd)
+  }
 
-    const { exitCode, stderr } = await this.exec(startScript, cwd)
-    if (exitCode !== 0)
-      throw new Error(`opencode server failed to start: ${stderr}`)
+  async shellCommand(): Promise<string> {
+    const id = await this.getId()
+    return `docker exec -it ${id.slice(0, 8)} bash`
   }
 
   async dispose(): Promise<void> {
     await this.container.remove({ force: true })
   }
 
-  private async exec(cmd: string[], cwd: string): Promise<ExecResult> {
+  private async execInContainer(cmd: string[], cwd: string): Promise<ExecResult> {
     const exec = await this.container.exec({
       Cmd: cmd,
       AttachStdout: true,

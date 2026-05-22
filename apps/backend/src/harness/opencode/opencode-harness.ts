@@ -1,8 +1,36 @@
 import { createOpencodeClient } from "@opencode-ai/sdk"
 import { z } from "zod"
+import type { AgentCredentials } from "../../agent/agent-params.ts"
+import {
+  AgentHarness,
+  type PromptTextCallback,
+} from "../agent-harness.ts"
+import type { McpServerMap } from "../mcp-server-config.ts"
+import type { Sandbox } from "../../sandbox/sandbox.ts"
 
 const MAX_RETRIES = 5
 const POLL_INTERVAL_MS = 5_000
+const OPENCODE_AUTH_PATH = "~/.local/share/opencode/auth.json"
+const OPENCODE_CONFIG_PATH = "~/.config/opencode/opencode.json"
+const OPENCODE_PORT = 4096
+const OPENCODE_READY = "opencode server listening on"
+
+type OpencodeClient = ReturnType<typeof createOpencodeClient>
+
+export type OpencodeHarnessParams = {
+  modelID: string
+  providerID: string
+  /** OpenCode reasoning-effort variant; sent on every promptAsync. */
+  variant: string
+}
+
+type PromptAsyncBody = NonNullable<
+  Parameters<OpencodeClient["session"]["promptAsync"]>[0]["body"]
+> & { variant: string }
+
+type MessageListItem = NonNullable<
+  Awaited<ReturnType<OpencodeClient["session"]["messages"]>>["data"]
+>[number]
 
 function extractJson(text: string): string {
   const match = /```(?:json)?\s*([\s\S]*?)```/.exec(text)
@@ -13,26 +41,14 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-type OpencodeClient = ReturnType<typeof createOpencodeClient>
-
-export type OpencodeSessionParams = {
-  modelID: string
-  providerID: string
-  /** OpenCode reasoning-effort variant; sent on every promptAsync. */
-  variant: string
-  /** Sent as OpenCode `system` on every promptAsync in this session. */
-  systemMessage?: string
+function toOpencodeMcp(servers: McpServerMap): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(servers).map(([name, server]) => [
+      name,
+      { ...server, enabled: true },
+    ]),
+  )
 }
-
-type PromptAsyncBody = NonNullable<
-  Parameters<OpencodeClient["session"]["promptAsync"]>[0]["body"]
-> & { variant: string }
-
-export type PromptTextCallback = (text: string) => void
-
-type MessageListItem = NonNullable<
-  Awaited<ReturnType<OpencodeClient["session"]["messages"]>>["data"]
->[number]
 
 function isTerminalAssistantMessage(
   message: MessageListItem,
@@ -65,7 +81,7 @@ function emitTextParts(
   }
 }
 
-export class OpencodeSession {
+export class OpencodeHarness extends AgentHarness {
   private client: OpencodeClient | null = null
   sessionId: string | null = null
   private modelID: string
@@ -73,14 +89,66 @@ export class OpencodeSession {
   private variant: string
   private systemMessage: string | undefined
 
-  constructor(params: OpencodeSessionParams) {
+  constructor(params: OpencodeHarnessParams) {
+    super()
     this.modelID = params.modelID
     this.providerID = params.providerID
     this.variant = params.variant
-    this.systemMessage = params.systemMessage
   }
 
-  async init(baseUrl: string, sessionId?: string): Promise<string> {
+  async setup(
+    sandbox: Sandbox,
+    credentials: AgentCredentials,
+    mcpServers: McpServerMap,
+    repoDir: string,
+    systemMessage?: string,
+    sessionId?: string,
+  ): Promise<void> {
+    this.systemMessage = systemMessage
+    const homeDir = sandbox.homeDir
+
+    await sandbox.writeFile(
+      OPENCODE_AUTH_PATH,
+      Buffer.from(credentials.OPENCODE_AUTH, "base64").toString("utf8"),
+      homeDir,
+    )
+
+    await sandbox.writeFile(
+      OPENCODE_CONFIG_PATH,
+      JSON.stringify({
+        $schema: "https://opencode.ai/config.json",
+        experimental: { mcp_timeout: 7 * 24 * 60 * 60 * 1000 }, // 7 days
+        permission: "allow",
+        mcp: toOpencodeMcp(mcpServers),
+      }),
+      homeDir,
+    )
+
+    await this.startServer(sandbox, repoDir)
+
+    const sandboxIp = await sandbox.getIp()
+    await this.init(`http://${sandboxIp}:${OPENCODE_PORT}`, sessionId)
+  }
+
+  private async startServer(sandbox: Sandbox, cwd: string): Promise<void> {
+    const startScript = [
+      "bash",
+      "-c",
+      `nohup /home/kasm-user/.opencode/bin/opencode serve --hostname 0.0.0.0 --port ${OPENCODE_PORT} >/tmp/opencode.log 2>&1 &
+    for i in $(seq 1 30); do
+      grep -q '${OPENCODE_READY}' /tmp/opencode.log 2>/dev/null && exit 0
+      sleep 1
+    done
+    cat /tmp/opencode.log >&2
+    exit 1`,
+    ]
+
+    const { exitCode, stderr } = await sandbox.exec(startScript, cwd)
+    if (exitCode !== 0)
+      throw new Error(`opencode server failed to start: ${stderr}`)
+  }
+
+  private async init(baseUrl: string, sessionId?: string): Promise<string> {
     this.client = createOpencodeClient({ baseUrl })
     if (sessionId) {
       const { data, error } = await this.client.session.get({
@@ -164,7 +232,7 @@ export class OpencodeSession {
     onTextPart?: PromptTextCallback,
   ): Promise<T> {
     if (!this.client || !this.sessionId)
-      throw new Error("Session not initialized. Call init() first.")
+      throw new Error("Session not initialized. Call setup() first.")
     const client = this.client
 
     const jsonSchema = JSON.stringify(z.toJSONSchema(schema), null, 2)
@@ -217,5 +285,11 @@ export class OpencodeSession {
     }
 
     return response
+  }
+
+  attachCommand(): string {
+    if (!this.sessionId)
+      throw new Error("Session not initialized. Call setup() first.")
+    return `opencode attach -s ${this.sessionId} http://localhost:${OPENCODE_PORT}`
   }
 }

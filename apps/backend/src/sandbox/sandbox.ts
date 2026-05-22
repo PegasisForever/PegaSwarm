@@ -1,3 +1,9 @@
+export type SandboxExecResult = {
+  stdout: string
+  stderr: string
+  exitCode: number
+}
+
 export abstract class Sandbox {
   abstract readonly homeDir: string
 
@@ -17,7 +23,9 @@ export abstract class Sandbox {
 
   abstract createBranch(repoDir: string, branchName: string): Promise<void>
 
-  abstract startOpencodeServer(cwd: string): Promise<void>
+  abstract exec(cmd: string[], cwd: string): Promise<SandboxExecResult>
+
+  abstract shellCommand(): Promise<string>
 
   abstract dispose(): Promise<void>
 }

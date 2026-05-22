@@ -24,11 +24,6 @@ export type AgentParams<T> = {
   systemMessage?: string
   schema: z.ZodType<T>
 
-  modelID: string
-  providerID: string
-  /** OpenCode reasoning-effort variant (e.g. low, medium, high). */
-  variant: string
-
   doubleCheck: boolean
 
   credentials: AgentCredentials
