@@ -193,6 +193,37 @@ describe("runAgent with CursorHarness (Docker)", () => {
   )
 
   it(
+    "has access to display environment",
+    async () => {
+      const cursorApiKey = process.env.CURSOR_API_KEY
+      if (!cursorApiKey)
+        throw new Error("CURSOR_API_KEY env var is required")
+
+      const credentials = {
+        CURSOR_API_KEY: cursorApiKey,
+      }
+
+      const params = {
+        doubleCheck: false,
+        repoId,
+        prompt: "what is the screen resolution on this machine?",
+        schema: z.object({ width: z.number(), height: z.number() }),
+        credentials,
+      }
+
+      const { result } = await runAgent(
+        await DockerSandbox.create({ credentials }),
+        cursorTestHarness(),
+        params,
+      )
+
+      expect(result.width).toEqual(1920)
+      expect(result.height).toEqual(1080)
+    },
+    60 * 1000,
+  )
+
+  it(
     "lists tool names available to the agent",
     async () => {
       const cursorApiKey = process.env.CURSOR_API_KEY
