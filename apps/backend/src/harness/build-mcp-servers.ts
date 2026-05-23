@@ -50,6 +50,13 @@ export async function buildMcpServers(
         S3_UPLOAD_BASE_URL: "http://localhost:9000",
       },
     },
+    "local-deploy": {
+      type: "local",
+      command: [`${homeDir}/.local/bin/local-deploy-mcp`],
+      environment: {
+        LOCAL_DEPLOY_MANAGEMENT_ADDRESS: "http://local-deploy:11001",
+      },
+    },
     linear: {
       type: "remote",
       url: "https://mcp.linear.app/mcp",

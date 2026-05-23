@@ -59,8 +59,19 @@ services:
             mc anonymous set download local/pegaswarm;
             "
 
+    local-deploy:
+        image: pegasis0/local-deploy:latest
+        restart: unless-stopped
+        ports: # management API on port 11001
+            - "11000:11000"   # Static site nginx
+        environment:
+            LOCAL_DEPLOY_PUBLIC_ADDRESS: http://localhost:11000
+        volumes:
+            - local_deploy_data:/data
+
 volumes:
     pegaswarm_db_data:
     git_daemon_repos:
     comment_md_data:
     minio_data:
+    local_deploy_data:
