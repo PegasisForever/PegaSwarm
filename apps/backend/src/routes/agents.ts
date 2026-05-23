@@ -10,7 +10,7 @@ import { z } from "zod"
 import { agentRunStatus } from "../status-text/service.ts"
 import { agentCredentialsFromEnv } from "../agent/credentials.ts"
 import { runAgent } from "../agent/run-agent.ts"
-import { OpencodeHarness } from "../harness/opencode/opencode-harness.ts"
+import { createAgentHarness } from "../harness/create-agent-harness.ts"
 import { resumeWorkflowHook } from "../clients/workflows.ts"
 import { DockerSandbox } from "../sandbox/docker-sandbox.ts"
 
@@ -49,11 +49,7 @@ async function runAgentJob(request: StartAgentRunRequest): Promise<void> {
     const sandbox = await DockerSandbox.create({ credentials })
     console.log("[agent] sandbox ready, running agent")
 
-    const harness = new OpencodeHarness({
-      modelID: request.modelID,
-      providerID: request.providerID,
-      variant: request.variant,
-    })
+    const harness = createAgentHarness(request, credentials)
 
     const { result, branch } = await runAgent(
       sandbox,

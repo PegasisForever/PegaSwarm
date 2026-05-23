@@ -3,25 +3,52 @@ import { z } from "zod"
 /** JSON Schema object (draft-07 compatible) for agent structured output. */
 export const JsonSchemaObjectSchema = z.record(z.string(), z.unknown())
 
-export const StartAgentRunRequestSchema = z.object({
+/** Which agent runtime executes workflow agent runs. */
+export const AgentHarnessSchema = z.enum(["opencode", "cursor"])
+
+const StartAgentRunRequestBaseSchema = z.object({
   hookToken: z.string(),
   /** Display label for status updates, e.g. "Write PRD" */
   name: z.string(),
   repoId: z.string(),
   initBranch: z.string().optional(),
   prompt: z.string(),
-  /** OpenCode per-prompt system instructions; sent on every prompt in the run. */
+  /** Per-prompt system instructions; sent on every prompt in the run. */
   systemMessage: z.string().optional(),
   resultSchema: JsonSchemaObjectSchema,
   modelID: z.string(),
-  providerID: z.string(),
-  /** OpenCode reasoning-effort variant (e.g. low, medium, high). */
-  variant: z.string(),
   doubleCheck: z.boolean(),
   linearChannelId: z.string().optional(),
 })
 
+export const OpencodeStartAgentRunRequestSchema =
+  StartAgentRunRequestBaseSchema.extend({
+    harness: z.literal("opencode"),
+    providerID: z.string(),
+    /** OpenCode reasoning-effort variant (e.g. low, medium, high). */
+    variant: z.string(),
+  })
+
+export const CursorStartAgentRunRequestSchema =
+  StartAgentRunRequestBaseSchema.extend({
+    harness: z.literal("cursor"),
+    /** Cursor model params (e.g. { fast: "true" }). */
+    modelParams: z.record(z.string(), z.string()).optional(),
+  })
+
+export const StartAgentRunRequestSchema = z.discriminatedUnion("harness", [
+  OpencodeStartAgentRunRequestSchema,
+  CursorStartAgentRunRequestSchema,
+])
+
 export type StartAgentRunRequest = z.infer<typeof StartAgentRunRequestSchema>
+
+export type OpencodeStartAgentRunRequest = z.infer<
+  typeof OpencodeStartAgentRunRequestSchema
+>
+export type CursorStartAgentRunRequest = z.infer<
+  typeof CursorStartAgentRunRequestSchema
+>
 
 export const StartAgentRunResponseSchema = z.object({
   accepted: z.literal(true),

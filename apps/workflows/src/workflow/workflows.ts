@@ -1,7 +1,6 @@
 import type { StartPegaSwarmWorkflowRequest } from "@pegaswarm/contracts"
 import { FatalError } from "workflow"
 import { z } from "zod"
-import { agentModelID, agentProviderID, agentVariant } from "../config.ts"
 import {
   buildCrossCuttingCheckPrompt,
   buildDeepReviewAgentPrompt,
@@ -92,18 +91,10 @@ export async function pegaSwarmWorkflow(
 
   const linearEnabledParams = {
     repoId,
-    modelID: agentModelID,
-    providerID: agentProviderID,
-    variant: agentVariant,
-    doubleCheck: false,
     linearChannelId: input.linearChannelId,
   }
   const linearDisabledParams = {
     repoId,
-    modelID: agentModelID,
-    providerID: agentProviderID,
-    variant: agentVariant,
-    doubleCheck: false,
     // Only PRD / Technical Plan / UI Design agents may post Linear questions.
     linearChannelId: undefined,
   }

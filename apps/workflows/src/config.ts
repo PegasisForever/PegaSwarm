@@ -7,7 +7,3 @@ function requireEnv(name: string): string {
 }
 
 export const backendUrl = requireEnv("BACKEND_URL")
-
-export const agentModelID = requireEnv("AGENT_MODEL_ID")
-export const agentProviderID = requireEnv("AGENT_PROVIDER_ID")
-export const agentVariant = requireEnv("AGENT_VARIANT")
