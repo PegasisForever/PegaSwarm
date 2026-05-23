@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify"
 import { afterAll, beforeAll, describe, it, expect } from "vitest"
 import { z } from "zod"
 import { runAgent } from "./run-agent.ts"
+import { CursorHarness } from "../harness/cursor/cursor-harness.ts"
 import { OpencodeHarness } from "../harness/opencode/opencode-harness.ts"
 import { createGitDaemonRepo } from "../git-daemon.ts"
 import { startLinearMcpServer } from "../opencode/mcp-server.ts"
@@ -12,6 +13,13 @@ function testHarness() {
     modelID: "gpt-5.4-mini",
     providerID: "openai",
     variant: "none",
+  })
+}
+
+function cursorTestHarness() {
+  return new CursorHarness({
+    modelID: "composer-2.5",
+    modelParams: { fast: "false" },
   })
 }
 
@@ -139,6 +147,78 @@ describe("runAgent (Docker)", () => {
       )
 
       console.log(result)
+    },
+    60 * 1000,
+  )
+})
+
+describe("runAgent with CursorHarness (Docker)", () => {
+  let repoId: string
+
+  beforeAll(async () => {
+    repoId = await createGitDaemonRepo("octocat/Hello-World")
+  })
+
+  it(
+    "runs a prompt with CursorHarness and returns structured output",
+    async () => {
+      const cursorApiKey = process.env.CURSOR_API_KEY
+      if (!cursorApiKey)
+        throw new Error("CURSOR_API_KEY env var is required")
+
+      const credentials = {
+        CURSOR_API_KEY: cursorApiKey,
+      }
+
+      const params = {
+        doubleCheck: false,
+        repoId,
+        prompt: "List the files in this repository. do not include the .git directory.",
+        schema: z.object({ files: z.array(z.string()) }),
+        credentials,
+      }
+
+      const { result, branch } = await runAgent(
+        await DockerSandbox.create({ credentials }),
+        cursorTestHarness(),
+        params,
+      )
+
+      expect(branch).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+      )
+      expect(result.files).toEqual(["README"])
+    },
+    60 * 1000,
+  )
+
+  it(
+    "lists tool names available to the agent",
+    async () => {
+      const cursorApiKey = process.env.CURSOR_API_KEY
+      if (!cursorApiKey)
+        throw new Error("CURSOR_API_KEY env var is required")
+
+      const credentials = {
+        CURSOR_API_KEY: cursorApiKey,
+      }
+
+      const params = {
+        doubleCheck: false,
+        repoId,
+        prompt: "List every tool name you can call. Do not invoke any tools.",
+        schema: z.object({ tools: z.array(z.string()) }),
+        credentials,
+      }
+
+      const { result } = await runAgent(
+        await DockerSandbox.create({ credentials }),
+        cursorTestHarness(),
+        params,
+      )
+
+      console.log("Cursor tools:", [...result.tools].sort())
+      expect(result.tools.length).toBeGreaterThan(0)
     },
     60 * 1000,
   )

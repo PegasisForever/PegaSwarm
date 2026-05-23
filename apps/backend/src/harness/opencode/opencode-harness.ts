@@ -104,6 +104,9 @@ export class OpencodeHarness extends AgentHarness {
     systemMessage?: string,
     sessionId?: string,
   ): Promise<void> {
+    if (!credentials.OPENCODE_AUTH)
+      throw new Error("OPENCODE_AUTH is required for OpencodeHarness.setup()")
+
     this.systemMessage = systemMessage
     const homeDir = sandbox.homeDir
 

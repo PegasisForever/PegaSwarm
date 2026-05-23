@@ -5,7 +5,10 @@ export type AgentCredentials = {
   GITHUB_TOKEN?: string
 
   // content of ~/.local/share/opencode/auth.json, base64 encoded
-  OPENCODE_AUTH: string
+  OPENCODE_AUTH?: string
+
+  // Cursor API key (optional; used by cursor-sdk-server in the worker when set)
+  CURSOR_API_KEY?: string
 }
 
 export type AgentRunResult<T> = {

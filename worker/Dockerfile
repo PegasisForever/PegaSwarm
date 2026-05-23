@@ -7,7 +7,8 @@ RUN sudo apt-get update && sudo apt-get install -y \
     build-essential \
     git \
     ripgrep \
-    ffmpeg
+    ffmpeg \
+    unzip
 
 # patched kasmvncserver for running in iframe & default local scaling
 RUN wget https://github.com/PegasisForever/KasmVNC/releases/download/v1.5.6/kasmvncserver_1.5.6-1_amd64.deb && \
@@ -28,6 +29,12 @@ RUN (type -p wget >/dev/null || (sudo apt update && sudo apt install wget -y)) \
 
 # opencode
 RUN curl -fsSL https://opencode.ai/install | bash
+
+# Cursor CLI
+RUN curl -fsSL https://cursor.com/install | bash
+
+# cursor-sdk-server (install script bundles portable Node.js 24)
+RUN curl -fsSL https://raw.githubusercontent.com/PegasisForever/cursor-sdk-server/main/scripts/install.sh | bash -s -- 0.4.0
 
 # computer use mcp
 RUN mkdir -p ~/.local/bin/ && \

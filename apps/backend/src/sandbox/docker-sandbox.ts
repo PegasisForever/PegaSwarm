@@ -56,6 +56,9 @@ export class DockerSandbox extends Sandbox {
       ...(params.credentials.GITHUB_TOKEN
         ? [`GITHUB_TOKEN=${params.credentials.GITHUB_TOKEN}`]
         : []),
+      ...(params.credentials.CURSOR_API_KEY
+        ? [`CURSOR_API_KEY=${params.credentials.CURSOR_API_KEY}`]
+        : []),
       `DISPLAY=:1`,
       `TZ=${process.env.TZ}`,
       `YARN_CACHE_FOLDER=${yarnCachePath}`,
