@@ -1,0 +1,194 @@
+/**
+ * Reusable prompt snippets shared across multiple agents in the full
+ * workflow. Each snippet has a single, well-defined responsibility and is
+ * meant to be dropped into a per-agent prompt builder with template-literal
+ * interpolation.
+ *
+ * File-content templates (PRD body, findings schema, log schema, etc.) live
+ * in `artifacts.ts`. These snippets are about *behavior* (rules, discipline,
+ * lifecycle hints).
+ */
+
+import {
+  AGENT_LOG_TEMPLATE,
+  FILES,
+  FINDINGS_TEMPLATE,
+} from "./artifacts.ts"
+
+/**
+ * Brief map of the pipeline so an agent reading "Step 5 UI Reviewer" or
+ * "Router Mode A" knows what the surrounding context is, without seeing
+ * other agents' prompts.
+ */
+export const PIPELINE_OVERVIEW = `
+# Pipeline overview
+
+You are one agent in a multi-step pipeline. You only see your own prompt and the working branch's file system — never any other agent's prompt. For context:
+
+- **Step 1 PRD agent** writes \`prd.md\`.
+- **Step 2 UI Design agent** writes \`ui-design.md\` plus component / story files.
+- **Step 3 Tech Plan agent** writes \`tech-plan.md\` and reports aggregate open-questions state.
+- **Steps 4 + 5 Consistency Reviewer + UI Reviewer** review the prototype artifacts in parallel (pure reviewers).
+- **Step 6 Router** resolves open questions (Mode A), routes after reviews (Mode B), and owns the inline human-approval gate. Mode C is error escalation triggered by the orchestrator.
+- **Step 7 Task Creation** decomposes the work into \`tasks.md\` entries with cited \`context\` excerpts and mechanically-checkable \`acceptance\` criteria.
+- **Step 8a Task agent + Step 8b Shallow Review** implement and review tasks in a tight loop. Shallow Review is the routing authority for that loop.
+- **Step 9 Deep Review** runs a coordinator + parallel (angle × area) reviewers + parallel cross-cutting reviewers, then merges their findings back.
+- **Step 10 Router** routes after deep review (no inline gate this time — the gate at step 6 has already passed).
+- **Step 11 PR agent** opens the PR and stays alive until merge, classifying each PR event as a direct fix or a loop-back into the pipeline.
+
+**Loop-back** happens when a downstream agent finds a problem rooted in an upstream layer; the orchestrator restarts at the indicated step. If you are re-entered after a loop-back, the prompt will tell you so and what to incorporate.
+
+**Per-invocation prompt.** Any iteration / pass number, sequence number, or path embedded in your prompt is set fresh for THIS invocation. When you are re-entered later, you'll receive a new prompt with updated numbers — do not try to derive or increment them yourself.
+`.trim()
+
+/**
+ * Note about tool naming. The spec uses canonical names; the actual MCP
+ * inventory in the sandbox may use different prefixes. The agent should
+ * treat the names as contracts for *behavior*, not literal API calls.
+ */
+export const TOOL_NAMING_NOTE = `
+# Tool naming convention
+
+Tool names referenced below (e.g., \`chrome-devtools_navigate_page\`, \`linear_get_issue\`, \`ask-question_createQuestionThread\`, \`comment-md_create_note\`, \`context7_query-docs\`, \`s3-upload_upload_file\`, \`local-deploy_upload_website\`, \`computer-use_*\`) follow the spec's canonical naming. Your actual MCP tool inventory may use different prefixes (e.g., \`mcp__claude_ai_*\`) or different concrete names. Use whichever runtime tool serves the same purpose — the names are a contract for behavior, not a literal API surface.
+`.trim()
+
+export const STATUS_RULES = `
+# Status field & commit-and-push rule
+
+Your response MUST conform to the JSON output schema provided to you by the runtime (separate from this prompt). The schema enumerates the exact \`status\` values you may return. Do not invent statuses outside that enum.
+
+Common values (your schema picks a subset):
+- \`DONE\` — work complete, all required files committed and pushed to the currently checked-out branch.
+- \`NO_OP\` — after inspecting prior artifacts on the branch, you determined nothing in your area needs to change this iteration.
+- \`BLOCKED\` — irreconcilable obstacle that requires the routing-authority agent to decide. Commit any flag files first, then return with the required \`reason\` field.
+- \`FAILED\` — execution error you want the orchestrator to retry. Side-effect-free.
+
+**Commit-and-push rule.** Before returning ANY non-\`FAILED\` status, you MUST commit and push your agent log file (see "Agent execution log" below) to the currently checked-out branch (\`git push origin HEAD\`). On \`DONE\`, also commit the artifact files you wrote. On \`NO_OP\` or \`BLOCKED\`, the log alone satisfies "commit and push" — no other files are required. Returning without pushing the log is a failure.
+
+The sandbox started you on a fresh branch — push that branch directly; you do not need to create or name anything.
+
+**Routing-authority status mapping.** If your output schema includes both a top-level \`status\` and a sub-field like \`verdict\` or \`action\` (Router, Shallow Review, PR agent, Router Mode C), the convention is: \`status: DONE\` for every successful routing decision (regardless of \`verdict\` value); use \`status: BLOCKED\` only when you cannot reach a decision and need orchestrator escalation. \`verdict\` / \`action\` carries the routing outcome (\`proceed\` / \`loop-back\` / \`raise-cap\` / \`abort\` / etc.).
+`.trim()
+
+/** Findings file header + BLOCKER/WARNING schema used by every reviewer + routing-authority. */
+export const FINDINGS_FILE_SCHEMA = `
+# Findings file schema
+
+Every reviewer and routing-authority agent commits findings to a markdown file using this exact schema. Use sequential IDs (\`F-001\`, \`F-002\`, …) that are stable per file.
+
+\`\`\`markdown
+${FINDINGS_TEMPLATE.trimEnd()}
+\`\`\`
+
+Rules:
+- Use \`BLOCKER\` for must-fix-before-merge issues, \`WARNING\` for should-fix but non-blocking.
+- There is no neutral \`INFO\` classification — every finding is either BLOCKER or WARNING.
+- A zero-findings review is allowed only with an explicit \`## Justification\` section explaining why a clean review is correct.
+- **Verdict subset per role.** The frontmatter \`verdict\` enum above is the union across all writers. Use ONLY the verdicts your prompt's "Verdict rule" section lists for YOUR role — typically \`pass | fail\` for pure reviewers; routing authorities use \`proceed | loop-back\` (and sometimes \`continue-with-fix\`). Other values are not valid for your role.
+- Stable IDs (\`F-001\`, \`F-002\`) are scoped to this single file only. You do not need to coordinate IDs with prior iterations or sibling reviewers.
+- \`input_branch\` is the SHA your agentRun was forked from. Resolve it before making any commits with \`git rev-parse HEAD\` (the value at the start of your run), or just record the current branch name from \`git rev-parse --abbrev-ref HEAD\`. Either is acceptable.
+`.trim()
+
+export const ADVERSARIAL_REVIEW_RULES = `
+# Adversarial review rules
+
+You are an adversarial reviewer. You MUST:
+- Assume defects exist. Your default stance is "this is broken somewhere — find it".
+- Classify every qualitative finding as either \`BLOCKER\` (must fix before merge) or \`WARNING\` (should fix but not blocking). No neutral "INFO" findings.
+- If you find ZERO findings, write an explicit \`## Justification\` section in your findings file explaining why a clean review is correct (e.g., "the diff is trivial whitespace"). A zero-findings review without justification is itself a failure mode.
+- Be specific: cite file paths and line numbers. Reference exact behaviors, not vague concerns.
+`.trim()
+
+/**
+ * Independence rule for pure reviewers (steps 4, 5, every step 9 reviewer).
+ * Routing authorities (Router, Shallow Review, PR agent) do NOT get this snippet.
+ */
+export const PURE_REVIEWER_DISCIPLINE = `
+# Review independence rule
+
+You are a **pure reviewer**. You MUST NOT read any of:
+- Prior-iteration findings (your own or any other reviewer's)
+- Sibling reviewers' findings from the current iteration
+- Any router report
+- \`open-questions.md\`
+- Any files under \`logs/\` (agent execution logs from prior agentRuns)
+
+Read only the primary artifacts under review. Oscillation detection lives in the routing authorities, not in you. Draft and commit your findings based purely on this independent assessment.
+`.trim()
+
+/**
+ * Required-on-every-agent boilerplate for committing an execution log.
+ * The orchestrator passes the sequence number; we pre-fill it into the
+ * schema so the agent doesn't have to guess.
+ */
+export function agentExecutionLogRules(args: {
+  ticketLabel: string
+  seq: number
+  agentName: string
+}): string {
+  const { ticketLabel, seq, agentName } = args
+  const logPath = FILES.agentLog.path(ticketLabel, seq, agentName)
+  // Pre-fill agent / sequence in the schema so the agent copies it verbatim.
+  const filledTemplate = AGENT_LOG_TEMPLATE.replace(
+    "agent: <step number + agent name>",
+    `agent: ${agentName}`,
+  ).replace("sequence: <N>", `sequence: ${seq}`)
+  return `
+# Agent execution log (mandatory)
+
+Before returning, commit and push a log file at \`${logPath}\` capturing your process — what you did, what you were unsure about, what you almost flagged but didn't. This is distinct from any findings file (which documents what was wrong in the artifact under review).
+
+This log file is mandatory on EVERY return path including \`NO_OP\` and \`BLOCKED\` — it's how the orchestrator knows you ran. The numeric prefix \`${seq.toString().padStart(3, "0")}\` in the filename matches the \`sequence\` frontmatter; both are provided to you — do not change them.
+
+For \`input_branch\`, resolve and record the SHA (or branch name) BEFORE making any commits: \`git rev-parse HEAD\` for the SHA, or \`git rev-parse --abbrev-ref HEAD\` for the branch name.
+
+Schema (the \`agent\` and \`sequence\` fields are already filled in for you; fill in \`input_branch\` and \`status\`, then the body):
+
+\`\`\`markdown
+${filledTemplate.trimEnd()}
+\`\`\`
+
+Empty sections may be omitted. The Summary is mandatory; the rest is best-effort but encouraged.
+`.trim()
+}
+
+export const OPEN_QUESTIONS_SOURCE_AGENT_RULES = `
+# Open-questions discipline (source agents only)
+
+You are a **source agent**. You MUST NOT post questions to Linear (do not call \`ask-question_*\` or \`linear_save_comment\`). Instead, when you encounter genuine uncertainty:
+
+1. Append a new entry to \`open-questions.md\` with the schema below. Set \`status: open\` and \`source\` to EXACTLY one of these canonical strings — pick the one matching your agent role:
+   - \`source: step 1 PRD agent\`
+   - \`source: step 2 UI Design agent\`
+   - \`source: step 3 Tech Plan agent\`
+
+   The Router parses this field to decide which agent owns a question, so format consistency is mandatory.
+2. Continue your work — you may return \`DONE\` even with the artifact partial / containing assumptions, as long as the open question records the uncertainty.
+3. The Router (step 6) will consolidate questions across all source agents, attempt to self-resolve them from the codebase, post the remainder to Linear on your behalf, and write the human's answers back into the same file.
+
+If \`open-questions.md\` does not exist on the branch yet, create it (this happens on the first source agent's first run). If it exists and is empty, treat it as having no entries.
+
+Open-questions entry schema:
+
+\`\`\`markdown
+${FILES.openQuestions.template.trimEnd()}
+\`\`\`
+
+## Statuses you own (set / transition yourself)
+
+- \`open\` — set when you raise a new question.
+- \`incorporated\` — set after you've folded an \`answered\` / \`resolved-from-codebase\` question's answer into your primary artifact on a later run.
+- \`superseded\` — set when context changed and the question is no longer meaningful.
+- \`withdrawn\` — set when you figured the question out yourself and the answer no longer matters.
+
+## Statuses you must NOT set (owned by the Router)
+
+- \`resolved-from-codebase\`, \`answered\`, \`duplicate\` — these are set by the Router when it consolidates open questions, self-resolves them from the codebase, or posts the remainder to Linear. Treat them as read-only inputs; your job after the fact is to incorporate the answer into your primary artifact.
+`.trim()
+
+export const FILE_LIFECYCLE_NOTE = `
+# File lifecycle reminder
+
+- **Live artifacts** (\`prd.md\`, \`ui-design.md\`, \`tech-plan.md\`, \`project-context.md\`, \`open-questions.md\`, \`tasks.md\`, component source): update in place. Git history preserves evolution.
+- **Diagnostic artifacts** (findings under \`docs/<ticket>/findings/...\`, logs under \`docs/<ticket>/logs/...\`): per-iteration / per-invocation paths, never overwrite a prior one.
+`.trim()

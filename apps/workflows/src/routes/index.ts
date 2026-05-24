@@ -4,12 +4,12 @@ import {
   ResumeHookRequestSchema,
   StartPegaSwarmWorkflowRequestSchema,
 } from "@pegaswarm/contracts"
-import { pegaSwarmWorkflow } from "../workflow/workflows.ts"
+import { fullWorkflow } from "../full-workflow/workflow.ts"
 
 export function registerWorkflowRoutes(app: FastifyInstance): void {
   app.post("/api/workflows/pegaswarm", async (request, reply) => {
     const body = StartPegaSwarmWorkflowRequestSchema.parse(request.body)
-    const run = await start(pegaSwarmWorkflow, [body])
+    const run = await start(fullWorkflow, [body])
     return reply.send({ runId: run.runId })
   })
 

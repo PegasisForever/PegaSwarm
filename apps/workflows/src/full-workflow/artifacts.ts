@@ -143,6 +143,9 @@ One paragraph: what user problem this solves.
     path: (t: string) => `${docsRoot(t)}/ui-design.md`,
     template: `# UI Design: <feature name>
 
+## Storybook URL
+<long-living URL returned by \`local-deploy_upload_website\` — the deployed static Storybook bundle. Downstream agents (UI Reviewer at step 5, Router's approval gate at step 6) read this URL from here.>
+
 ## Screens / surfaces
 For each screen or surface touched:
 

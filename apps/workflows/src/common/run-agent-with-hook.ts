@@ -4,7 +4,6 @@ import { runAgentStep } from "./steps.ts"
 
 type AgentHookPayload<T> = { result: T; branch: string } | { error: string }
 
-/** Workflow agent runtime and model — edit here to change harness/model for all runs. */
 const WORKFLOW_AGENT_HARNESS = "opencode" as const
 
 export type RunAgentWithHookRequest = {
