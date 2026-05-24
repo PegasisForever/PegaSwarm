@@ -8,10 +8,7 @@ import {
 import type { AppRouter } from "cursor-sdk-server/router"
 import { z } from "zod"
 import type { AgentCredentials } from "../../agent/agent-params.ts"
-import {
-  AgentHarness,
-  type PromptTextCallback,
-} from "../agent-harness.ts"
+import { AgentHarness, type PromptTextCallback } from "../agent-harness.ts"
 import type { McpServerMap } from "../mcp-server-config.ts"
 import type { Sandbox } from "../../sandbox/sandbox.ts"
 
@@ -19,7 +16,6 @@ const MAX_RETRIES = 5
 const POLL_INTERVAL_MS = 500
 const CURSOR_SDK_SERVER_PORT = 3847
 const CURSOR_SDK_SERVER_READY = "cursor-sdk-server listening on"
-const TERMINAL_RUN_STATUSES = new Set(["finished", "error", "cancelled"])
 
 export type CursorHarnessParams = {
   modelID: string
@@ -141,27 +137,19 @@ export class CursorHarness extends AgentHarness {
       agentId: this.sessionId,
       prompt,
     })
-    if (!run.runId)
-      throw new Error("cursor-sdk-server run.start returned no runId")
 
     while (true) {
       const poll = await this.client.run.poll.mutate({ runId: run.runId })
-      const status = poll.status
-      if (!status)
-        throw new Error("cursor-sdk-server run.poll returned no status")
 
-      for (const text of poll.messages ?? []) {
-        if (text.trim()) onTextPart?.(text)
+      for (const message of poll.messages) {
+        const text = message.content.trim()
+        if (text) onTextPart?.(text)
       }
 
-      if (status === "finished") {
-        if (poll.resultText === undefined)
-          throw new Error("cursor-sdk-server run.poll finished without resultText")
-        return poll.resultText
-      }
+      if (poll.status === "finished") return poll.resultText
 
-      if (TERMINAL_RUN_STATUSES.has(status)) {
-        throw new Error(`Cursor run ended with status: ${status}`)
+      if (poll.status !== "running") {
+        throw new Error(`Cursor run ended with status: ${poll.status}`)
       }
 
       await sleep(POLL_INTERVAL_MS)
