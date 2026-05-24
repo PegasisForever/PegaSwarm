@@ -78,7 +78,9 @@ These rules apply across multiple agents and are documented once in `orchestrato
 
 **Behavior**
 - For features with no UI surface (backend-only, infrastructure, data pipelines): returns `NO_OP` immediately.
-- Otherwise: boots Storybook in the sandbox and iterates visually. Drives the browser via `chrome-devtools_*` — primarily `new_page`, `navigate_page`, `take_screenshot`, `take_snapshot`, `click`, `fill`, `fill_form`, `hover`, `press_key`, `type_text`, `wait_for`, `evaluate_script`, plus `resize_page` / `emulate` for viewport coverage. Looks up component-library / framework APIs via `context7_resolve-library-id` + `context7_query-docs`. Falls back to `computer-use_*` (`screenshot`, `left_click`, `type`, `key`, `scroll`) only when the target cannot be rendered in a browser.
+- Otherwise: designs in two stages — iterate locally, then publish a long-living deploy.
+  - **Iterate locally.** Boots Storybook in the sandbox (typically `yarn storybook` / `npm run storybook`; default URL `http://localhost:6006`) and drives the browser via `chrome-devtools_*` — primarily `new_page`, `navigate_page`, `take_screenshot`, `take_snapshot`, `click`, `fill`, `fill_form`, `hover`, `press_key`, `type_text`, `wait_for`, `evaluate_script`, plus `resize_page` / `emulate` for viewport coverage. Looks up component-library / framework APIs via `context7_resolve-library-id` + `context7_query-docs`. Falls back to `computer-use_*` only when the target cannot be rendered in a browser.
+  - **Publish a long-living Storybook deploy** once the design is settled. Allocate a stable subpath via `local-deploy_allocate_subpath`, build the static bundle (typically `yarn build-storybook` → `./storybook-static/`), and upload it via `local-deploy_upload_website`. The returned URL outlives this agentRun's sandbox shutdown. **Save the URL to the `## Storybook URL` section of `ui-design.md`** — that's the contract the UI Reviewer (step 5) and the Router's human-approval gate (step 6) consume. If publishing fails, return `BLOCKED` rather than proceeding without a published URL.
 - **Required state stories** for every interactive component touched: `default`, `hover`, `focus`, `active`, `disabled`, `loading`, `error`, `empty`. UI Reviewer (step 5) fails the review if any are missing.
 - **Prerequisite:** Storybook (or equivalent isolated-component renderer). If absent and the feature requires UI: returns `BLOCKED` with `reason: "missing-prerequisite: storybook"`.
 - **Does not post Linear questions.** Records uncertainty in `open-questions.md` with `source: step 2 UI Design agent` and `status: open`. Does not call `ask-question_*` or `linear_save_comment`.
@@ -153,7 +155,7 @@ These rules apply across multiple agents and are documented once in `orchestrato
 ## Step 5 — UI Reviewer agentRun
 
 **Input**
-- Initial prompt: pointer to read `ui-design.md`, component source, Storybook (booted in sandbox).
+- Initial prompt: pointer to read `ui-design.md`, component source, Storybook (long-living deploy — URL read from the `## Storybook URL` section of `ui-design.md`; the UI Design agent published it via `local-deploy_upload_website`, so this URL is not localhost).
 - **Review discipline:** must NOT read any prior-iteration findings, sibling reviewers' findings, Router reports, or `open-questions.md`. Reads only primary artifacts.
 
 **Output**
@@ -212,10 +214,11 @@ Triggered when `open-questions.md` has entries with `status: open`.
 1. Reads all `open` questions and surrounding artifacts. May pull additional Linear context via `linear_get_issue` / `linear_list_comments` / `linear_get_project` / `linear_get_milestone` / `linear_get_document` if the artifacts reference them.
 2. **Deduplication.** If two or more open questions ask substantively the same thing, the Router picks one as canonical and marks the others `status: duplicate` with a `**Duplicate of:** Q-XYZ` pointer.
 3. **Codebase self-resolution.** For each remaining `open` question, attempts to answer by reading existing code. May consult `context7_resolve-library-id` + `context7_query-docs` for external library behavior. If determinable, updates the entry in place: `status: resolved-from-codebase` + `**Answer:**` block.
-4. Consolidates the remaining unresolved questions into a single Linear thread with proper context and codebase pointers (so the human can answer with minimal back-and-forth). Posts via `ask-question_createQuestionThread`, then blocks via `ask-question_waitQuestionThread` until the human responds. May attach supporting screenshots / artifacts using `s3-upload_upload_file` (or `local-deploy_allocate_subpath` + `local-deploy_upload_website` for a static-site snapshot such as a Storybook export) and link them in the thread body; may also use `linear_create_attachment` / `linear_prepare_attachment_upload` + `linear_create_attachment_from_upload` when attaching directly to a Linear entity.
-5. Updates each remaining entry: `status: answered` + the human's answer. Closes the thread via `ask-question_resolveQuestionThread` with a decision summary.
-6. **The Router does NOT transition any question to `incorporated`** — that is the source agent's job on re-run. The Router's role ends at recording the answer.
-7. Emits `verdict: loop-back` with `jumpTo` set to the **earliest source step** among the now-answered questions (e.g., if questions came from steps 1 and 3, jumps to step 1; the chain then re-runs, each source agent incorporating its own questions).
+4. **Zero-unresolved fast path.** If steps 2 + 3 together leave zero unresolved questions (everything was a duplicate or self-resolved), skip steps 5-7 entirely — no Linear thread is needed. Write the router report noting the resolutions and jump to step 8.
+5. Otherwise, consolidates the remaining unresolved questions into a single Linear thread with proper context and codebase pointers (so the human can answer with minimal back-and-forth). Posts via `ask-question_createQuestionThread`, then blocks via `ask-question_waitQuestionThread` until the human responds. May attach supporting screenshots / artifacts using `s3-upload_upload_file` (or `local-deploy_allocate_subpath` + `local-deploy_upload_website` for a static-site snapshot such as a Storybook export) and link them in the thread body; may also use `linear_create_attachment` / `linear_prepare_attachment_upload` + `linear_create_attachment_from_upload` when attaching directly to a Linear entity.
+6. Updates each remaining entry: `status: answered` + the human's answer. Closes the thread via `ask-question_resolveQuestionThread` with a decision summary.
+7. **The Router does NOT transition any question to `incorporated`** — that is the source agent's job on re-run. The Router's role ends at recording the answer.
+8. Emits `verdict: loop-back` with `jumpTo` set to the **earliest source step** among the now-answered / now-resolved questions. The `source` field of each entry uses exactly one of three canonical strings — map directly: `source: step 1 PRD agent` → `jumpTo: "prd"`; `source: step 2 UI Design agent` → `jumpTo: "ui-design"`; `source: step 3 Tech Plan agent` → `jumpTo: "tech-plan"`. Earliest = lowest step number among the entries that gained a non-terminal-but-non-`open` status this run.
 
 **Files written**
 - `open-questions.md` (in place; status transitions + answer blocks)
@@ -236,20 +239,24 @@ Triggered after the parallel reviewers run (step 6) or after deep review (step 1
   - Plus planning artifacts
 
 **Behavior**
-1. **Routing decision.** Reasons about which layer is at fault when reviewers disagree. No fixed precedence rule — the Router weighs severity, layer, scope, reversibility.
-   - **Aggregation rule:** any `BLOCKER` finding forces `verdict: loop-back`. Only `WARNING`-only (or empty) findings allow `verdict: proceed`.
-2. **Oscillation detection.** Compares each finding in the current iteration to the same point across prior iterations. A position reversal is any of:
+
+**Order of operations.** Step 1 runs unconditionally. If it produces `verdict: loop-back`, the Router emits the loop-back immediately and SKIPS steps 2 (oscillation), 3 (approval-required decision), and 4 (the inline gate). Steps 2-4 only apply when step 1 yields `verdict: proceed`.
+
+1. **Routing decision.**
+   - **Aggregation rule (hard).** Any `BLOCKER` finding forces `verdict: loop-back`. Only `WARNING`-only (or zero-finding) reviews allow `verdict: proceed`. This is mechanical — no judgment.
+   - **`jumpTo` selection (judgment).** When the aggregation rule produces `loop-back` and reviewers point at different layers, the Router picks which layer is at fault by weighing severity, scope, and reversibility. No fixed precedence — pick the layer closest to the root cause.
+2. **Oscillation detection.** Compares each finding in the current iteration to the same point across prior iterations. On iteration 1 there are no priors — skip this step. On iteration 2+, a position reversal is any of:
    - A `BLOCKER` in iteration N-1 that is silently absent (or now `pass`) in iteration N
    - A passed item in iteration N-1 that is newly flagged `BLOCKER` in iteration N
    - The same finding cycling between `BLOCKER` and `WARNING` across iterations
    - Repeated loop-back to the same layer for the same root cause (≥3 iterations)
 
-   When any reversal is detected, the Router writes a `## Position changes vs. prior iterations` section in its report (see [orchestrator.md § Findings file schema](orchestrator.md)) and uses this evidence to refine the routing decision. Persistent oscillation (≥3 reversals on the same point, or ≥3 loop-backs to the same layer for the same root cause) should bias the Router toward escalating to a human via Mode C rather than continuing the loop.
+   When any reversal is detected, the Router writes a `## Position changes vs. prior iterations` section in its report (see [orchestrator.md § Findings file schema](orchestrator.md)) and uses this evidence to refine the routing decision. Persistent oscillation (≥3 reversals on the same point, or ≥3 loop-backs to the same layer for the same root cause) should bias the Router toward returning `status: BLOCKED` so the orchestrator escalates via Mode C rather than continuing the loop.
 3. For prototype invocation on `proceed`: decides whether human approval is required.
    - **Approval required** (default for material changes) → runs the inline human-approval gate (next step) before returning the verdict.
    - **Skip approval** (only for small changes — copy fixes, isolated typo corrections, minor wording shifts that don't change scope) → skips the gate; justification recorded in `router.md`; posts a Linear FYI via `linear_save_comment` and returns `proceed` immediately.
 4. **Inline human-approval gate** (only when approval is required; prototype invocation only). Runs before returning the final verdict:
-   a. Creates a markdown note via `comment-md_create_note` containing the PRD, UI design summary + Storybook URL, tech plan, and this Router report. The note's URL is committed to `router.md`.
+   a. Creates a markdown note via `comment-md_create_note` containing the PRD, UI design summary, the **long-living Storybook URL** read from the `## Storybook URL` section of `ui-design.md` (the UI Design agent published it via `local-deploy_upload_website`), the tech plan, and this Router report. The note's URL is committed to `router.md`.
    b. Posts a Linear question via `ask-question_createQuestionThread` linking to the note. The question text invites the human to either reply with an approval keyword (`approve` / `ok` / `lgtm` / `ship`) to ship the prototype, or describe the changes needed for a loop-back.
    c. Blocks on `ask-question_waitQuestionThread` until the human replies.
    d. **Approval path.** If the reply contains an approval keyword, the Router resolves any open threads on the note via `comment-md_resolve_thread`, closes the Linear question via `ask-question_resolveQuestionThread` with a decision summary, and returns `verdict: proceed`.
@@ -270,8 +277,16 @@ Triggered by the orchestrator on error conditions: iteration cap exceeded, non-R
 
 **Behavior**
 - Posts progress summary + the failure to Linear via `ask-question_createQuestionThread`. May attach supporting artifacts using `s3-upload_upload_file`, `local-deploy_upload_website`, or `linear_create_attachment` (whichever fits the artifact type).
-- Asks the human what to do (raise cap and continue, abort, take over manually, etc.). Blocks on `ask-question_waitQuestionThread`.
-- Proposes a `jumpTo`; human can accept or override. Closes the thread via `ask-question_resolveQuestionThread` once the human responds with a decision.
+- Asks the human what to do. Blocks on `ask-question_waitQuestionThread`. Closes via `ask-question_resolveQuestionThread` once the human responds.
+- Returns `status: DONE` plus the chosen `action`:
+
+| `action` | meaning | required fields | typical use |
+|---|---|---|---|
+| `raise-cap` | Orchestrator extends the iteration budget and continues from the failure point. | `additionalIterations` (positive integer) | Pipeline is close to converging but ran out of budget. |
+| `abort` | Orchestrator throws `FatalError`. All committed work is preserved on the working branch. | — | Human will take manual control. |
+| `loop-back` | Orchestrator restarts at `jumpTo`. | `jumpTo` ∈ `prd` \| `ui-design` \| `tech-plan` \| `task-creation` | Routes back into the pipeline at a specific layer. |
+
+`status: BLOCKED` is reserved for the unusual case where Mode C itself cannot complete (e.g., Linear posting fails irrecoverably).
 
 **Files written**
 - `findings/escalations/<ISO-timestamp>.md`
@@ -498,8 +513,37 @@ Plus angle-specific qualitative review. Zero findings requires explicit justific
 Cross-cutting reviewers rely on file reads + shell tooling; they do not call `chrome-devtools_*`, `linear_*`, `ask-question_*`, or other external integrations. Per [review agent discipline](orchestrator.md#review-agent-discipline-anti-bias): does not read any other agent's logs / findings.
 
 **Orchestrator response (all step 9 reviewers)**
-- After all parallel reviewers complete: invoke Router (step 10, Mode B).
+- After all parallel reviewers complete: invoke the **Merge Findings helper** (see § 9-merge below) to fan-in their per-branch findings.
+- Then invoke Router (step 10, Mode B).
 - Individual reviewer `FAILED` → retry that reviewer.
+
+### 9-merge — Merge Findings helper agentRun
+
+Workflow helper, not part of the spec's agent role taxonomy. Pure git plumbing: each parallel reviewer at step 9 (and each parallel reviewer at steps 4+5 in the prototype loop) pushes its own branch with findings on a unique file path; this helper merges all of them back so the downstream Router sees every finding on one branch.
+
+**Input**
+- Initial prompt: list of branch names to merge.
+
+**Output**
+| Field | Values |
+|---|---|
+| `status` | `DONE` \| `FAILED` |
+| `result.mergedBranches` | List of branches successfully merged |
+| `result.conflictsResolved` | Count of merge conflicts the agent had to resolve manually |
+
+**Behavior**
+- `git fetch origin <branches...>`; retry once on failure, otherwise return `FAILED`.
+- `git merge --no-ff --no-edit origin/<branch>` for each branch in turn (no cherry-picks, no squashes — real merges so the commit graph stays accurate).
+- **Conflict resolution.** Reviewer file paths are disjoint by design, so true conflicts should not occur. If git reports one anyway, resolve with the **union strategy**: keep both sides' content (drop the `<<<<<<<` / `=======` / `>>>>>>>` markers while preserving every line between them). Never `--ours` or `--theirs` — both would drop a reviewer's findings.
+- `git push origin HEAD` once all merges succeed.
+- `NO_OP` and `BLOCKED` do not apply — there is always at least one branch to merge, and the work is mechanical. Any irrecoverable error is `FAILED`.
+
+**Files written**
+- No findings file. Only merge commits + the standard agent log.
+
+**Orchestrator response**
+- `DONE` → proceed to the next step (Router in step 10 after deep review; Router Mode B in step 6 after prototype reviewers).
+- `FAILED` → retry.
 
 ---
 
