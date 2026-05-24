@@ -27,7 +27,6 @@ services:
         volumes:
             - comment_md_data:/data
     git-daemon:
-        build: ./git-daemon
         image: pegasis0/git-daemon:latest
         env_file:
             - apps/backend/.env
@@ -46,7 +45,6 @@ services:
             MINIO_ROOT_PASSWORD: minioadmin
         volumes:
             - minio_data:/data
-
     # One-shot init: creates the bucket and makes it anonymously readable
     minio-init:
         image: quay.io/minio/mc:latest
@@ -58,7 +56,6 @@ services:
             mc mb --ignore-existing local/pegaswarm;
             mc anonymous set download local/pegaswarm;
             "
-
     local-deploy:
         image: pegasis0/local-deploy:latest
         restart: unless-stopped
@@ -68,9 +65,7 @@ services:
             LOCAL_DEPLOY_PUBLIC_ADDRESS: http://localhost:11000
         volumes:
             - local_deploy_data:/data
-
     logs-drain:
-        build: ./logs-drain
         image: pegasis0/logs-drain:latest
         restart: unless-stopped
         ports:
