@@ -352,7 +352,7 @@ Reports produced by the Router (steps 6 and 10) and Shallow Review (step 8b) may
 ```markdown
 ## Position changes vs. prior iterations
 <one entry per reversed finding:
-  - Prior finding ID and path (e.g., `F-014` in `findings/prototype/iteration-2/consistency.md`)
+  - Prior finding ID and path (e.g., `F-014` in `findings/prototype/iteration-002/consistency.md`)
   - Prior verdict (BLOCKER / WARNING / pass)
   - Current verdict
   - New evidence or reasoning the routing authority infers from the latest reviewer findings
@@ -396,6 +396,8 @@ These are *evidence frozen at a point in time*. An iteration's findings stay val
 | `findings/escalations/<ISO-timestamp>.md` | Router Mode C | One per error escalation |
 | `findings/pr/<ISO-timestamp>.md` | PR agent on each human-feedback event | One per PR feedback round |
 | `logs/<seq>-<agent-name>.md` | Every agentRun on completion | One per agentRun invocation; globally numbered |
+
+**Directory naming.** The `<N>`, `<M>`, `<K>` placeholders in the iteration / pass directory names are zero-padded to **three digits** in the actual filesystem layout — i.e., `findings/prototype/iteration-001/`, `iteration-012/`, `findings/implementation/iteration-003/`, `findings/deep-review/pass-002/`. Counters > 999 are not anticipated in normal operation; they would still pad to at least three digits and grow naturally. Code that resolves these paths must use the padded form.
 
 Counter conventions, all monotonic for the lifetime of a pipeline run:
 - `N` — prototype validation attempt; advances **whenever the pipeline (re-)enters the prototype loop at step 1, 2, or 3** (initial run, open-questions short-circuit loop-back, post-incorporation re-run, or loop-back from any downstream routing authority targeting `prd` / `ui-design` / `tech-plan`). The counter is keyed to "we are about to (re-)validate the prototype" — every such attempt gets a fresh `findings/prototype/iteration-<N>/` directory regardless of which planning step we entered at.
