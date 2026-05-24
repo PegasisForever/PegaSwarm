@@ -4,7 +4,7 @@ import { runAgentStep } from "./steps.ts"
 
 type AgentHookPayload<T> = { result: T; branch: string } | { error: string }
 
-const WORKFLOW_AGENT_HARNESS = "opencode" as const
+const WORKFLOW_AGENT_HARNESS: "opencode" | "cursor" = "cursor"
 
 export type RunAgentWithHookRequest = {
   /**
