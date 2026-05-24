@@ -171,7 +171,6 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
   async function runPrototypeLoop(): Promise<
     { verdict: "proceed" } | { verdict: "loop-back"; jumpTo: PlanningStep }
   > {
-    N++
     let chainEntry: PlanningStep = entry.proto ?? "prd"
 
     // ---- Open-questions short-circuit loop ----
@@ -184,6 +183,10 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
         )
       }
       oqInnerIter++
+      // Every (re-)entry at step 1/2/3 advances the prototype counter — initial
+      // run, open-questions short-circuit loop-back, and incorporation passes
+      // all get their own findings/prototype/iteration-<N>/ directory.
+      N++
 
       // Run planning chain from chainEntry forward through tech-plan
       const order: PlanningStep[] = ["prd", "ui-design", "tech-plan"]
