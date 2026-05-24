@@ -11,6 +11,7 @@ import {
   FINDINGS_FILE_SCHEMA,
   PIPELINE_OVERVIEW,
   STATUS_RULES,
+  SUBAGENT_INVESTIGATION_DISCIPLINE,
   TOOL_NAMING_NOTE,
 } from "./shared-prompts.ts"
 
@@ -64,11 +65,7 @@ export function buildRouterModeAPrompt(args: {
 # Behavior
 1. Read all \`open\` questions plus the surrounding artifacts.
 2. **Deduplication.** If two or more open questions ask substantively the same thing, pick one as canonical and mark the others \`status: duplicate\` with a \`**Duplicate of:** Q-XYZ\` pointer.
-3. **Codebase self-resolution via one sub-agent per question.** For each \`open\` question that survived deduplication, spawn a dedicated investigation sub-agent. Each sub-agent's only job is to determine whether the answer is discoverable in the existing codebase — read source files, grep for prior decisions, consult the context7 MCP for library behavior, drive any other read-only tool the harness exposes. The sub-agent returns a verdict per question: either \`answer-found\` with the answer text and concrete citations, or \`unanswerable-from-codebase\` with a short note on what was investigated and what evidence is genuinely missing.
-
-   **Sub-agent boundaries (strict).** Sub-agents MUST NOT post to Linear, call the ask-question MCP, or otherwise communicate with the human. They are pure investigators. Only YOU (the main Router) decide what to do with their verdicts; only YOU post questions, frame them for the human, and explain them. If your harness does not expose sub-agent spawning, run each investigation as a distinct focused sub-task within your own session — one investigation pass per question, never mixing two questions' searches — so the same independence property holds.
-
-   For each sub-agent that returned \`answer-found\`, update the open-questions.md entry in place: set \`status: resolved-from-codebase\` and append an \`**Answer:**\` block with the citations the sub-agent provided. Be skeptical — if the sub-agent's evidence is thin (single ambiguous file, a comment, a heuristic), treat it as \`unanswerable-from-codebase\` instead and leave the entry \`open\`. The cost of a needless human ping is low; the cost of a wrong "codebase says X" answer is high.
+3. **Codebase self-resolution via one sub-agent per question.** Apply the parallel investigation discipline (below) with each \`open\` question that survived deduplication as one "item". Each sub-agent's verdict is either \`answer-found\` (answer text + concrete citations) or \`unanswerable-from-codebase\` (one-sentence note on what was investigated and what evidence is missing). For each \`answer-found\`, update the open-questions.md entry in place: set \`status: resolved-from-codebase\` and append an \`**Answer:**\` block with the citations. Per the skeptical-threshold rule below, if a sub-agent's evidence is thin (single ambiguous file, a comment, a "by convention" hand-wave), treat it as unresolved and leave the entry \`open\` — the cost of a needless human ping is low; the cost of a wrong "codebase says X" answer is high.
 4. **If zero questions remain unresolved after steps 2 + 3** (everything was a duplicate or self-resolved), SKIP steps 5-7. Write your router report noting the resolutions, then jump to step 8.
 5. Consolidate the remaining unresolved questions into a SINGLE Linear thread, posted via the ask-question MCP.
 
@@ -95,6 +92,8 @@ export function buildRouterModeAPrompt(args: {
     - \`source: step 3 Tech Plan agent\` → \`jumpTo: "tech-plan"\`
 
     Earliest = lowest step number among the entries that now have \`answered\` / \`resolved-from-codebase\` status. If you see a \`source\` field that doesn't match one of the three canonical strings exactly, treat it as malformed and report it as a BLOCKER finding in your router report rather than guessing the mapping.
+
+${SUBAGENT_INVESTIGATION_DISCIPLINE}
 
 ${FINDINGS_FILE_SCHEMA}
 
@@ -197,12 +196,17 @@ Steps 4 (Consistency Reviewer) and 5 (UI Reviewer) have both produced findings o
    - **Approval required** (default for material changes) → run the inline human-approval gate (step 4 below) before returning the verdict.
    - **Skip approval** (only for small changes — copy fixes, isolated typo corrections, minor wording shifts that don't change scope) → skip the gate; justification recorded in the router report; post a Linear FYI and return \`verdict: proceed\` immediately.
 4. **Inline human-approval gate** (only when approval is required). Runs BEFORE returning the final verdict:
-   a. Create a markdown note via the comment-md MCP containing the PRD, the UI design summary, the **long-living Storybook URL** (read it from the \`## Storybook URL\` section of \`${FILES.uiDesign.path(ticketLabel)}\` — the UI Design agent published it via the local-deploy MCP and the URL survives that agent's sandbox shutdown), the tech plan, and your own router report. Commit the note URL into the router report at \`${findingsPath}\`.
-   b. Post a Linear question via the ask-question MCP linking to the note. Invite the human to reply with an approval keyword (\`approve\` / \`ok\` / \`lgtm\` / \`ship\`) or describe the changes needed for a loop-back.
+   a. Publish three browseable artifacts for the human to review:
+      - **Full PRD** — read the current \`${FILES.prd.path(ticketLabel)}\` from the working branch and push its full content (no summarization, no Router commentary, no front-matter additions) into a fresh comment-md note via the comment-md MCP. Capture the returned URL.
+      - **Full Tech Plan** — same shape, with the current \`${FILES.techPlan.path(ticketLabel)}\` content. Capture its URL.
+      - **Storybook** — read the long-living URL from the \`## Storybook URL\` section of \`${FILES.uiDesign.path(ticketLabel)}\` (the UI Design agent published it via the local-deploy MCP; the URL survives that agent's sandbox shutdown). Use it verbatim — do not re-upload or summarize.
+
+      Commit all three URLs into the router report at \`${findingsPath}\` so the audit trail captures them. **Do NOT bundle PRD + tech plan + Storybook into a single combined note.** Three links → three distinct surfaces the human can open independently. The Storybook is the UI design surface, so there is no separate "UI design summary" note — if the human wants UI design rationale beyond what they can see in Storybook, they will ask in the thread.
+   b. Post a Linear question via the ask-question MCP. Per the question-format rules above, keep the post terse — one sentence stating the iteration is ready for approval, then a bulleted list with the three links (labelled \`PRD\` / \`Tech plan\` / \`Storybook\`), then the reply instructions. No "review package" prose, no recap of what changed, no summary of findings. Invite the human to reply with an approval keyword (\`approve\` / \`ok\` / \`lgtm\` / \`ship\`) or describe the changes needed for a loop-back.
    c. Block on the ask-question MCP's wait-for-reply tool until the human replies.
-   d. **Approval path.** If the reply contains an approval keyword, resolve any open threads on the note (comment-md MCP), close the Linear question via the ask-question MCP with a decision summary, and return \`verdict: proceed\`.
-   e. **Change-request path.** If the reply requests changes, parse the implicated layer and emit \`verdict: loop-back\` with \`jumpTo\` accordingly (default to \`prd\` if ambiguous). Close the Linear thread with a decision summary; leave the comment-md note in place for the next iteration to update.
-   f. **Inline note comments.** While the Linear question is open, the human may leave inline comments on the note. Use the comment-md MCP (list / reply / resolve) to read them, optionally reply for clarification, fold them into your routing context, and resolve any threads addressed by the eventual decision before returning.
+   d. **Approval path.** If the reply contains an approval keyword, resolve any open inline threads on the PRD and Tech Plan notes (comment-md MCP), close the Linear question via the ask-question MCP with a decision summary, and return \`verdict: proceed\`.
+   e. **Change-request path.** If the reply requests changes, parse the implicated layer and emit \`verdict: loop-back\` with \`jumpTo\` accordingly (default to \`prd\` if ambiguous). Close the Linear thread with a decision summary; leave the comment-md notes in place for the next iteration to either reuse (if you can re-publish to the same note IDs) or supersede.
+   f. **Inline note comments.** While the Linear question is open, the human may leave inline comments on either the PRD note or the Tech Plan note. Use the comment-md MCP (list / reply / resolve) on BOTH notes to read incoming comments, optionally reply for clarification, fold them into your routing context, and resolve any threads addressed by the eventual decision before returning. The Storybook is a static deploy and does not have a comment surface.
 5. Write your router report to \`${findingsPath}\`. Commit and push everything.
 
 ${FINDINGS_FILE_SCHEMA}
