@@ -2,34 +2,34 @@
 
 How to run one of the benchmark tickets in [`spec/benchmarks/`](.) end-to-end against the PegaSwarm pipeline.
 
-This complements [`README.md`](README.md) (the suite spec). Read this when you actually want to *do a run* and watch it execute.
+This complements the per-suite README (e.g. [`saleor-dashboard/README.md`](saleor-dashboard/README.md)) which is the spec for what each ticket is testing. Read this RUNBOOK when you actually want to *do a run* and watch it execute.
 
 ## One-time setup (do once per environment)
 
 ### 1. Build the worker image
 
-The pipeline runs each agentRun in a `pegasis0/twenty-worker:latest` container. That image is built from [`twenty-worker/`](twenty-worker/) and is **not** pre-pulled from any registry. Build it locally:
+The pipeline runs each agentRun in a `pegasis0/saleor-dashboard-worker:latest` container. That image is built from [`saleor-dashboard/saleor-dashboard-worker/`](saleor-dashboard/saleor-dashboard-worker/) and is **not** pre-pulled from any registry. Build it locally:
 
 ```bash
-cd spec/benchmarks/twenty-worker
+cd spec/benchmarks/saleor-dashboard/saleor-dashboard-worker
 bash build.sh
 ```
 
 Verify it exists:
 
 ```bash
-docker images pegasis0/twenty-worker:latest
+docker images pegasis0/saleor-dashboard-worker:latest
 ```
 
-Without this, agentRuns fail with `(HTTP code 404) no such container - No such image: pegasis0/twenty-worker:latest`.
+Without this, agentRuns fail with `(HTTP code 404) no such container - No such image: pegasis0/saleor-dashboard-worker:latest`.
 
 ### 2. Backend env points at the benchmark
 
 In [`apps/backend/.env`](../../apps/backend/.env):
 
 ```
-AGENT_IMAGE=pegasis0/twenty-worker:latest
-PROJECT_GITHUB_URL=PegasisForever/twenty
+AGENT_IMAGE=pegasis0/saleor-dashboard-worker:latest
+PROJECT_GITHUB_URL=PegasisForever/saleor-dashboard
 ```
 
 ### 3. Public webhook URL
@@ -94,7 +94,7 @@ Both should return `200`. (`db` returns `000` because Postgres doesn't speak HTT
 
 ### Create the ticket
 
-Take the body from a `TWNTY-NNN-*.md` benchmark file (strip the YAML frontmatter; the H1 line becomes the issue title; everything else is the description). Create the issue in the **Dev** team via Linear MCP `save_issue`.
+Take the body from a benchmark ticket file (e.g. `saleor-dashboard/SLRD-NNN-*.md`) — strip the YAML frontmatter; the H1 line becomes the issue title; everything else is the description. Create the issue in the **Dev** team via Linear MCP `save_issue`.
 
 ### Trigger by mention
 
@@ -139,7 +139,7 @@ The pipeline is push-driven (webhook + hook resumes); nothing polls. An "agent s
 
 ```bash
 # Are any benchmark containers still running?
-docker ps --filter ancestor=pegasis0/twenty-worker:latest --format "{{.ID}} {{.Names}} {{.Status}}"
+docker ps --filter ancestor=pegasis0/saleor-dashboard-worker:latest --format "{{.ID}} {{.Names}} {{.Status}}"
 
 # What's the most recent log line on each server?
 stat -c '%y' /tmp/pegaswarm-logs/backend.log /tmp/pegaswarm-logs/workflows.log
@@ -173,7 +173,7 @@ The Router posts a comment-md link to the Linear thread when it needs human appr
 
 Backend log will emit lines around opening the PR (look for `gh pr create` output, `pull request`, or the PR agent's status update). On the Linear side, the bot posts the PR URL to the thread.
 
-Verify the PR on the fork: `https://github.com/PegasisForever/twenty/pulls`.
+Verify the PR on the fork: `https://github.com/PegasisForever/saleor-dashboard/pulls`.
 
 ## Teardown
 
@@ -182,13 +182,13 @@ pkill -f "nitro dev"
 pkill -f "yarn dev"
 pkill -f "dotenvx.*nitro"
 # Cleanup any leftover agent containers
-docker ps -aq --filter ancestor=pegasis0/twenty-worker:latest | xargs -r docker rm -f
+docker ps -aq --filter ancestor=pegasis0/saleor-dashboard-worker:latest | xargs -r docker rm -f
 ```
 
 ## Known gotchas
 
 - **Node 20 PATH trap.** As above — always prefix yarn dev with the explicit Node 24 PATH.
-- **Image not built.** The `pegasis0/twenty-worker:latest` image must be built locally before any run.
+- **Image not built.** The `pegasis0/saleor-dashboard-worker:latest` image must be built locally before any run.
 - **Webhook tunnel.** ngrok URL changes between sessions unless you have a reserved domain — re-point Linear if you see no `new message` log line after mentioning @pegaswarm.
 - **Mention in description doesn't count.** Only mentions inside *comments* trigger `onNewMessage`.
 - **Old failed runs leave no resume path.** If a run errors out, post a fresh @pegaswarm comment to start a new run (the existing workflow is dead, not retryable).

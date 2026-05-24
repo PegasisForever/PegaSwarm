@@ -2,7 +2,7 @@
 
 A synthetic-task suite for exercising the [full workflow](../../orchestrator.md) end-to-end against a real, established codebase: [saleor/saleor-dashboard](https://github.com/saleor/saleor-dashboard) (open-source e-commerce dashboard, React 18 + Vite 7 + TypeScript + Apollo, pnpm 10 single-package repo, Storybook 10).
 
-This is the **fast-build** counterpart to the [twentyhq/twenty suite](../README.md). Same task shapes, same scoring axes, but pinned to a repo whose Storybook and product builds finish in well under a minute each on a workstation — so iteration cost per benchmark run is dominated by agent time, not by infrastructure.
+Designed for **fast iteration**: pinned to a repo whose Storybook and product builds finish in well under a minute each on a workstation, so cost per benchmark run is dominated by agent time, not by infrastructure.
 
 ## How to use
 
@@ -29,7 +29,7 @@ Builds were run on a 20-core / 128 GB devcontainer with Node 24.15.0, pnpm 10.28
 | `pnpm run build-storybook` (cold) | **36.6 s** | 3.1 GB | `storybook-static/` 22 MB |
 | `pnpm run build` (cold, includes prebuild codegen) | **24.2 s** | 5.4 GB | `build/` 56 MB |
 
-For comparison, the equivalent Storybook build on twentyhq/twenty ran > 30 min and timed out the Cursor agent in earlier scouting — saleor-dashboard's Storybook is roughly **50× faster** by wall clock and an order of magnitude smaller on disk. The full Vite build is similarly cheap.
+For reference: a Storybook build on a comparably-sized monorepo (multi-package, Nx-driven, build chain `shared → ui → app`) we tested earlier ran > 30 min and timed out the Cursor agent. Saleor's single-package Vite setup is roughly **50× faster** by wall clock and an order of magnitude smaller on disk; the full product build is similarly cheap.
 
 Notes from the build runs:
 
@@ -47,7 +47,7 @@ Every ticket in the suite is **terse on purpose** — three sentences or less. T
 
 So **every** task exercises the open-questions surface. The differentiator between tasks is what *kind* of questions each should produce, and how the pipeline tells code-readable questions apart from human-only questions.
 
-The five tickets here mirror the five in the twenty suite by *shape*, not by feature — same size mix, same discovery-vs-ask balance, same hidden traps — so a side-by-side run answers "does the pipeline behave the same way on a different codebase?" rather than "is one repo harder than the other?"
+The five tickets cover a deliberate mix — small UI happy-path, ambiguous-on-purpose, full-stack-with-hidden-trap, NO_OP-UI tooling, large structural refactor — so a single run exercises every major branch of the workflow: open-questions surfacing, approval gate, loop-back to earlier layers, UI Design fast paths, and large-diff review.
 
 ## Suite manifest
 
@@ -59,7 +59,7 @@ The five tickets here mirror the five in the twenty suite by *shape*, not by fea
 | SLRD-004 | CI check for stale GraphQL codegen artifacts | small-medium | tooling | Mostly code-readable; UI Design NO_OP path |
 | SLRD-005 | Split `src/index.tsx` into bootstrap + providers + routes | large | refactor | Mostly code-readable from the file itself; zero-behavior-change constraint |
 
-(Saleor Dashboard is a frontend-only repo talking to a remote Saleor GraphQL API, so the "backend-only" slot from the twenty suite is filled by a tooling/CI ticket — same NO_OP-UI-Design shape, same "everything's in the codebase, don't over-ask" testing intent.)
+(Saleor Dashboard is a frontend-only repo talking to a remote Saleor GraphQL API, so the slot that would otherwise hold a backend-only ticket is filled here by a tooling/CI ticket — same NO_OP-UI-Design shape, same "everything's in the codebase, don't over-ask" testing intent.)
 
 ## Cross-cutting things to score
 
