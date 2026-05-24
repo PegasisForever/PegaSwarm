@@ -6,6 +6,10 @@ dist
 .output
 .workflow-data
 
+# Python
+__pycache__/
+*.pyc
+
 .yarn/*
 !.yarn/patches
 !.yarn/plugins
