@@ -490,6 +490,8 @@ Step 9 spawns multiple agentRuns: one coordinator + one per `(angle × area)` co
 
 Plus angle-specific qualitative review. Zero findings requires explicit justification. **No oscillation check** — Router (step 10) handles cross-pass oscillation detection for deep review. Per [review agent discipline](orchestrator.md#review-agent-discipline-anti-bias): does NOT use the Linear or ask-question MCPs, and does not read any other agent's logs / findings.
 
+**The per-angle check lists above are a baseline, not a ceiling.** They name the mandatory floor of mechanical work each angle owes. If the reviewer notices something the listed checks don't cover but that clearly belongs to its angle — a perf concern on a code path the listed checks didn't sample, a UX failure mode the listed checks would have missed, an a11y regression specific to this feature, an unusual data-flow gap — it must flag a finding under the adversarial rules and MAY append a new entry to `mechanicalChecks` with a descriptive name (e.g., `form-resubmission-race`, `session-fixation`, `memo-cache-eviction`). The mandate is to find what's wrong with the diff from the angle's perspective; the listed checks exist so reviewers don't miss the obvious, not to bound the search.
+
 ### 9-cross — Cross-cutting Review agentRun
 
 **Input**

@@ -144,6 +144,10 @@ ${angleSpecificChecks(angle)}
 
 Capture per-check status (\`pass\` / \`fail\` / \`skip\`) in your JSON return under \`mechanicalChecks\`.
 
+**The listed checks are a baseline, not a ceiling.** They are the angle's mandatory floor — at minimum you must run / report each of them. If, while reviewing the diff, you notice something the listed checks don't cover but that clearly belongs to this angle (a perf concern on a code path the listed checks didn't sample, a UX failure mode that no listed check would have caught, an a11y regression specific to this feature, an unusual data-flow gap, etc.), flag it as a finding under the same adversarial rules. You can also add your own mechanical-check entry with a descriptive name (e.g., \`form-resubmission-race\`, \`session-fixation\`, \`memo-cache-eviction\`) and a \`pass\` / \`fail\` / \`skip\` status in \`mechanicalChecks\` — invent a check name only when it represents real verification work, not as a substitute for a finding.
+
+The mandate is to find what's wrong with the diff from your angle's perspective, not to mechanically tick boxes. The listed checks are starting points so you don't miss the obvious; they are not a stopping point.
+
 # Adversarial qualitative review
 Apply the adversarial rules. Findings are BLOCKER or WARNING; zero findings requires explicit justification.
 
