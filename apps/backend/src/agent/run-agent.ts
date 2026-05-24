@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
 import type { AgentParams, AgentRunResult } from "./agent-params.ts"
+import { appendLogLine } from "../clients/logs-drain.ts"
 import { buildMcpServers } from "../harness/build-mcp-servers.ts"
 import type { AgentHarness } from "../harness/agent-harness.ts"
 import type { Sandbox } from "../sandbox/sandbox.ts"
@@ -9,6 +10,7 @@ export async function runAgent<T>(
   sandbox: Sandbox,
   harness: AgentHarness,
   params: AgentParams<T>,
+  hookToken?: string,
   interactive?: boolean,
 ): Promise<AgentRunResult<T>> {
   try {
@@ -38,11 +40,23 @@ export async function runAgent<T>(
       return { result: undefined as T, branch }
     }
 
+    const onTextPart =
+      hookToken || params.onTextPart
+        ? (text: string) => {
+            params.onTextPart?.(text)
+            if (hookToken) {
+              void appendLogLine(hookToken, text).catch((err: unknown) => {
+                console.error("[agent] failed to upload log line:", err)
+              })
+            }
+          }
+        : undefined
+
     const result = await harness.prompt(
       params.prompt,
       params.schema,
       params.doubleCheck,
-      params.onTextPart,
+      onTextPart,
     )
 
     return { result, branch }

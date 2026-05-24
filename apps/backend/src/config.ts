@@ -26,6 +26,7 @@ export const gitUserEmail = requireEnv("GIT_USER_EMAIL")
 export const gitUserName = requireEnv("GIT_USER_NAME")
 
 export const workflowsUrl = requireEnv("WORKFLOWS_URL")
+export const logsDrainUrl = requireEnv("LOGS_DRAIN_URL")
 
 export const agentImage = readEnv(
   "AGENT_IMAGE",

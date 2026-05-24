@@ -50,6 +50,7 @@ async function main() {
       credentials,
       linearChannelId: "linear:369b0369-bb96-40d6-96af-431dbfedce8d",
     },
+    undefined,
     true,
   )
 

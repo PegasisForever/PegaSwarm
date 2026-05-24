@@ -55,11 +55,10 @@ function scheduleAgentRun(raw: unknown): void {
 async function runAgentJob(request: StartAgentRunRequest): Promise<void> {
   const schema = z.fromJSONSchema(request.resultSchema)
   const credentials = agentCredentialsFromEnv()
-  const hookPrefix = `${request.hookToken.slice(0, 8)}…`
 
   try {
     console.log("[agent] starting run", {
-      hookToken: hookPrefix,
+      hookToken: request.hookToken,
       name: request.name,
       initBranch: request.initBranch,
     })
@@ -96,6 +95,7 @@ async function runAgentJob(request: StartAgentRunRequest): Promise<void> {
             })
         },
       },
+      request.hookToken,
     )
 
     console.log("[agent] agent finished", { branch })
@@ -103,7 +103,7 @@ async function runAgentJob(request: StartAgentRunRequest): Promise<void> {
     const parsed = schema.parse(result)
     await agentRunStatus.completeAgentRun(request.hookToken)
     console.log("[agent] result validated, resuming workflow hook", {
-      hookToken: hookPrefix,
+      hookToken: request.hookToken,
       branch,
     })
     await resumeWorkflowHook({
@@ -116,7 +116,7 @@ async function runAgentJob(request: StartAgentRunRequest): Promise<void> {
     console.error("[agent] run failed:", message, err)
     await agentRunStatus.failAgentRun(request.hookToken, message)
     console.log("[agent] resuming workflow hook with error", {
-      hookToken: hookPrefix,
+      hookToken: request.hookToken,
     })
     await resumeWorkflowHook({
       token: request.hookToken,
