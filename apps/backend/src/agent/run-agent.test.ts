@@ -28,7 +28,7 @@ describe("runAgent (Docker)", () => {
   let linearMcpServer: FastifyInstance
 
   beforeAll(async () => {
-    repoId = await createGitDaemonRepo("octocat/Hello-World")
+    repoId = (await createGitDaemonRepo("octocat/Hello-World")).repoId
     linearMcpServer = await startLinearMcpServer()
   })
 
@@ -156,7 +156,7 @@ describe("runAgent with CursorHarness (Docker)", () => {
   let repoId: string
 
   beforeAll(async () => {
-    repoId = await createGitDaemonRepo("octocat/Hello-World")
+    repoId = (await createGitDaemonRepo("octocat/Hello-World")).repoId
   })
 
   it(

@@ -100,6 +100,22 @@ def check_git_http() -> str | None:
         return str(exc.reason or exc)
 
 
+def resolve_head_sha(dest: str) -> str | None:
+    """Return the HEAD commit SHA of a bare repo, or None if it can't be read."""
+    result = subprocess.run(
+        ["git", "--git-dir", dest, "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return None
+    sha = result.stdout.strip()
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        return None
+    return sha
+
+
 def clone_repo(github_ref: str, dest: str) -> subprocess.CompletedProcess[str]:
     """Clone a GitHub repo as a bare repository."""
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
@@ -247,11 +263,24 @@ class ManagementHandler(BaseHTTPRequestHandler):
             check=False,
         )
 
+        head_sha = resolve_head_sha(dest)
+        if head_sha is None:
+            subprocess.run(["rm", "-rf", dest], check=False)
+            self._send_json(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                {
+                    "error": "internal_error",
+                    "detail": "could not resolve HEAD of cloned repo",
+                },
+            )
+            return
+
         self._send_json(
             HTTPStatus.CREATED,
             {
                 "repo_id": repo_id,
                 "path": f"/{repo_id}.git",
+                "head_sha": head_sha,
             },
         )
 

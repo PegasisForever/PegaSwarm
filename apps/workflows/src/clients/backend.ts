@@ -18,14 +18,21 @@ async function backendFetch(
   return fetch(`${backendUrl}${path}`, { ...init, headers })
 }
 
-export async function createGitDaemonRepo(): Promise<string> {
+export type CreateGitDaemonRepoResult = {
+  repoId: string
+  headSha: string
+}
+
+export async function createGitDaemonRepo(): Promise<CreateGitDaemonRepoResult> {
   const response = await backendFetch("/api/git/repos", { method: "POST" })
   if (!response.ok) {
     const text = await response.text()
     throw new Error(`POST /api/git/repos failed (${response.status}): ${text}`)
   }
-  const { repoId } = CreateGitDaemonRepoResponseSchema.parse(await response.json())
-  return repoId
+  const { repoId, headSha } = CreateGitDaemonRepoResponseSchema.parse(
+    await response.json(),
+  )
+  return { repoId, headSha }
 }
 
 export async function startAgentRun(

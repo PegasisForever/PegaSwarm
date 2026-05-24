@@ -100,9 +100,12 @@ Clone a GitHub repository into the daemon as a new bare repo with a random UUID 
 ```json
 {
   "repo_id": "550e8400-e29b-41d4-a716-446655440000",
-  "path": "/550e8400-e29b-41d4-a716-446655440000.git"
+  "path": "/550e8400-e29b-41d4-a716-446655440000.git",
+  "head_sha": "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d"
 }
 ```
+
+`head_sha` is the HEAD commit SHA of the freshly-cloned bare repo (the default branch's tip at clone time). Callers that need a stable diff anchor across later pushes should record it here.
 
 Prepend your Git HTTP base URL to `path` for clone/push (e.g. `http://localhost:28740` + `path`):
 
@@ -119,7 +122,7 @@ git -C <repo_id> push origin main
 | `400` | `invalid_request` | Missing body, invalid JSON, or invalid `github_url` |
 | `404` | `not_found` | Unknown path |
 | `502` | `clone_failed` | `git clone` / `gh repo clone` failed (`detail` has stderr) |
-| `500` | `internal_error` | Unexpected failure |
+| `500` | `internal_error` | Unexpected failure (e.g. cannot resolve HEAD of cloned repo) |
 
 Example error body:
 

@@ -129,4 +129,11 @@ export const EditLinearThreadMessageResponseSchema = z.object({
 
 export const CreateGitDaemonRepoResponseSchema = z.object({
   repoId: z.string(),
+  /**
+   * HEAD commit SHA of the daemon-served repo at clone time. Used as the
+   * diff anchor for "cumulative-since-base" reviews (e.g. deep-review
+   * agents) since branch names like `main` aren't guaranteed to resolve
+   * inside the sandboxed clone.
+   */
+  headSha: z.string(),
 })

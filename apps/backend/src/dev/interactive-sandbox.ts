@@ -17,7 +17,7 @@ const PUBLISHED_PORTS = {
 async function main() {
   const credentials = agentCredentialsFromEnv()
   const linearMcpServer = await startLinearMcpServer()
-  const repoId = await createGitDaemonRepo(projectGithubUrl)
+  const { repoId } = await createGitDaemonRepo(projectGithubUrl)
   const sandbox = await DockerSandbox.create({
     credentials,
     publishPorts: PUBLISHED_PORTS,

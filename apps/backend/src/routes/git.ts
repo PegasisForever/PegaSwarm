@@ -5,7 +5,7 @@ import { createGitDaemonRepo } from "../git-daemon.ts"
 
 export function registerGitRoutes(app: FastifyInstance): void {
   app.post("/api/git/repos", async (_request, reply) => {
-    const repoId = await createGitDaemonRepo(projectGithubUrl)
-    return reply.send(CreateGitDaemonRepoResponseSchema.parse({ repoId }))
+    const result = await createGitDaemonRepo(projectGithubUrl)
+    return reply.send(CreateGitDaemonRepoResponseSchema.parse(result))
   })
 }
