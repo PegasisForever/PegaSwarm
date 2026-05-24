@@ -13,3 +13,6 @@
 [submodule "git-daemon"]
 	path = git-daemon
 	url = https://github.com/PegasisForever/git-daemon
+[submodule "logs-drain"]
+	path = logs-drain
+	url = https://github.com/PegasisForever/logs-drain

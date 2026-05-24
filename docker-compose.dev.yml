@@ -69,9 +69,19 @@ services:
         volumes:
             - local_deploy_data:/data
 
+    logs-drain:
+        build: ./logs-drain
+        image: pegasis0/logs-drain:latest
+        restart: unless-stopped
+        ports:
+            - "12000:12000"
+        volumes:
+            - logs_drain_data:/data
+
 volumes:
     pegaswarm_db_data:
     git_daemon_repos:
     comment_md_data:
     minio_data:
     local_deploy_data:
+    logs_drain_data:
