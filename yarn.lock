@@ -1643,7 +1643,7 @@ __metadata:
     "@trpc/server": "npm:^11.12.0"
     "@types/dockerode": "npm:^4.0.1"
     chat: "npm:^4.28.1"
-    cursor-sdk-server: "git+https://github.com/PegasisForever/cursor-sdk-server.git#main"
+    cursor-sdk-server: "git+https://github.com/PegasisForever/cursor-sdk-server.git#v0.5.1"
     dockerode: "npm:^5.0.0"
     eslint: "npm:^9"
     fastify: "npm:^5.2.1"
@@ -4173,16 +4173,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"cursor-sdk-server@git+https://github.com/PegasisForever/cursor-sdk-server.git#main":
-  version: 0.5.0
-  resolution: "cursor-sdk-server@https://github.com/PegasisForever/cursor-sdk-server.git#commit=943ac372d7a957b6b2d75360f4d480dd5d85136b"
+"cursor-sdk-server@git+https://github.com/PegasisForever/cursor-sdk-server.git#v0.5.1":
+  version: 0.5.1
+  resolution: "cursor-sdk-server@https://github.com/PegasisForever/cursor-sdk-server.git#commit=c084df22c8ad50ce44a361514baea54c00b84837"
   dependencies:
     "@cursor/sdk": "npm:^1.0.13"
     "@trpc/server": "npm:^11.1.0"
     zod: "npm:^3.24.2"
   bin:
     cursor-sdk-server: ./dist/cli.js
-  checksum: 10c0/32ee5b6b6414ee290dea54fec8bc6f73406a69c7e78328d7b0f310e6a53dd6ce3a88b56a8d2645aa33191c1358aeef7a2ab08188cf1152b6672644c8ca0f6c88
+  checksum: 10c0/3901ac008053e4838d0e7e5957c8a77e60c8bf89b6d3dbb762b72b3137ebbff2768072de4c647fea584eee0d8529d18b0607633b3dc34e32ee8a64b53e2fd09c
   languageName: node
   linkType: hard
 
