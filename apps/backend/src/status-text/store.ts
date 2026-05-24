@@ -94,6 +94,15 @@ export class StatusTextStore {
     return this.toPublishTarget(messageId, message, now)
   }
 
+  formatRunByHookToken(
+    hookToken: string,
+    now = Date.now(),
+  ): StatusPublishTarget | null {
+    const located = this.findRun(hookToken)
+    if (!located) return null
+    return this.toPublishTarget(located.messageId, located.message, now)
+  }
+
   hasRunningAgents(): boolean {
     for (const message of this.messages.values()) {
       if (message.runs.some((run) => run.status === "running")) return true

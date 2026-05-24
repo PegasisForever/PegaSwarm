@@ -1,13 +1,19 @@
+import { debounce, type DebouncedReturn } from "perfect-debounce"
 import { createLinearStatusPublisher } from "./linear-publisher.ts"
 import { StatusTextStore } from "./store.ts"
 import type { StatusPublisher } from "./types.ts"
 import { resolveMessageIdForWorkflowRun } from "./workflow-context.ts"
 
 const ELAPSED_UPDATE_INTERVAL_MS = 60_000
+const RUN_TEXT_PUBLISH_DEBOUNCE_MS = 30_000
 
 export class AgentRunStatusService {
   private readonly store = new StatusTextStore()
   private tickInterval: ReturnType<typeof setInterval> | null = null
+  private readonly debouncedPublishByHookToken = new Map<
+    string,
+    DebouncedReturn<[], void>
+  >()
 
   constructor(private readonly publish: StatusPublisher) {}
 
@@ -35,13 +41,15 @@ export class AgentRunStatusService {
     await this.publish(target)
   }
 
-  async updateAgentRunText(hookToken: string, text: string): Promise<void> {
-    const target = this.store.updateRunningText(hookToken, text)
-    if (!target) return
-    await this.publish(target)
+  updateAgentRunText(hookToken: string, text: string): void {
+    const updated = this.store.updateRunningText(hookToken, text)
+    if (!updated) return
+
+    void this.getDebouncedPublish(hookToken)()
   }
 
   async completeAgentRun(hookToken: string): Promise<void> {
+    this.cancelDebouncedPublish(hookToken)
     const target = this.store.completeRun(hookToken)
     if (!target) return
 
@@ -61,11 +69,37 @@ export class AgentRunStatusService {
   }
 
   async failAgentRun(hookToken: string, error: string): Promise<void> {
+    this.cancelDebouncedPublish(hookToken)
     const target = this.store.failRun(hookToken, error)
     if (!target) return
 
     await this.publish(target)
     this.stopTickingIfIdle()
+  }
+
+  private getDebouncedPublish(hookToken: string): DebouncedReturn<[], void> {
+    let debounced = this.debouncedPublishByHookToken.get(hookToken)
+    if (!debounced) {
+      debounced = debounce(async () => {
+        const target = this.store.formatRunByHookToken(hookToken)
+        if (!target) return
+        try {
+          await this.publish(target)
+        } catch (err: unknown) {
+          console.error(
+            "[agent] failed to publish debounced status text update:",
+            err,
+          )
+        }
+      }, RUN_TEXT_PUBLISH_DEBOUNCE_MS)
+      this.debouncedPublishByHookToken.set(hookToken, debounced)
+    }
+    return debounced
+  }
+
+  private cancelDebouncedPublish(hookToken: string): void {
+    this.debouncedPublishByHookToken.get(hookToken)?.cancel()
+    this.debouncedPublishByHookToken.delete(hookToken)
   }
 
   private ensureTicking(): void {

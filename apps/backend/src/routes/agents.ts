@@ -88,11 +88,7 @@ async function runAgentJob(request: StartAgentRunRequest): Promise<void> {
         credentials,
         linearChannelId: request.linearChannelId,
         onTextPart: (text) => {
-          void agentRunStatus
-            .updateAgentRunText(request.hookToken, text)
-            .catch((err: unknown) => {
-              console.error("[agent] failed to publish status text update:", err)
-            })
+          agentRunStatus.updateAgentRunText(request.hookToken, text)
         },
       },
       request.hookToken,
