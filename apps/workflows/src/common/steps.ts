@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { type StartAgentRunRequest } from "@pegaswarm/contracts"
 import {
   createGitDaemonRepo,
@@ -5,6 +6,14 @@ import {
   setAgentRunStatusSuffix,
   startAgentRun,
 } from "../clients/backend.ts"
+
+// async is required by the "use step" directive even though the body is sync.
+// eslint-disable-next-line @typescript-eslint/require-await
+export async function hashHookTokenStep(raw: string): Promise<string> {
+  "use step"
+  return createHash("md5").update(raw).digest("hex")
+}
+hashHookTokenStep.maxRetries = 0
 
 export async function createGitDaemonRepoStep(): Promise<CreateGitDaemonRepoResult> {
   "use step"
