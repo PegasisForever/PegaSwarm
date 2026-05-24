@@ -1,0 +1,334 @@
+/**
+ * Catalog of every file the full-workflow pipeline writes to the working
+ * branch. Each entry pairs the file's path helper with the markdown / text
+ * template for its content, so per-agent prompts reference a single source
+ * of truth.
+ *
+ * Two categories per the spec's File Lifecycle rules:
+ *   - **Live artifacts** (Category A): single path, updated in place.
+ *     Git history preserves evolution.
+ *   - **Diagnostic artifacts** (Category B): per-iteration / per-invocation
+ *     paths, never overwritten.
+ *
+ * For files composed of repeated entries (`open-questions.md`, `tasks.md`),
+ * `template` is the per-entry template — agents APPEND new entries and
+ * update existing ones in place; they do not overwrite the whole file.
+ */
+
+export function docsRoot(ticketLabel: string): string {
+  return `./docs/${ticketLabel}`
+}
+
+// ============================================================
+// Shared templates (used by multiple file paths)
+// ============================================================
+
+/**
+ * Frontmatter + BLOCKER / WARNING findings schema. Used by every reviewer
+ * and routing-authority report (steps 4, 5, 6, 8b, 9-angle, 9-cross, 10,
+ * escalations, PR feedback).
+ */
+export const FINDINGS_TEMPLATE = `---
+agent: <step number + name>
+input_branch: <sha or branch name reviewed>
+verdict: pass | fail | proceed | loop-back | continue-with-fix
+jumpTo: <step name, only when relevant>
+---
+
+## Summary
+<one-paragraph TL;DR>
+
+## Findings
+
+### F-001 [BLOCKER] <short title>
+- Location: <file path / component / section reference>
+- Description: <what the problem is>
+- Evidence: <quoted code, screenshot path, test output, etc.>
+- Suggested fix: <what to change>
+
+### F-002 [WARNING] <short title>
+...
+
+## Justification (only if zero findings)
+<why a clean review is correct in this case>
+`
+
+/**
+ * Routing-authority reports (Router at steps 6/10, Shallow Review at 8b)
+ * may include this additional section when the authority detects a
+ * position reversal across iterations.
+ */
+export const FINDINGS_POSITION_CHANGES_SECTION = `## Position changes vs. prior iterations
+<one entry per reversed finding:
+  - Prior finding ID and path (e.g., \`F-014\` in \`findings/prototype/iteration-2/consistency.md\`)
+  - Prior verdict (BLOCKER / WARNING / pass)
+  - Current verdict
+  - New evidence or reasoning the routing authority infers from the latest reviewer findings
+  - How this affects the routing decision (e.g., "third reversal on this point → routing to ui-design with explicit human escalation note")>
+`
+
+/** Per-agentRun execution log schema. */
+export const AGENT_LOG_TEMPLATE = `---
+agent: <step number + agent name>
+sequence: <N>
+input_branch: <sha or branch name>
+status: <DONE | NO_OP | BLOCKED | FAILED>
+---
+
+## Summary
+<one to three sentences: what the agent did this run>
+
+## Decisions made independently
+- <decision>: <brief reasoning>
+
+## Ambiguities encountered
+- <what was unclear>: <how resolved>
+
+## Concerns / warnings
+- <anything that surprised the agent but wasn't blocking>
+
+## Did not do (out of scope or deferred)
+- <what>: <why>
+`
+
+// ============================================================
+// File catalog
+// ============================================================
+
+export const FILES = {
+  // ---- Category A: live artifacts (updated in place) ----
+
+  projectContext: {
+    path: (t: string) => `${docsRoot(t)}/project-context.md`,
+    template: `# Project Context
+
+## Tech stack
+- <language / framework / runtime versions>
+
+## Conventions
+- <code style, naming, file structure, build tooling>
+
+## Existing patterns
+- <how this codebase solves common problems>
+
+## Prior architectural decisions
+- <decisions worth preserving / not re-litigating>
+
+## Out of scope
+- <things this codebase intentionally doesn't do>
+`,
+  },
+
+  prd: {
+    path: (t: string) => `${docsRoot(t)}/prd.md`,
+    template: `# PRD: <feature name>
+
+## Goal
+One paragraph: what user problem this solves.
+
+## Scope
+- In scope: bullet list of capabilities included
+- Out of scope: bullet list of things explicitly excluded
+
+## User stories
+- As a <role>, I want <capability> so that <outcome>.
+
+## Acceptance criteria
+- [ ] Observable, mechanically-checkable criterion 1
+- [ ] Observable, mechanically-checkable criterion 2
+`,
+  },
+
+  uiDesign: {
+    path: (t: string) => `${docsRoot(t)}/ui-design.md`,
+    template: `# UI Design: <feature name>
+
+## Screens / surfaces
+For each screen or surface touched:
+
+### <Screen name>
+- Purpose: one line
+- Entry points: how the user arrives here
+- Layout: ASCII mockup or description, plus a link to the Storybook story
+- Components used: list (cite \`*.stories.tsx\` paths)
+- Interactions: what each control does
+- States covered: \`default\`, \`hover\`, \`focus\`, \`active\`, \`disabled\`, \`loading\`, \`error\`, \`empty\`
+
+## Mobile considerations
+- Responsive breakpoints
+- Touch-target sizing (≥ 44×44 pt)
+
+## Accessibility
+- Keyboard nav order
+- ARIA landmarks
+- Screen-reader flow
+
+## Design decisions
+- <notable choices and the rationale behind them>
+`,
+  },
+
+  techPlan: {
+    path: (t: string) => `${docsRoot(t)}/tech-plan.md`,
+    template: `# Tech Plan: <feature name>
+
+## Architecture overview
+- Diagram or prose describing components and their interactions.
+
+## Data model
+- Tables / types / schemas. Field-level changes vs. existing.
+
+## API conventions
+- Request / response shapes, error formats, auth model.
+
+## Affected components
+- File: ./path/to/file.ts — what changes
+- File: ./path/to/other.ts — what changes
+
+## Dependencies
+- New packages required (and why)
+
+## Risks
+- Tech risks and mitigations
+`,
+  },
+
+  /**
+   * Composed of repeated entries. Agents APPEND new \`open\` entries and
+   * mutate the \`status\` (plus optional \`**Answer:**\` block) of entries they
+   * authored. The Router (Mode A) consolidates / answers / closes.
+   */
+  openQuestions: {
+    path: (t: string) => `${docsRoot(t)}/open-questions.md`,
+    template: `## Q-NNN (source: <step + agent>) [status: open]
+**Question:** <one-sentence question for the human>
+**Context:** <why this is being asked; what the agent already knows>
+**Why it matters:** <what downstream decisions depend on the answer>
+**Options considered:** <multiple-choice if applicable, otherwise free-form>
+`,
+  },
+
+  /**
+   * Composed of repeated entries. Task Creation authors / merges; later
+   * Task agents mark entries done, append discovered tasks, and transition
+   * \`supersedes\`. Hash-based IDs prevent collisions.
+   */
+  tasks: {
+    path: (t: string) => `${docsRoot(t)}/tasks.md`,
+    template: `## T-NNN: <one-line description>
+- Status: pending | done | cancelled | superseded
+- Priority: high | medium | low
+- Blocked by: <comma-separated task IDs, or none>
+- Discovered from: <task ID, or —>
+- Supersedes: <task ID, or —>
+
+### Context
+<EXCERPTED content from the relevant planning artifacts — do NOT bare-reference. Inline the actual text the implementer needs.>
+[Source: ./docs/<ticket>/tech-plan.md#<section>]
+
+<More excerpts as needed>
+[Source: ./docs/<ticket>/ui-design.md#<section>]
+
+### Acceptance
+- [ ] Observable, mechanically-checkable criterion 1
+- [ ] Observable, mechanically-checkable criterion 2
+`,
+  },
+
+  // ---- Category B: diagnostic artifacts (per-iteration / per-invocation) ----
+
+  protoConsistencyFindings: {
+    path: (t: string, n: number) =>
+      `${docsRoot(t)}/findings/prototype/iteration-${pad(n)}/consistency.md`,
+    template: FINDINGS_TEMPLATE,
+  },
+
+  protoUiReviewFindings: {
+    path: (t: string, n: number) =>
+      `${docsRoot(t)}/findings/prototype/iteration-${pad(n)}/ui-review.md`,
+    template: FINDINGS_TEMPLATE,
+  },
+
+  protoRouterFindings: {
+    path: (t: string, n: number) =>
+      `${docsRoot(t)}/findings/prototype/iteration-${pad(n)}/router.md`,
+    template: FINDINGS_TEMPLATE,
+  },
+
+  implShallowReviewFindings: {
+    path: (t: string, m: number) =>
+      `${docsRoot(t)}/findings/implementation/iteration-${pad(m)}/shallow-review.md`,
+    template: FINDINGS_TEMPLATE,
+  },
+
+  /** Written by Task agent on BLOCKED. Routes the implementation loop via 8b. */
+  implTaskFlag: {
+    path: (t: string, m: number) =>
+      `${docsRoot(t)}/findings/implementation/iteration-${pad(m)}/task-flag.md`,
+    template: `# Task flag: iter <M> — <reason>
+
+## Task ID
+<TASK-ID>
+
+## Reason
+blocked_by-cycle | all-tasks-blocked-no-progress | ui-delta-out-of-scope | plan-contradiction | other
+
+## Details
+What specifically prevents progress?
+
+## What I would need to proceed
+One paragraph: which planning layer needs to change, or which task-graph problem needs resolving.
+`,
+  },
+
+  deepReviewFindings: {
+    path: (t: string, k: number, angle: string, area: string) =>
+      `${docsRoot(t)}/findings/deep-review/pass-${pad(k)}/${slug(angle)}-${slug(area)}.md`,
+    template: FINDINGS_TEMPLATE,
+  },
+
+  deepReviewCrossCuttingFindings: {
+    path: (t: string, k: number, name: string) =>
+      `${docsRoot(t)}/findings/deep-review/pass-${pad(k)}/cross-cutting-${slug(name)}.md`,
+    template: FINDINGS_TEMPLATE,
+  },
+
+  deepReviewRouterFindings: {
+    path: (t: string, k: number) =>
+      `${docsRoot(t)}/findings/deep-review/pass-${pad(k)}/router.md`,
+    template: FINDINGS_TEMPLATE,
+  },
+
+  /** One file per Router Mode C escalation. */
+  escalationFindings: {
+    path: (t: string, isoTs: string) =>
+      `${docsRoot(t)}/findings/escalations/${isoTs}.md`,
+    template: FINDINGS_TEMPLATE,
+  },
+
+  /** One file per PR-agent invocation, summarizing the event(s) it handled. */
+  prFindings: {
+    path: (t: string, isoTs: string) =>
+      `${docsRoot(t)}/findings/pr/${isoTs}.md`,
+    template: FINDINGS_TEMPLATE,
+  },
+
+  /** One per agentRun, globally numbered. */
+  agentLog: {
+    path: (t: string, seq: number, agentName: string) =>
+      `${docsRoot(t)}/logs/${pad(seq)}-${slug(agentName)}.md`,
+    template: AGENT_LOG_TEMPLATE,
+  },
+} as const
+
+// ============================================================
+// Helpers
+// ============================================================
+
+function pad(n: number): string {
+  return n.toString().padStart(3, "0")
+}
+
+function slug(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
+}
