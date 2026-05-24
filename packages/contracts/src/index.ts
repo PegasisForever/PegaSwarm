@@ -8,6 +8,8 @@ export const AgentHarnessSchema = z.enum(["opencode", "cursor"])
 
 const StartAgentRunRequestBaseSchema = z.object({
   hookToken: z.string(),
+  /** Workflow run id (`wrun_…`) used to resolve Linear status message context. */
+  workflowRunId: z.string(),
   /** Display label for status updates, e.g. "Write PRD" */
   name: z.string(),
   repoId: z.string(),

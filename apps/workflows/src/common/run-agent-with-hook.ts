@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import type { StartAgentRunRequest } from "@pegaswarm/contracts"
 import { createHook, FatalError, getWorkflowMetadata } from "workflow"
 import { runAgentStep } from "./steps.ts"
@@ -32,10 +33,12 @@ export type RunAgentWithHookResult<T> = {
 
 function toStartAgentRunRequest(
   hookToken: string,
+  workflowRunId: string,
   request: RunAgentWithHookRequest,
 ): StartAgentRunRequest {
   const base = {
     hookToken,
+    workflowRunId,
     name: request.name,
     repoId: request.repoId,
     initBranch: request.initBranch,
@@ -72,13 +75,14 @@ export async function runAgentWithHook<T>(
   "use workflow"
 
   const { workflowRunId } = getWorkflowMetadata()
-  const hookToken = `agent:${workflowRunId}:${request.hookKey}`
+  const rawHookToken = `agent:${workflowRunId}:${request.hookKey}`
+  const hookToken = createHash("md5").update(rawHookToken).digest("hex")
 
   using hook = createHook<AgentHookPayload<T>>({
     token: hookToken,
   })
 
-  await runAgentStep(toStartAgentRunRequest(hookToken, request))
+  await runAgentStep(toStartAgentRunRequest(hookToken, workflowRunId, request))
 
   const payload = await hook
   if ("error" in payload) {

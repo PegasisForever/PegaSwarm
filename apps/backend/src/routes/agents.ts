@@ -55,9 +55,7 @@ function scheduleAgentRun(raw: unknown): void {
 async function runAgentJob(request: StartAgentRunRequest): Promise<void> {
   const schema = z.fromJSONSchema(request.resultSchema)
   const credentials = agentCredentialsFromEnv()
-  const hookPrefix = request.hookToken.includes(":")
-    ? request.hookToken.slice(0, request.hookToken.indexOf(":") + 8)
-    : `${request.hookToken.slice(0, 8)}…`
+  const hookPrefix = `${request.hookToken.slice(0, 8)}…`
 
   try {
     console.log("[agent] starting run", {
@@ -68,6 +66,7 @@ async function runAgentJob(request: StartAgentRunRequest): Promise<void> {
 
     await agentRunStatus.registerAgentRun({
       hookToken: request.hookToken,
+      workflowRunId: request.workflowRunId,
       name: request.name,
     })
 

@@ -143,7 +143,9 @@ export class CursorHarness extends AgentHarness {
 
       for (const message of poll.messages) {
         const text = message.content.trim()
-        if (text) onTextPart?.(text)
+        if (text) {
+          onTextPart?.(`[${message.eventType}] ${text}`)
+        }
       }
 
       if (poll.status === "finished") return poll.resultText

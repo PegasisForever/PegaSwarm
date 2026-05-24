@@ -7,6 +7,12 @@ export function registerWorkflowContext(
   workflowRunMessageIds.set(workflowRunId, messageId)
 }
 
+export function resolveMessageIdForWorkflowRun(
+  workflowRunId: string,
+): string | undefined {
+  return workflowRunMessageIds.get(workflowRunId)
+}
+
 export function resolveMessageId(hookToken: string): string | undefined {
   const prefix = "agent:"
   if (!hookToken.startsWith(prefix)) return undefined

@@ -1,7 +1,7 @@
 import { createLinearStatusPublisher } from "./linear-publisher.ts"
 import { StatusTextStore } from "./store.ts"
 import type { StatusPublisher } from "./types.ts"
-import { resolveMessageId } from "./workflow-context.ts"
+import { resolveMessageIdForWorkflowRun } from "./workflow-context.ts"
 
 const ELAPSED_UPDATE_INTERVAL_MS = 60_000
 
@@ -17,9 +17,10 @@ export class AgentRunStatusService {
 
   async registerAgentRun(input: {
     hookToken: string
+    workflowRunId: string
     name: string
   }): Promise<void> {
-    const messageId = resolveMessageId(input.hookToken)
+    const messageId = resolveMessageIdForWorkflowRun(input.workflowRunId)
     if (!messageId) return
 
     const target = this.store.addRun(messageId, {
