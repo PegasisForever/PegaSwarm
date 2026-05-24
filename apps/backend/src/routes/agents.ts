@@ -7,7 +7,7 @@ import {
 } from "@pegaswarm/contracts"
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
-import { agentRunStatus } from "../status-text/service.ts"
+import { agentRunStatus } from "../status-text/singleton.ts"
 import { agentCredentialsFromEnv } from "../agent/credentials.ts"
 import { runAgent } from "../agent/run-agent.ts"
 import {

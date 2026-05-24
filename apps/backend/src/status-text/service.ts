@@ -1,19 +1,31 @@
-import { debounce, type DebouncedReturn } from "perfect-debounce"
-import { createLinearStatusPublisher } from "./linear-publisher.ts"
 import { StatusTextStore } from "./store.ts"
 import type { StatusPublisher, StatusPublishTarget } from "./types.ts"
 import { resolveMessageIdForWorkflowRun } from "./workflow-context.ts"
 
 const ELAPSED_UPDATE_INTERVAL_MS = 60_000
-const RUN_TEXT_PUBLISH_DEBOUNCE_MS = 30_000
+const RUN_TEXT_MIN_INTERVAL_MS = 30_000
+
+/**
+ * Per-hookToken throttle state for running-text publishes.
+ *
+ * Enforces a minimum gap of RUN_TEXT_MIN_INTERVAL_MS between two publishes
+ * with trailing flush: an update arriving inside the cool-down window
+ * schedules a flush at the boundary, and any later updates that arrive
+ * during the window overwrite the pending data implicitly — the timer reads
+ * the latest store state when it fires, so we don't carry a snapshot.
+ *
+ * Unlike a debounce, the trailing flush fires on a fixed deadline; a steady
+ * stream of updates from a chatty agent cannot push it out indefinitely.
+ */
+type RunTextThrottleState = {
+  lastPublishedAt: number
+  pendingTimer: ReturnType<typeof setTimeout> | null
+}
 
 export class AgentRunStatusService {
   private readonly store = new StatusTextStore()
   private tickInterval: ReturnType<typeof setInterval> | null = null
-  private readonly debouncedPublishByHookToken = new Map<
-    string,
-    DebouncedReturn<[], void>
-  >()
+  private readonly throttleByHookToken = new Map<string, RunTextThrottleState>()
 
   constructor(private readonly publish: StatusPublisher) {}
 
@@ -42,20 +54,46 @@ export class AgentRunStatusService {
   }
 
   updateAgentRunText(hookToken: string, text: string): void {
-    const isFirstRunningText = !this.store.hasRunningText(hookToken)
     const updated = this.store.updateRunningText(hookToken, text)
     if (!updated) return
 
-    if (isFirstRunningText) {
+    const state = this.throttleByHookToken.get(hookToken)
+    const now = Date.now()
+
+    if (!state) {
+      // First running-text update for this hookToken — publish immediately
+      // and start the cool-down window.
+      this.throttleByHookToken.set(hookToken, {
+        lastPublishedAt: now,
+        pendingTimer: null,
+      })
       this.publishTarget(updated)
       return
     }
 
-    void this.getDebouncedPublish(hookToken)()
+    const elapsed = now - state.lastPublishedAt
+    if (elapsed >= RUN_TEXT_MIN_INTERVAL_MS) {
+      // Cool-down expired with nothing pending — publish now.
+      state.lastPublishedAt = now
+      this.publishTarget(updated)
+      return
+    }
+
+    // Inside the cool-down. If a trailing publish is already scheduled, do
+    // nothing — when it fires it reads the latest store state, which already
+    // reflects this update. Otherwise schedule it for the cool-down boundary.
+    if (state.pendingTimer) return
+
+    state.pendingTimer = setTimeout(() => {
+      state.pendingTimer = null
+      state.lastPublishedAt = Date.now()
+      const target = this.store.formatRunByHookToken(hookToken)
+      if (target) this.publishTarget(target)
+    }, RUN_TEXT_MIN_INTERVAL_MS - elapsed)
   }
 
   async completeAgentRun(hookToken: string): Promise<void> {
-    this.cancelDebouncedPublish(hookToken)
+    this.cancelRunTextThrottle(hookToken)
     const target = this.store.completeRun(hookToken)
     if (!target) return
 
@@ -75,7 +113,7 @@ export class AgentRunStatusService {
   }
 
   async failAgentRun(hookToken: string, error: string): Promise<void> {
-    this.cancelDebouncedPublish(hookToken)
+    this.cancelRunTextThrottle(hookToken)
     const target = this.store.failRun(hookToken, error)
     if (!target) return
 
@@ -89,29 +127,10 @@ export class AgentRunStatusService {
     })
   }
 
-  private getDebouncedPublish(hookToken: string): DebouncedReturn<[], void> {
-    let debounced = this.debouncedPublishByHookToken.get(hookToken)
-    if (!debounced) {
-      debounced = debounce(async () => {
-        const target = this.store.formatRunByHookToken(hookToken)
-        if (!target) return
-        try {
-          await this.publish(target)
-        } catch (err: unknown) {
-          console.error(
-            "[agent] failed to publish debounced status text update:",
-            err,
-          )
-        }
-      }, RUN_TEXT_PUBLISH_DEBOUNCE_MS)
-      this.debouncedPublishByHookToken.set(hookToken, debounced)
-    }
-    return debounced
-  }
-
-  private cancelDebouncedPublish(hookToken: string): void {
-    this.debouncedPublishByHookToken.get(hookToken)?.cancel()
-    this.debouncedPublishByHookToken.delete(hookToken)
+  private cancelRunTextThrottle(hookToken: string): void {
+    const state = this.throttleByHookToken.get(hookToken)
+    if (state?.pendingTimer) clearTimeout(state.pendingTimer)
+    this.throttleByHookToken.delete(hookToken)
   }
 
   private ensureTicking(): void {
@@ -138,7 +157,3 @@ export class AgentRunStatusService {
     )
   }
 }
-
-export const agentRunStatus = new AgentRunStatusService(
-  createLinearStatusPublisher(),
-)

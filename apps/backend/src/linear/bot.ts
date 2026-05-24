@@ -1,6 +1,6 @@
 import { Chat } from "chat"
 import { createPostgresState } from "@chat-adapter/state-pg"
-import { agentRunStatus } from "../status-text/service.ts"
+import { agentRunStatus } from "../status-text/singleton.ts"
 import { INITIALIZING_STATUS_TEXT } from "../status-text/types.ts"
 import { registerWorkflowContext } from "../status-text/workflow-context.ts"
 import { projectGithubUrl } from "../config.ts"
