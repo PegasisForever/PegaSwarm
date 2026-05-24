@@ -24,19 +24,28 @@ bot.onNewMessage(/@pegaswarm/i, async (thread, message) => {
   await thread.createSentMessageFromMessage(message).addReaction("👀")
   await thread.subscribe()
 
-  const ticketLabel = await fetchLinearTicketLabel(thread.channelId)
-  const { runId } = await startPegaSwarmWorkflow({
-    linearChannelId: thread.channelId,
-    linearThreadId: thread.id,
-    ticketLabel,
-    githubRemoteUrl: projectGithubUrl,
-  })
-  const messageId = await postLinearThreadMessage(
-    thread.id,
-    INITIALIZING_STATUS_TEXT,
-  )
-  registerWorkflowContext(runId, messageId)
-  agentRunStatus.bindStatusMessage(messageId, thread.id)
+  try {
+    const ticketLabel = await fetchLinearTicketLabel(thread.channelId)
+    const { runId } = await startPegaSwarmWorkflow({
+      linearChannelId: thread.channelId,
+      linearThreadId: thread.id,
+      ticketLabel,
+      githubRemoteUrl: projectGithubUrl,
+    })
+    const messageId = await postLinearThreadMessage(
+      thread.id,
+      INITIALIZING_STATUS_TEXT,
+    )
+    registerWorkflowContext(runId, messageId)
+    agentRunStatus.bindStatusMessage(messageId, thread.id)
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    console.error("[chat-sdk] failed to start workflow", error)
+    await postLinearThreadMessage(
+      thread.id,
+      `:x: Failed to start the run.\n> ${detail}`,
+    )
+  }
 })
 
 bot.onSubscribedMessage((thread, message) => {
