@@ -51,14 +51,14 @@ describe("StatusTextStore", () => {
 
     const updated = store.updateRunningText("agent:run-1", "Drafting", 30_000)
     expect(updated?.content).toBe(
-      ":loading: Write PRD [0m]\n> Drafting",
+      ":loading: Write PRD [0m]\n> *Drafting*",
     )
 
     expect(store.hasRunningText("agent:run-1")).toBe(true)
     expect(store.hasRunningText("agent:missing")).toBe(false)
 
     const failed = store.failRun("agent:run-1", "boom", 120_000)
-    expect(failed?.content).toBe(":x: Write PRD [2m]\n> boom")
+    expect(failed?.content).toBe(":x: Write PRD [2m]\n> *boom*")
   })
 
   it("sets status suffix only for completed runs", () => {

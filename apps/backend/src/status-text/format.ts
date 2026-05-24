@@ -9,7 +9,7 @@ export function formatAgentRunStatus(
   runs: AgentRunEntry[],
   now = Date.now(),
 ): string {
-  const lines: string[] = []
+  const entries: string[] = []
 
   for (const run of runs) {
     const endAt =
@@ -18,19 +18,22 @@ export function formatAgentRunStatus(
 
     if (run.status === "completed") {
       const suffix = run.statusSuffix ? ` ${run.statusSuffix}` : ""
-      lines.push(`:white_check_mark: ${run.name}${suffix} ${duration}`)
+      entries.push(`:white_check_mark: ${run.name}${suffix} ${duration}`)
       continue
     }
 
     if (run.status === "failed") {
-      lines.push(`:x: ${run.name} ${duration}`)
-      if (run.error) lines.push(`> *${run.error}*`)
+      const head = `:x: ${run.name} ${duration}`
+      entries.push(run.error ? `${head}\n> *${run.error}*` : head)
       continue
     }
 
-    lines.push(`:loading: ${run.name} ${duration}`)
-    if (run.latestText) lines.push(`> *${run.latestText}*`)
+    const head = `:loading: ${run.name} ${duration}`
+    entries.push(run.latestText ? `${head}\n> *${run.latestText}*` : head)
   }
 
-  return lines.join("\n")
+  // Separate entries with a blank line so each becomes its own markdown
+  // paragraph; otherwise a `> *text*` quote on one entry lazily continues
+  // into the next entry's header line under CommonMark's blockquote rule.
+  return entries.join("\n\n")
 }

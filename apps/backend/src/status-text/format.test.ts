@@ -58,11 +58,9 @@ describe("formatAgentRunStatus", () => {
       [
         ":white_check_mark: Write PRD [10m]",
         ":white_check_mark: Design UI [5m]",
-        ":loading: Create Tasks [7m]",
-        "> Drafting task list",
-        ":loading: Review [3m]",
-        "> Checking requirements",
-      ].join("\n"),
+        ":loading: Create Tasks [7m]\n> *Drafting task list*",
+        ":loading: Review [3m]\n> *Checking requirements*",
+      ].join("\n\n"),
     )
   })
 
@@ -78,7 +76,7 @@ describe("formatAgentRunStatus", () => {
     ]
 
     expect(formatAgentRunStatus(runs, now)).toBe(
-      ":x: Write PRD [2m]\n> Sandbox failed to start",
+      ":x: Write PRD [2m]\n> *Sandbox failed to start*",
     )
   })
 
@@ -115,7 +113,33 @@ describe("formatAgentRunStatus", () => {
     ]
 
     expect(formatAgentRunStatus(runs, 60_000)).toBe(
-      ":white_check_mark: Write PRD [1m]\n:loading: Create Tasks [1m]",
+      ":white_check_mark: Write PRD [1m]\n\n:loading: Create Tasks [1m]",
     )
+  })
+
+  it("separates entries with a blank line so a > quote does not lazily continue into the next entry", () => {
+    const runs: AgentRunEntry[] = [
+      entry({
+        name: "Consistency Reviewer",
+        status: "running",
+        startedAt: 0,
+        latestText: "Inspecting prd.md",
+      }),
+      entry({
+        name: "UI Reviewer",
+        status: "running",
+        startedAt: 0,
+        latestText: "Loading Storybook",
+      }),
+    ]
+
+    const out = formatAgentRunStatus(runs, 60_000)
+    expect(out).toBe(
+      ":loading: Consistency Reviewer [1m]\n> *Inspecting prd.md*\n\n:loading: UI Reviewer [1m]\n> *Loading Storybook*",
+    )
+    // Lazy-continuation guard: the second entry's ":loading:" line must be
+    // preceded by a blank line; otherwise CommonMark folds it into the
+    // previous blockquote paragraph.
+    expect(out).toContain("*\n\n:loading: UI Reviewer")
   })
 })
