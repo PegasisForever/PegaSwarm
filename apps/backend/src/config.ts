@@ -35,3 +35,18 @@ export const dockerSandboxHomeDir = readEnv(
   "DOCKER_SANDBOX_HOME_DIR",
   "/home/kasm-user",
 )!
+
+function readIntEnv(name: string, fallback: number): number {
+  const raw = process.env[name]
+  if (raw === undefined || raw === "") return fallback
+  const parsed = Number.parseInt(raw, 10)
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    throw new Error(`${name} must be a positive integer, got: ${raw}`)
+  }
+  return parsed
+}
+
+export const maxConcurrentAgentRuns: number = readIntEnv(
+  "MAX_CONCURRENT_AGENT_RUNS",
+  8,
+)

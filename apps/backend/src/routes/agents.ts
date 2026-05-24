@@ -10,20 +10,46 @@ import { z } from "zod"
 import { agentRunStatus } from "../status-text/service.ts"
 import { agentCredentialsFromEnv } from "../agent/credentials.ts"
 import { runAgent } from "../agent/run-agent.ts"
+import {
+  acquireSlot,
+  getPendingCount,
+  getRunning,
+  releaseSlot,
+} from "../agent/run-queue.ts"
 import { createAgentHarness } from "../harness/create-agent-harness.ts"
 import { resumeWorkflowHook } from "../clients/workflows.ts"
+import { maxConcurrentAgentRuns } from "../config.ts"
 import { DockerSandbox } from "../sandbox/docker-sandbox.ts"
 
 function scheduleAgentRun(raw: unknown): void {
   const request = StartAgentRunRequestSchema.parse(raw)
-  void runAgentJob(request).catch(async (err: unknown) => {
-    const message = err instanceof Error ? err.message : String(err)
-    await agentRunStatus.failAgentRun(request.hookToken, message)
-    await resumeWorkflowHook({
-      token: request.hookToken,
-      data: { error: message },
-    })
-  })
+  void (async () => {
+    const enqueuedAt = Date.now()
+    const willQueue = getRunning() >= maxConcurrentAgentRuns
+    if (willQueue) {
+      console.log("[agent] queued", {
+        depth: getPendingCount() + 1,
+        running: getRunning(),
+      })
+    }
+    await acquireSlot()
+    if (willQueue) {
+      console.log("[agent] dequeued", {
+        waitedMs: Date.now() - enqueuedAt,
+        running: getRunning(),
+      })
+    }
+    try {
+      await runAgentJob(request)
+    } catch (err: unknown) {
+      // runAgentJob already handles its own failures (fail status + resume hook)
+      // before rethrowing, so we only log here to avoid double-resuming the hook.
+      const message = err instanceof Error ? err.message : String(err)
+      console.error("[agent] run terminated with error:", message)
+    } finally {
+      releaseSlot()
+    }
+  })()
 }
 
 async function runAgentJob(request: StartAgentRunRequest): Promise<void> {
