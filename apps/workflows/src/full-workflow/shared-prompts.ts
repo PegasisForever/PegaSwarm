@@ -171,7 +171,23 @@ Schema (the \`agent\` and \`sequence\` fields are already filled in for you; fil
 ${filledTemplate.trimEnd()}
 \`\`\`
 
-Empty sections may be omitted. The Summary is mandatory; the rest is best-effort but encouraged.
+# Writing the log well
+
+The log is read by humans iterating on the pipeline prompts — they need to see *how* you arrived at the output, not just the polished result. Three rules that have to fight your natural instinct to summarize:
+
+1. **Don't polish your reasoning trail.** If your first instinct was wrong and you reversed it, that reversal is the single most valuable thing you can record. Put it under \`## Considered then dropped\` with the deciding evidence (which file you re-read, which assumption broke). A clean "I decided X" with no record of considering Y first is a worse log than an honest "I started toward Y, then re-read \`foo.ts\` and switched to X".
+
+2. **Be concrete about what you inspected.** Under \`## Files / sections inspected\`, list real paths (with line ranges or section anchors where useful) and a one-line take from each. Don't write "I read the relevant files" — write \`src/orders/urls.ts:230-240: confirmed orderUrl applies encodeURIComponent\`. Skip your own output files and files you only opened to commit them — but include greps with concrete patterns when they were load-bearing.
+
+3. **Record dead ends.** If something failed (a build, a publish, a tool call that returned the wrong thing, an accidental edit you reverted with \`git restore\`), put it under \`## Dead ends and retries\` with the failure mode and the fix. Five minutes you spent on a wrong path is exactly the kind of thing the prompt iteration will want to either prevent or shorten.
+
+# Omitting sections
+
+You may omit any body section whose content would be genuinely empty. **Don't pad** — an empty section is more useful than a fabricated one ("nothing reversed this run" is fine, "I confidently decided X" when you actually flipped is not). The Summary is mandatory; everything else follows the actual shape of your run.
+
+If you are a routing-authority agent (Router, Shallow Review, PR agent), the \`## Considered then dropped\` section should especially capture *near-escalations* — moments you were about to post to Linear, mark BLOCKED, or loop back, and what reversed that decision. Routing decisions are high-stakes; near-misses are the highest-signal data for tuning a routing prompt.
+
+If you are a pure reviewer (Consistency, UI Review, Deep Review), \`## Considered then dropped\` should capture findings you drafted and then retracted or reclassified, with the evidence that flipped you. A reviewer that never almost-misclassifies is suspect.
 `.trim()
 }
 

@@ -81,11 +81,27 @@ status: <DONE | NO_OP | BLOCKED | FAILED>
 ## Decisions made independently
 - <decision>: <brief reasoning>
 
+## Files / sections inspected
+<List the load-bearing files (and sections / line ranges where applicable) you actually read or grepped this run. Skip your own output files. Skip files you only opened to commit them. The goal: a future reader can tell which corners of the repo informed your decisions vs. which you inferred.>
+- <path[#section] or path:Lstart-end>: <what you took from it>
+
+## Considered then dropped
+<Positions you took mid-run and then reversed, discarded, or downgraded. This is the highest-signal section for tuning the workflow — DO NOT compress it to look polished. Examples by role:
+  • source agent: a decision you initially made and then reversed (e.g., "first I planned to use window.location.href, then re-read urls.ts and switched to canonical")
+  • reviewer: a finding you drafted and then retracted or reclassified (e.g., "almost filed BLOCKER on double-encoding; re-read orderPath impl and confirmed safe")
+  • routing authority: an escalation you nearly made (Linear post / loop-back / BLOCKED) and what reversed your mind
+Omit only if you genuinely had no reversals.>
+- <what was considered>: <what reversed it>
+
+## Dead ends and retries
+<Mechanical approaches that failed and had to be redone. Examples: a build that failed and needed config tweaks, a publish that hit a size cap and required trimming, a story-id that took several tries to resolve, an accidental file modification you reverted with git restore. Be specific about the failure mode and what fixed it. Omit only if everything worked first try.>
+- <what failed>: <what fixed it>
+
 ## Ambiguities encountered
-- <what was unclear>: <how resolved>
+- <what was unclear>: <how resolved — figured out, best-guess assumption, deferred to Q-NNN in open-questions.md, etc.>
 
 ## Concerns / warnings
-- <anything that surprised the agent but wasn't blocking>
+- <anything that surprised you or felt off but wasn't blocking>
 
 ## Did not do (out of scope or deferred)
 - <what>: <why>

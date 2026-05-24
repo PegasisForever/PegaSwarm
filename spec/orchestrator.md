@@ -293,6 +293,15 @@ status: <DONE | NO_OP | BLOCKED | FAILED>
 ## Decisions made independently
 - <decision>: <brief reasoning>
 
+## Files / sections inspected
+- <path[#section] or path:Lstart-end>: <what was taken from it>
+
+## Considered then dropped
+- <what was considered>: <what reversed it>
+
+## Dead ends and retries
+- <what failed>: <what fixed it>
+
 ## Ambiguities encountered
 - <what was unclear>: <how resolved — figured out, made best guess, deferred to Q-NNN in open-questions.md, etc.>
 
@@ -303,7 +312,11 @@ status: <DONE | NO_OP | BLOCKED | FAILED>
 - <what>: <why>
 ```
 
-Empty sections may be omitted. The Summary is mandatory; the rest is best-effort but encouraged whenever applicable.
+Empty sections may be omitted; padding them is worse than leaving them out. The Summary is mandatory.
+
+The three middle sections (`Files / sections inspected`, `Considered then dropped`, `Dead ends and retries`) exist because workflow iteration on the agent prompts is bottlenecked on *process* signal, not *outcome* signal. They are where high-value debugging data lives — reversed decisions, retracted findings, near-escalations (for routing authorities), failed builds / publishes / tool calls and what fixed them, the concrete read-set behind each load-bearing claim. Agents are expected to record this faithfully even when it makes the log look messier than the polished summary would suggest.
+
+For role-specific guidance (what "Considered then dropped" means for a source agent vs. a reviewer vs. a routing authority), see the boilerplate emitted by `agentExecutionLogRules` in [apps/workflows/src/full-workflow/shared-prompts.ts](../apps/workflows/src/full-workflow/shared-prompts.ts).
 
 **Read access.** Logs are diagnostic artifacts (Category B in the file lifecycle). The same anti-bias rule that applies to findings applies to logs:
 
