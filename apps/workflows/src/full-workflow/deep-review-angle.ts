@@ -13,6 +13,7 @@ import {
   PURE_REVIEWER_DISCIPLINE,
   PIPELINE_OVERVIEW,
   STATUS_RULES,
+  SUBAGENT_INVESTIGATION_DISCIPLINE,
   TOOL_NAMING_NOTE,
 } from "./shared-prompts.ts"
 import type { DeepReviewAngle } from "./deep-review-coordinator.ts"
@@ -148,6 +149,8 @@ Capture per-check status (\`pass\` / \`fail\` / \`skip\`) in your JSON return un
 
 The mandate is to find what's wrong with the diff from your angle's perspective, not to mechanically tick boxes. The listed checks are starting points so you don't miss the obvious; they are not a stopping point.
 
+**Parallel sub-check investigation.** Apply the parallel investigation discipline (below) with each individual mechanical check listed for this angle as one "item". Spawn one sub-agent per check (e.g., for the security angle: one each for \`dep-audit\`, \`secrets-scan\`, \`dangerous-patterns\`, \`auth-boundary\`). Each sub-agent runs the tool(s) for its check and returns its \`pass | fail | skip\` status with concrete evidence (command output, file paths + line numbers, screenshot paths). YOU consolidate the per-check verdicts into the final \`mechanicalChecks\` map and dedupe qualitative findings across sub-agents into one finding-ID space. The qualitative adversarial review stays in your main session — sub-agents return narrow per-check facts; deciding whether something is a BLOCKER vs WARNING is your judgment, not theirs.
+
 # Adversarial qualitative review
 Apply the adversarial rules. Findings are BLOCKER or WARNING; zero findings requires explicit justification.
 
@@ -162,6 +165,8 @@ Apply the adversarial rules. Findings are BLOCKER or WARNING; zero findings requ
 (The Router at step 10 — not you — decides routing. No oscillation check; commit findings and exit.)
 
 ${PURE_REVIEWER_DISCIPLINE}
+
+${SUBAGENT_INVESTIGATION_DISCIPLINE}
 
 ${ADVERSARIAL_REVIEW_RULES}
 

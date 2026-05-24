@@ -14,6 +14,7 @@ import {
   PURE_REVIEWER_DISCIPLINE,
   PIPELINE_OVERVIEW,
   STATUS_RULES,
+  SUBAGENT_INVESTIGATION_DISCIPLINE,
   TOOL_NAMING_NOTE,
 } from "./shared-prompts.ts"
 
@@ -64,6 +65,19 @@ Beyond the mechanical floor, also apply:
 
 **Exhaustiveness.** When you check phase tags, walk every heading. When you check the affected-components list, walk every file in the diff. Sampling is a failure mode — the only reason to sample is if a list is huge, in which case say so explicitly in the findings.
 
+**Parallel per-check investigation.** Apply the parallel investigation discipline (below) with each major check area as one "item":
+
+- \`phase-tag-coherence\` — walk every \`Prototype\` / \`Integration\` heading across PRD / UI Design / Tech Plan; return any mismatched or missing pairings.
+- \`affected-components-vs-diff\` — read \`tech-plan.md\` § Affected components, run \`git diff --name-only <base>..HEAD\`, return drift in either direction (file in plan but not changed; file changed but not in plan; \`docs/\` and the agent's own log excepted).
+- \`open-questions-incorporated\` — read \`open-questions.md\`, identify every \`answered\` / \`resolved-from-codebase\` entry, return whether each has been folded into the relevant primary artifact and transitioned to \`incorporated\`.
+- \`security\` — pattern-grep the diff for unsafe primitives (SQL string concat, \`dangerouslySetInnerHTML\`, \`eval\`, raw shell with concatenated user input, etc.); flag auth-boundary changes.
+- \`api-surface\` — list every new / modified public API entry point in \`tech-plan.md\` and the diff; return any breaking-change risk vs documented conventions.
+- \`migration-safety\` — if migrations changed, inspect reversibility / rolling-deploy compatibility / data backfill scope; return clean / unsafe with evidence.
+- \`performance-posture\` — read the planned hot paths and flag obvious concerns (N+1, full table scans on hot paths, unbounded result sets, synchronous I/O in request handlers).
+- \`project-context-conformance\` — diff the proposed work against \`project-context.md\` (if present); flag departures from documented architectural decisions / conventions that are not justified somewhere readable.
+
+Each sub-agent returns structured findings for its area. YOU dedupe and consolidate into the single findings file under one finding-ID space.
+
 # Output
 Write findings to \`${findingsPath}\` using the schema below, then return JSON with \`verdict\` and \`findingsPath\`.
 
@@ -74,6 +88,8 @@ Write findings to \`${findingsPath}\` using the schema below, then return JSON w
 (The Router at step 6 — not you — decides routing. There is no oscillation check here; commit your findings and exit.)
 
 ${PURE_REVIEWER_DISCIPLINE}
+
+${SUBAGENT_INVESTIGATION_DISCIPLINE}
 
 ${MECHANICAL_DEFINITION_OF_DONE}
 

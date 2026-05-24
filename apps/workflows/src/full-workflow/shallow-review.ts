@@ -12,6 +12,7 @@ import {
   MECHANICAL_DEFINITION_OF_DONE,
   PIPELINE_OVERVIEW,
   STATUS_RULES,
+  SUBAGENT_INVESTIGATION_DISCIPLINE,
   TOOL_NAMING_NOTE,
 } from "./shared-prompts.ts"
 
@@ -110,6 +111,8 @@ This batch ran ${taskIds.length} Task agents concurrently; their branches have a
 - UI smoke checks of the new diff, when the diff touches rendered UI, drive the running app via the chrome-devtools MCP (including reading console messages).
 - Do NOT write to Linear (no question threads, no comments).
 
+**Parallel mechanical checks.** Apply the parallel investigation discipline (below) to overlap the cheap checks with the expensive ones — \`build\` and \`unit-tests\` are the slow path; while they run, spawn sub-agents for \`type-check\`, \`lint\`, \`secrets-scan\`, \`dep-manifest\`, \`diff-scope\`, and \`acceptance-test-mapping\` to run concurrently. Each sub-agent returns its check's \`pass | fail | skip\` status plus the command output / file references that prove it. YOU merge into the final \`mechanicalChecks\` map. Sub-agents may not write to disk — they run read-only commands (\`tsc --noEmit\`, \`yarn lint\` against the working tree as it stands, \`git diff\`, the secrets scanner) and report the result; the build/test phases that DO write to disk stay in your main session so two sub-agents don't race on \`.cache/\` or \`node_modules/.vite/\`.
+
 # Adversarial qualitative review
 Apply the adversarial review rules. Classify findings as BLOCKER or WARNING. Zero findings requires explicit justification.
 
@@ -136,6 +139,8 @@ All returns use \`status: DONE\` (you're the routing authority; \`BLOCKED\` is f
 - git commit and push the findings file.
 
 ${MECHANICAL_DEFINITION_OF_DONE}
+
+${SUBAGENT_INVESTIGATION_DISCIPLINE}
 
 ${FINDINGS_FILE_SCHEMA}
 

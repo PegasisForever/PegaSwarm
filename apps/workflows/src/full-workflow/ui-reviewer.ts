@@ -14,6 +14,7 @@ import {
   PURE_REVIEWER_DISCIPLINE,
   PIPELINE_OVERVIEW,
   STATUS_RULES,
+  SUBAGENT_INVESTIGATION_DISCIPLINE,
   TOOL_NAMING_NOTE,
 } from "./shared-prompts.ts"
 
@@ -61,6 +62,10 @@ Read ONLY the primary artifacts:
 
 **Exhaustiveness is mandatory, not optional.** The most common failure mode in this role is auditing a sample of states and missing a regression in an unaudited one. If \`ui-design.md\` declares nine states, your contrast + state-coverage checks must each visit nine stories. If a check needs Lighthouse, run Lighthouse once per state worth measuring, not once per Storybook deploy.
 
+**Parallel per-state investigation.** Apply the parallel investigation discipline (below) with each state declared in \`ui-design.md\` § States as one "item". Spawn one sub-agent per state. Each sub-agent opens the story for its state in its own browser context (chrome-devtools MCP supports an \`isolatedContext\` parameter; use it so sub-agents don't share a page / cookie jar), captures a screenshot + a11y snapshot, measures contrast on every text-bearing element, measures \`getBoundingClientRect\` on every interactive element for touch-target sizing, and runs a Lighthouse accessibility audit. The sub-agent returns: \`stateName\`, per-element contrast measurements, per-element touch-target measurements, Lighthouse a11y score, and any defects it spotted with screenshot path evidence. YOU consolidate the per-state verdicts into the final \`mechanicalChecks\` map and the qualitative findings — a single failing state on any mandatory check (contrast, touch-target, state-coverage) is a BLOCKER per the verdict rule below.
+
+The non-per-state mechanical checks (anti-patterns, token-purity over the source tree, cognitive-load review of the whole UI) stay in your main session — they don't fan out per state.
+
 **Tools.**
 - Static-analysis checks (token purity, anti-pattern source scan, state-story presence) use file reads + grep over the component source.
 - Runtime checks against the running Storybook drive the browser via the chrome-devtools MCP: snapshot each state, evaluate computed styles for contrast and bounding rects for touch targets, run Lighthouse (accessibility category) for an independent contrast / a11y pass, and use viewport emulation to cover multiple viewports.
@@ -83,6 +88,8 @@ Write findings to \`${findingsPath}\` using the schema below. Return JSON with \
 (The Router at step 6 — not you — decides routing. No oscillation check; commit findings and exit.)
 
 ${PURE_REVIEWER_DISCIPLINE}
+
+${SUBAGENT_INVESTIGATION_DISCIPLINE}
 
 ${MECHANICAL_DEFINITION_OF_DONE}
 

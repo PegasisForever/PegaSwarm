@@ -12,6 +12,7 @@ import {
   OPEN_QUESTIONS_SOURCE_AGENT_RULES,
   PIPELINE_OVERVIEW,
   STATUS_RULES,
+  SUBAGENT_INVESTIGATION_DISCIPLINE,
   TOOL_NAMING_NOTE,
 } from "./shared-prompts.ts"
 
@@ -56,6 +57,7 @@ ${initialContext}
 # Your task
 1. **Discovery (only on a fresh project — no \`${projectContextPath}\` on the branch).**
    - Map the repo: tech stack, conventions, existing patterns, prior architectural decisions, out-of-scope notes.
+   - **Parallelize the discovery.** Apply the parallel investigation discipline (below) with each of the five discovery areas as one "item": \`tech-stack\` (language / framework / runtime versions, build tooling, package manager), \`conventions\` (code style, naming, file structure, import rules), \`existing-patterns\` (how this codebase solves common problems — auth, data fetching, error handling, i18n, testing), \`prior-architectural-decisions\` (anything in \`AGENTS.md\` / \`README\` / \`CONTRIBUTING\` / \`docs/adr\`), \`out-of-scope\` (intentional non-features, known anti-patterns to avoid). Each sub-agent walks the relevant repo subtree(s) and returns a structured bullet list. YOU compile their outputs into the \`${projectContextPath}\` sections.
    - You MAY query the context7 MCP to confirm framework versions / conventions.
    - You MAY query the Linear MCP to pull upstream Linear context referenced from the ping.
    - Write findings to \`${projectContextPath}\`. This file is long-lived across pipeline runs — update it in place if it exists.
@@ -79,6 +81,8 @@ ${FILES.projectContext.template.trimEnd()}
 \`\`\`
 
 ${OPEN_QUESTIONS_SOURCE_AGENT_RULES}
+
+${SUBAGENT_INVESTIGATION_DISCIPLINE}
 
 ${MECHANICAL_DEFINITION_OF_DONE}
 

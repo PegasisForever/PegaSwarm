@@ -125,6 +125,30 @@ Rules:
 `.trim()
 
 /**
+ * Generic pattern for "one sub-agent per independent investigation, main
+ * agent consolidates". Used by the Router (per-question codebase
+ * self-resolution), the prototype + shallow + deep reviewers (per-check
+ * audits), and PRD discovery (per-area repo mapping). Per-agent prompts
+ * add a one-paragraph framing on top of this snippet explaining what an
+ * "item" is for that agent.
+ */
+export const SUBAGENT_INVESTIGATION_DISCIPLINE = `
+# Parallel investigation discipline
+
+When this prompt asks you to investigate N independent items in parallel, spawn ONE dedicated sub-agent per item rather than running the N investigations sequentially in your own session. Sub-agents run concurrently where the harness supports it — same work, less wall-clock.
+
+**Sub-agent boundaries (strict).** Sub-agents are pure investigators:
+
+- They MAY read source files, run grep, drive read-only MCP tools (chrome-devtools snapshots / Lighthouse, context7 library lookups, file-only shell commands), and run shell commands that do not mutate the working tree (\`yarn lint\`, \`tsc --noEmit\`, \`git diff\`, \`gitleaks\`, etc.).
+- They MUST NOT post to Linear, call the ask-question MCP, edit planning artifacts, edit any committed file, push to git, mark statuses, or otherwise communicate with the human. Only YOU (the main agent) do those things.
+- Each sub-agent returns a structured verdict for the one item it was given — a clear outcome (\`pass\`/\`fail\`/\`answer-found\`/etc. as appropriate for the item shape) plus the concrete evidence supporting it (file paths + line numbers, command output, screenshot paths). No essay; the verdict feeds your synthesis step.
+
+**Skeptical threshold.** Sub-agents look authoritative; that's the trap. When a sub-agent returns a confident outcome, verify the evidence is concrete — explicit code that defines the behavior, a clear test that exercises it, a documented decision, a measured value. Thin evidence (a single ambiguous file, a comment without context, "by convention" hand-wave, a passing check whose probe doesn't actually exercise the thing under review) is NOT a confirmed outcome — treat the item as unresolved / flag it for closer review. The cost of an extra check is small; the cost of a confident wrong answer is high.
+
+**Fallback when sub-agent spawning isn't available.** If your harness does not expose a sub-agent or parallel-task mechanism, run each investigation as a distinct focused pass within your own session — one item at a time, with an explicit reset between items — so the independence property holds and conclusions from one item don't bleed into the next.
+`.trim()
+
+/**
  * Mechanical floor every artifact must pass. Source agents (PRD, UI Design,
  * Tech Plan, Task) apply these as a pre-commit gate before declaring DONE;
  * pure reviewers (Consistency, UI Reviewer, Shallow Review) apply them as
