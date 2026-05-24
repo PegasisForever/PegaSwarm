@@ -8,6 +8,7 @@ import type { AgentRunContext } from "./context.ts"
 import {
   agentExecutionLogRules,
   FILE_LIFECYCLE_NOTE,
+  MECHANICAL_DEFINITION_OF_DONE,
   OPEN_QUESTIONS_SOURCE_AGENT_RULES,
   PIPELINE_OVERVIEW,
   STATUS_RULES,
@@ -93,6 +94,8 @@ ${FILES.techPlan.template.trimEnd()}
 \`\`\`
 
 ${OPEN_QUESTIONS_SOURCE_AGENT_RULES}
+
+${MECHANICAL_DEFINITION_OF_DONE}
 
 ${FILE_LIFECYCLE_NOTE}
 

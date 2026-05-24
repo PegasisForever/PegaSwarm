@@ -10,6 +10,7 @@ import {
   agentExecutionLogRules,
   FINDINGS_FILE_SCHEMA,
   LOCAL_DEPLOY_HOST_REWRITE_NOTE,
+  MECHANICAL_DEFINITION_OF_DONE,
   PURE_REVIEWER_DISCIPLINE,
   PIPELINE_OVERVIEW,
   STATUS_RULES,
@@ -53,9 +54,15 @@ Read ONLY the primary artifacts:
 You MAY drive Storybook via the chrome-devtools MCP when needed to verify a claim in \`ui-design.md\` against the rendered components — navigate to the Storybook URL and snapshot the relevant state. The Storybook URL recorded in \`ui-design.md\` uses the public \`localhost:11000\` host; **rewrite to \`local-deploy:11000\` before navigating from inside the sandbox** (see the host-rewrite note below). You MAY query the context7 MCP to verify external API / library assumptions in \`tech-plan.md\`.
 
 # Checks
-- Contradictions across PRD / UI design / tech plan
-- PRD-simplification opportunities (could simplifying the PRD also simplify UI or plan while still meeting intent?)
+
+**Mechanical floor — every "Cross-artifact coherence" item below MUST pass.** Don't sample; the items are short enough to verify exhaustively. A failure on any of them is a BLOCKER finding. Apply these in addition to the qualitative checks; they are the floor, not the ceiling.
+
+Beyond the mechanical floor, also apply:
+- Contradictions across PRD / UI design / tech plan that the floor doesn't catch (semantic mismatch, not just phase-tag drift).
+- PRD-simplification opportunities (could simplifying the PRD also simplify UI or plan while still meeting intent?).
 - **Pre-implementation architecture review** of the tech plan: Security, API surface, Migration safety, Performance posture, and compliance with the architectural decisions / conventions documented in \`project-context.md\` (if present).
+
+**Exhaustiveness.** When you check phase tags, walk every heading. When you check the affected-components list, walk every file in the diff. Sampling is a failure mode — the only reason to sample is if a list is huge, in which case say so explicitly in the findings.
 
 # Output
 Write findings to \`${findingsPath}\` using the schema below, then return JSON with \`verdict\` and \`findingsPath\`.
@@ -67,6 +74,8 @@ Write findings to \`${findingsPath}\` using the schema below, then return JSON w
 (The Router at step 6 — not you — decides routing. There is no oscillation check here; commit your findings and exit.)
 
 ${PURE_REVIEWER_DISCIPLINE}
+
+${MECHANICAL_DEFINITION_OF_DONE}
 
 ${ADVERSARIAL_REVIEW_RULES}
 

@@ -124,6 +124,40 @@ Rules:
 - \`input_branch\` is the SHA your agentRun was forked from. Resolve it before making any commits with \`git rev-parse HEAD\` (the value at the start of your run), or just record the current branch name from \`git rev-parse --abbrev-ref HEAD\`. Either is acceptable.
 `.trim()
 
+/**
+ * Mechanical floor every artifact must pass. Source agents (PRD, UI Design,
+ * Tech Plan, Task) apply these as a pre-commit gate before declaring DONE;
+ * pure reviewers (Consistency, UI Reviewer, Shallow Review) apply them as
+ * the FLOOR of their review — find these AND everything else.
+ *
+ * The list is intentionally limited to items where compliance can be
+ * verified unambiguously by reading text / running grep. Quantitative
+ * thresholds (contrast ratios, touch targets, performance budgets) and
+ * subjective qualitative concerns stay reviewer-only — those are the kinds
+ * of checks an author would optimise for the minimum-passing score on if
+ * handed the rubric, so we keep them out of source-agent prompts.
+ */
+export const MECHANICAL_DEFINITION_OF_DONE = `
+# Mechanical definition of done
+
+A short, exhaustive list of checks every artifact must pass. If you are a **source agent**, walk this list before declaring DONE and fix anything that fails — do not file a floor failure as "for the reviewer to catch". If you are a **pure reviewer**, treat this list as the FLOOR of your review: every BLOCKER you find that violates one of these items is a regression that the source agent should have caught, and you must also find issues beyond this list per your adversarial discipline.
+
+## Cross-artifact coherence
+- **Phase tags consistent across PRD / UI Design / Tech Plan.** If acceptance criteria, story sections, or affected-component tables split work into "Prototype iter N" vs "Integration step 8" (or any analogous phasing), the same split must appear in all three documents. A criterion phase-tagged in one document and not in another is a defect.
+- **Affected-components list = commit diff.** Every file listed under \`tech-plan.md\` § Affected components has a change in the working branch since the base commit, and every changed source file (excluding \`docs/\` and your own agent log) is named in tech-plan. Drift in either direction is a defect.
+- **Open questions accounted for.** Every entry in \`open-questions.md\` whose status is \`answered\` or \`resolved-from-codebase\` either has its answer reflected in the primary artifact AND has its status transitioned to \`incorporated\`, OR has an explicit reason recorded for why it remains pending. Answered-but-not-incorporated is a defect.
+
+## State / story coverage
+- **One story per declared state.** For every state declared in \`ui-design.md\` § States, there is a corresponding Storybook story export. The count of declared states equals the count of state-coverage stories — neither more nor less.
+- **No story renders identical args to another story.** Two story exports that pass equivalent rendering args (e.g., both passing \`visualState: "copied"\` so they render identical visuals) is a coverage defect — the implementation does not exercise the distinct state the export name promises.
+
+## Code hygiene in the diff
+- **Story-only CSS does not enter production.** Any selector prefixed with the project's story-only convention (commonly \`.story*\`) stays in story-only modules; production component files do not import a module that colocates such selectors.
+- **User-visible strings extracted.** Bare string literals in JSX text, \`title\`, \`aria-label\`, \`placeholder\`, or similar user-facing attributes belong in the project's i18n catalog, not inline in the component.
+- **No dangerous primitives introduced.** No new \`dangerouslySetInnerHTML\`, no \`eval\`, no raw shell with concatenated user input, no \`as any\` introduced to silence a real type error.
+- **No new top-level dependency without a tech-plan citation.** Every \`package.json\` / \`Cargo.toml\` / \`go.mod\` / equivalent manifest addition appears in \`tech-plan.md\` § Dependencies with a one-line rationale.
+`.trim()
+
 export const ADVERSARIAL_REVIEW_RULES = `
 # Adversarial review rules
 

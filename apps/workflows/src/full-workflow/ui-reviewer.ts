@@ -10,6 +10,7 @@ import {
   agentExecutionLogRules,
   FINDINGS_FILE_SCHEMA,
   LOCAL_DEPLOY_HOST_REWRITE_NOTE,
+  MECHANICAL_DEFINITION_OF_DONE,
   PURE_REVIEWER_DISCIPLINE,
   PIPELINE_OVERVIEW,
   STATUS_RULES,
@@ -52,11 +53,13 @@ Read ONLY the primary artifacts:
 | Check name | What it asserts |
 |---|---|
 | anti-patterns | No gradient text via \`background-clip\`, no nested cards, no system-default fonts, no glassmorphism, etc. |
-| contrast | ≥ 4.5:1 contrast on body text |
-| touch-target | All interactive elements ≥ 44×44 pt |
+| contrast | ≥ 4.5:1 contrast on body text. **Measure on EVERY state declared in \`ui-design.md\` § States** (default, hover, focus, active, disabled, loading, error, empty, plus any additional state the design declares). Do not sample — a partial audit that misses one state is a coverage defect, even if every state you did audit passes. |
+| touch-target | All interactive elements ≥ 44×44 pt. **Measure on every interactive surface in every story**, not just the headline component (composition stories often have sibling buttons that escape a sampled audit). |
 | token-purity | No hex / rgb literals outside the token file; no token-to-token references in primitives |
-| state-coverage | All required state stories present (\`default\`, \`hover\`, \`focus\`, \`active\`, \`disabled\`, \`loading\`, \`error\`, \`empty\`) |
+| state-coverage | One story export per state declared in \`ui-design.md\` § States. Walk the declaration list; for each entry, confirm a matching \`export const <Name>: Story = ...\` exists AND that its rendered output is visually distinct from sibling state stories (two stories rendering identical args is a coverage defect even if both export names appear). |
 | cognitive-load | Miller's Law: ≤ 4 items per group, ≤ 5 nav items, ≤ 3 pricing tiers |
+
+**Exhaustiveness is mandatory, not optional.** The most common failure mode in this role is auditing a sample of states and missing a regression in an unaudited one. If \`ui-design.md\` declares nine states, your contrast + state-coverage checks must each visit nine stories. If a check needs Lighthouse, run Lighthouse once per state worth measuring, not once per Storybook deploy.
 
 **Tools.**
 - Static-analysis checks (token purity, anti-pattern source scan, state-story presence) use file reads + grep over the component source.
@@ -80,6 +83,8 @@ Write findings to \`${findingsPath}\` using the schema below. Return JSON with \
 (The Router at step 6 — not you — decides routing. No oscillation check; commit findings and exit.)
 
 ${PURE_REVIEWER_DISCIPLINE}
+
+${MECHANICAL_DEFINITION_OF_DONE}
 
 ${ADVERSARIAL_REVIEW_RULES}
 
