@@ -1,0 +1,90 @@
+- ask-question_createQuestionThread — Create a new question thread to ask the user.
+- ask-question_replyQuestionThread — Reply to an existing question thread.
+- ask-question_resolveQuestionThread — Post a decision summary and resolve a Linear thread.
+- ask-question_waitQuestionThread — Block until a user replies in an open question thread.
+- chrome-devtools_click — Click an element on the page.
+- chrome-devtools_close_page — Close a browser page.
+- chrome-devtools_drag — Drag one element onto another.
+- chrome-devtools_emulate — Emulate device, network, user agent, viewport, and color scheme.
+- chrome-devtools_evaluate_script — Run JavaScript in the current page.
+- chrome-devtools_fill — Fill an input, textarea, or select element.
+- chrome-devtools_fill_form — Fill multiple form elements at once.
+- chrome-devtools_get_console_message — Get a specific console message.
+- chrome-devtools_get_network_request — Get a specific network request.
+- chrome-devtools_handle_dialog — Handle an open browser dialog.
+- chrome-devtools_hover — Hover over an element.
+- chrome-devtools_lighthouse_audit — Run Lighthouse accessibility, SEO, best-practices, and agentic browsing audits.
+- chrome-devtools_list_console_messages — List console messages for the selected page.
+- chrome-devtools_list_network_requests — List network requests for the selected page.
+- chrome-devtools_list_pages — List open browser pages.
+- chrome-devtools_navigate_page — Navigate a page to a URL or use back/forward/reload.
+- chrome-devtools_new_page — Open a new browser tab and load a URL.
+- chrome-devtools_performance_analyze_insight — Get more detail on a performance insight.
+- chrome-devtools_performance_start_trace — Start a performance trace on the selected page.
+- chrome-devtools_performance_stop_trace — Stop the active performance trace.
+- chrome-devtools_press_key — Press a key or key combination.
+- chrome-devtools_resize_page — Resize the selected page viewport.
+- chrome-devtools_select_page — Select a browser page for future actions.
+- chrome-devtools_take_memory_snapshot — Capture a heap snapshot.
+- chrome-devtools_take_screenshot — Capture a screenshot.
+- chrome-devtools_take_snapshot — Capture an accessibility tree snapshot.
+- chrome-devtools_type_text — Type text into the focused input.
+- chrome-devtools_upload_file — Upload a file through a file input.
+- chrome-devtools_wait_for — Wait for text to appear on the page.
+- comment-md_create_note — Create a new markdown note.
+- comment-md_list_comments — List comments on a note.
+- comment-md_reply_to_thread — Reply to a comment thread.
+- comment-md_resolve_thread — Resolve a comment thread.
+- comment-md_update_note — Replace a note’s content with a new version.
+- computer-use_add_recording_marker — Insert a marker into a screen recording.
+- computer-use_key — Press a key or key combination.
+- computer-use_left_click — Left click at a coordinate.
+- computer-use_left_double_click — Double-click at a coordinate.
+- computer-use_middle_click — Middle click at a coordinate.
+- computer-use_mouse_move — Move the mouse to a coordinate.
+- computer-use_right_click — Right click at a coordinate.
+- computer-use_screenshot — Take a screenshot without acting.
+- computer-use_scroll — Scroll at a coordinate.
+- computer-use_start_recording — Start a screen recording.
+- computer-use_stop_recording — Stop the current screen recording.
+- computer-use_type — Type text on the keyboard.
+- context7_query-docs — Query documentation from Context7.
+- context7_resolve-library-id — Resolve a package name to a Context7 library ID.
+- linear_create_attachment — Upload a small attachment to Linear.
+- linear_create_attachment_from_upload — Link a previously uploaded Linear asset to an issue.
+- linear_create_issue_label — Create a Linear issue label.
+- linear_delete_attachment — Delete a Linear attachment.
+- linear_delete_comment — Delete a Linear comment.
+- linear_extract_images — Extract images embedded in markdown.
+- linear_get_attachment — Retrieve a Linear attachment’s content.
+- linear_get_diff — Look up a Linear diff or PR by URL or ID.
+- linear_get_diff_threads — Look up threads for a Linear diff or PR.
+- linear_get_document — Retrieve a Linear document.
+- linear_get_issue — Retrieve detailed Linear issue information.
+- linear_get_issue_status — Retrieve a Linear issue status.
+- linear_get_milestone — Retrieve a Linear milestone.
+- linear_get_project — Retrieve a Linear project.
+- linear_get_team — Retrieve a Linear team.
+- linear_get_user — Retrieve a Linear user.
+- linear_list_comments — List comments on a Linear item.
+- linear_list_cycles — List cycles for a Linear team.
+- linear_list_diffs — List Linear diffs visible to the user.
+- linear_list_documents — List Linear documents.
+- linear_list_issue_labels — List issue labels.
+- linear_list_issue_statuses — List issue statuses.
+- linear_list_issues — List issues in Linear.
+- linear_list_milestones — List milestones in a project.
+- linear_list_project_labels — List project labels.
+- linear_list_projects — List projects.
+- linear_list_teams — List teams.
+- linear_list_users — List users.
+- linear_prepare_attachment_upload — Prepare a direct upload to Linear.
+- linear_save_comment — Create or update a Linear comment.
+- linear_save_document — Create or update a Linear document.
+- linear_save_issue — Create or update a Linear issue.
+- linear_save_milestone — Create or update a Linear milestone.
+- linear_save_project — Create or update a Linear project.
+- linear_search_documentation — Search Linear documentation.
+- local-deploy_allocate_subpath — Allocate a unique deployment subpath for a static site.
+- local-deploy_upload_website — Upload a local folder as a static website.
+- s3-upload_upload_file — Upload a local file to S3 and return a public URL.

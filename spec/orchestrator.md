@@ -68,7 +68,7 @@ After step 3 completes, the orchestrator runs this deterministic check on `open-
 2. **Else if any entry has `status: answered` or `resolved-from-codebase`** → the answer exists but hasn't been incorporated into the primary artifact yet. Loop back to the earliest source step that has such a pending question. That source agent re-runs, incorporates the answer into its primary artifact, and transitions the question to `incorporated`.
 3. **Else** (every entry is in a terminal state: `incorporated`, `superseded`, `withdrawn`, or `duplicate`) → steps 4 and 5 run normally.
 
-The cycle repeats until condition 3 holds. The loop can also be re-entered from anywhere downstream — when that happens, it always resumes through the Router (step 6), ensuring full reviewer re-validation. The human gate (step 6.5) is reached unless the Router judges the change small enough to skip approval.
+The cycle repeats until condition 3 holds. The loop can also be re-entered from anywhere downstream — when that happens, it always resumes through the Router (step 6), ensuring full reviewer re-validation. The human-approval gate is run inline by the Router on every prototype invocation unless the Router judges the change small enough to skip approval.
 
 ### Open-questions file format
 
@@ -117,18 +117,15 @@ Both follow the [review agent discipline](#review-agent-discipline-anti-bias-ant
 Sole qualitative routing authority for the prototype loop **and** for the post-deep-review decision (step 10 is a second invocation of this same agent). Operates in three modes:
 
 - **Mode A — Question handling** (triggered when `open-questions.md` has `open` entries). Attempts codebase self-resolution; consolidates and posts the remainder to Linear; emits `loop-back` to the earliest source step once answered.
-- **Mode B — Reviewer-finding routing** (triggered after steps 4+5 or after step 9). Reasons about which layer is at fault; no fixed precedence rule. On `proceed` from the prototype invocation, may emit `requires_human_approval: false` for small changes to skip step 6.5.
+- **Mode B — Reviewer-finding routing** (triggered after steps 4+5 or after step 9). Reasons about which layer is at fault; no fixed precedence rule. On `proceed` from the prototype invocation, runs the human-approval gate inline — creates a `comment-md` note for the artifacts, posts a Linear question linking to the note, blocks on the human reply, and only returns the final verdict once approved (or `loop-back` if change-requested). May skip the gate when it judges the change small enough (copy fix, isolated typo, etc.) — in that case posts a Linear FYI via `linear_save_comment` instead and returns `proceed` immediately.
 - **Mode C — Error escalation** (triggered by orchestrator on iteration cap, non-Router `BLOCKED`, invariant violations). Asks the human on Linear what to do.
 
 See [agent-description.md § Steps 6 and 10](agent-description.md).
 
 ### 6.5. Human Gate
-Not an agentRun. Orchestrator posts PRD + Storybook URL + tech plan + Router report to Linear and blocks for human approval.
+Handled inline by the Router (step 6, Mode B prototype invocation) — no longer a standalone orchestrator step. When the Router decides approval is required, it creates a markdown note via `comment-md_create_note` carrying the PRD + Storybook URL + tech plan + Router report, posts a Linear question linking to it via `ask-question_createQuestionThread`, and blocks on `ask-question_waitQuestionThread` until the human replies. An approval keyword (`approve` / `ok` / `lgtm` / `ship`) resolves the thread and produces `verdict: proceed`; a change request produces `verdict: loop-back` with `jumpTo` derived from the human's feedback (default: step 1). See [agent-description.md § Steps 6 and 10 — Mode B](agent-description.md).
 
-- Approve → step 7.
-- Reject → step 1 (or the step the human indicates).
-
-Skipped when Router emits `requires_human_approval: false`.
+Skipped when the Router judges the change small enough (copy fix, isolated typo, etc.) — in that case the Router posts a Linear FYI via `linear_save_comment` and returns `proceed` immediately.
 
 ---
 
@@ -204,7 +201,7 @@ Every reviewer follows the [review agent discipline](#review-agent-discipline-an
 ### 10. Router (post-deep-review invocation)
 Same agentRun as step 6 — Router — invoked here with Mode B over the deep-review findings. Aggregation rule: any `BLOCKER` finding forces `loop-back`. Routes back to `prd | ui-design | tech-plan | task-creation` or proceeds to step 11.
 
-This invocation does **not** emit `requires_human_approval` — the human gate at 6.5 has already been passed; only loop-backs into the prototype loop re-encounter that gate (and per the Router's own small-change skip logic, may bypass it).
+This invocation does **not** run the human-approval gate — it was already passed during the prototype invocation (step 6). Only loop-backs into the prototype loop re-encounter the gate (and per the Router's own small-change skip logic, may bypass it).
 
 See [agent-description.md § Steps 6 and 10](agent-description.md).
 
@@ -234,11 +231,8 @@ Because the PR agent can route back into the pipeline based on human feedback, i
 | After step 3 | any `status: answered` or `resolved-from-codebase` (none `open`) | earliest source step with such a question (incorporation pass) |
 | After step 3 | all questions in terminal state (`incorporated` / `superseded` / `withdrawn` / `duplicate`) | 4 + 5 (parallel) |
 | Step 6 Router (Mode A) | questions answered | earliest source step (1 / 2 / 3) |
-| Step 6 Router (Mode B) | `verdict: loop-back` | 1 / 2 / 3 |
-| Step 6 Router (Mode B) | `verdict: proceed`, `requires_human_approval: true` | 6.5 |
-| Step 6 Router (Mode B) | `verdict: proceed`, `requires_human_approval: false` | 7 (skip human gate) |
-| Step 6.5 Human gate | Human approves | 7 |
-| Step 6.5 Human gate | Human rejects | 1 (or step from feedback) |
+| Step 6 Router (Mode B) | `verdict: loop-back` (reviewer findings or human change-request from inline gate) | 1 / 2 / 3 |
+| Step 6 Router (Mode B) | `verdict: proceed` (human-approval gate, if any, already handled inline by Router) | 7 |
 | Step 8a Task agent | `BLOCKED` | 8b |
 | Step 8a Task agent | `FAILED` | retry 8a (same args) |
 | Step 8b Shallow Review | `pass` or `continue-with-fix` | 8a (next iteration) |
@@ -260,14 +254,14 @@ Because the PR agent can route back into the pipeline based on human feedback, i
 - All state lives as files committed to the single working branch. The orchestrator itself is stateless.
 - `FAILED` is side-effect-free; orchestrator retries with identical arguments.
 - `BLOCKED` is never retried; the nearest routing authority (Shallow Review, Router, or PR agent) decides routing.
-- **Qualitative routing authority** is concentrated in three agent roles: **Router** (invoked twice — after prototype reviewers at step 6, and after deep review at step 10), **Shallow Review** (implementation loop), and **PR agent** (post-PR human feedback routing). The **Human Gate** (step 6.5) and the **`NO_OP` transition** out of step 8a are also implicit routers but are deterministic and have only one valid next-step. All other agents emit findings only.
-- Any loop-back into the Prototype Loop re-runs through the Router before returning downstream. The human gate at 6.5 is encountered unless the Router judges the change small enough to skip. **Steps 4, 5, and 6 always run on loop-back regardless of whether upstream steps (1, 2, 3) returned `NO_OP`** — the reviewers must re-validate the artifacts even when no edits were needed at a given layer.
+- **Qualitative routing authority** is concentrated in three agent roles: **Router** (invoked twice — after prototype reviewers at step 6, and after deep review at step 10; the prototype invocation also owns the inline human-approval gate that was formerly step 6.5), **Shallow Review** (implementation loop), and **PR agent** (post-PR human feedback routing). The **`NO_OP` transition** out of step 8a is also an implicit router but is deterministic and has only one valid next-step. All other agents emit findings only.
+- Any loop-back into the Prototype Loop re-runs through the Router before returning downstream. The Router's inline human-approval gate runs on every prototype invocation unless it judges the change small enough to skip. **Steps 4, 5, and 6 always run on loop-back regardless of whether upstream steps (1, 2, 3) returned `NO_OP`** — the reviewers must re-validate the artifacts even when no edits were needed at a given layer.
 - **Branch chaining:** sequential agentRuns chain — each one's input branch is the previous agentRun's output branch. For steps with parallel fan-out (4+5, deep review), each reviewer branches from the same input branch, writes to a disjoint findings path, and the orchestrator merges all reviewer branches back before the next sequential step. Findings file naming conventions prevent merge conflicts.
 - **Routing-authority agents returning `BLOCKED` or `FAILED`:** Router, Shallow Review, and PR agent are themselves agentRuns and can return these statuses. `FAILED` retries normally. `BLOCKED` escalates directly to a human on Linear with the failure reason and the current branch — there is no further routing authority above them.
 - **Only the Router and PR agent post questions to Linear.** All other agents (PRD, UI Design, Tech Plan, Task) record uncertainty in `open-questions.md` and either return `DONE` with incomplete artifacts (planning agents) or `BLOCKED` (Task agents). The Router consolidates, attempts codebase self-resolution, and only escalates the unresolved remainder to the human.
 - **`open-questions.md` is audit history, not source of truth.** Answers recorded there by the Router (`status: answered` or `resolved-from-codebase`) do not affect the pipeline until the original source agent re-runs, incorporates the answer into the relevant primary artifact (`prd.md`, `ui-design.md`, or `tech-plan.md`), and transitions the question to `status: incorporated`. Reviewers (steps 4, 5, 9) are prohibited from reading `open-questions.md`, so primary artifacts must be self-contained by the time reviewers run. The orchestrator's post-step-3 deterministic check enforces this: reviewers cannot run while any question is in a non-terminal state.
 - **Every agentRun writes a log file.** Path `logs/<seq>-<agent-name>.md`; sequence is a global pipeline-run counter assigned at spawn time. Logs capture the agent's process (decisions, ambiguities, concerns); they are distinct from findings (which document what was wrong in the artifact under review). See [§ Agent execution logs](#agent-execution-logs). Pure reviewers may not read any logs; routing authorities (Router, Shallow Review, PR agent) and source agents (their own prior logs) may.
-- **Human-input blocking is unbounded.** Linear questions (posted only by Router/PR agent) and the gate at 6.5 wait indefinitely; the global iteration counter only advances on completed agentRuns, so a pending question does not push the run toward the iteration cap. Operators are expected to monitor Linear and act; there is no automatic timeout.
+- **Human-input blocking is unbounded.** Linear questions (posted only by Router/PR agent, including the Router's inline approval gate) wait indefinitely; the global iteration counter only advances on completed agentRuns, so a pending question does not push the run toward the iteration cap. Operators are expected to monitor Linear and act; there is no automatic timeout.
 - **Iteration cap behavior.** Global iteration counter spans the whole pipeline run. When the cap is hit, the orchestrator invokes the Router in Mode C (error escalation). The Router posts a progress summary and the decision to Linear; the human decides: raise the cap and continue, abort the run, or take manual control. **The run is not auto-failed.** All committed work is preserved.
 
 ---

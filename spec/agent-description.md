@@ -43,8 +43,8 @@ These rules apply across multiple agents and are documented once in `orchestrato
 - `open-questions.md` (append new `open` entries; transition statuses for questions it originally raised — see below)
 
 **Behavior**
-- On a fresh project (no `project-context.md` on branch): performs discovery + codebase mapping — tech stack, conventions, existing patterns, prior architectural decisions, out-of-scope notes.
-- **Does not post Linear questions.** Records uncertainty in `open-questions.md` with `source: step 1 PRD agent` and `status: open`.
+- On a fresh project (no `project-context.md` on branch): performs discovery + codebase mapping — tech stack, conventions, existing patterns, prior architectural decisions, out-of-scope notes. May call `context7_resolve-library-id` + `context7_query-docs` to confirm framework versions / conventions, and `linear_get_issue` / `linear_list_comments` (plus `linear_get_project` / `linear_get_milestone` when referenced) to pull upstream Linear context referenced from the ping.
+- **Does not post Linear questions.** Records uncertainty in `open-questions.md` with `source: step 1 PRD agent` and `status: open`. Does not call `ask-question_*` or `linear_save_comment`.
 - **Incorporation duty.** On every run, the agent scans `open-questions.md` for entries with `source: step 1 PRD agent` AND `status: answered | resolved-from-codebase`. For each such entry, the agent must:
   1. Reflect the answer in `prd.md` (adjust requirements, scope, acceptance criteria, etc. — or explicitly note "no change needed, existing assumption confirmed").
   2. Transition the question to `status: incorporated`.
@@ -78,10 +78,10 @@ These rules apply across multiple agents and are documented once in `orchestrato
 
 **Behavior**
 - For features with no UI surface (backend-only, infrastructure, data pipelines): returns `NO_OP` immediately.
-- Otherwise: boots Storybook in the sandbox, iterates visually.
+- Otherwise: boots Storybook in the sandbox and iterates visually. Drives the browser via `chrome-devtools_*` — primarily `new_page`, `navigate_page`, `take_screenshot`, `take_snapshot`, `click`, `fill`, `fill_form`, `hover`, `press_key`, `type_text`, `wait_for`, `evaluate_script`, plus `resize_page` / `emulate` for viewport coverage. Looks up component-library / framework APIs via `context7_resolve-library-id` + `context7_query-docs`. Falls back to `computer-use_*` (`screenshot`, `left_click`, `type`, `key`, `scroll`) only when the target cannot be rendered in a browser.
 - **Required state stories** for every interactive component touched: `default`, `hover`, `focus`, `active`, `disabled`, `loading`, `error`, `empty`. UI Reviewer (step 5) fails the review if any are missing.
 - **Prerequisite:** Storybook (or equivalent isolated-component renderer). If absent and the feature requires UI: returns `BLOCKED` with `reason: "missing-prerequisite: storybook"`.
-- **Does not post Linear questions.** Records uncertainty in `open-questions.md` with `source: step 2 UI Design agent` and `status: open`.
+- **Does not post Linear questions.** Records uncertainty in `open-questions.md` with `source: step 2 UI Design agent` and `status: open`. Does not call `ask-question_*` or `linear_save_comment`.
 - **Incorporation duty.** For every question with `source: step 2 UI Design agent` AND `status: answered | resolved-from-codebase`, reflect the answer in `ui-design.md` and/or component code, then transition the question to `status: incorporated`. May also transition own questions to `superseded` or `withdrawn`.
 
 **Orchestrator response**
@@ -107,7 +107,8 @@ These rules apply across multiple agents and are documented once in `orchestrato
 - `open-questions.md` (append new `open` entries; transition statuses for own questions — see incorporation duty below)
 
 **Behavior**
-- **Does not post Linear questions.** Records uncertainty in `open-questions.md` with `source: step 3 Tech Plan agent` and `status: open`.
+- May consult `context7_resolve-library-id` + `context7_query-docs` for library APIs, integration patterns, and version-specific behavior referenced in the plan.
+- **Does not post Linear questions.** Records uncertainty in `open-questions.md` with `source: step 3 Tech Plan agent` and `status: open`. Does not call `ask-question_*` or `linear_save_comment`.
 - **Incorporation duty.** For every question with `source: step 3 Tech Plan agent` AND `status: answered | resolved-from-codebase`, reflect the answer in `tech-plan.md`, then transition the question to `status: incorporated`. May also transition own questions to `superseded` or `withdrawn`.
 
 **Orchestrator response (deterministic post-step-3 check)**
@@ -141,6 +142,7 @@ These rules apply across multiple agents and are documented once in `orchestrato
   - **Pre-implementation architecture review** of the tech plan: Security, API surface, Migration safety, Performance posture, Constitution / `project-context.md` compliance
 - BLOCKER / WARNING classification; zero findings requires explicit justification.
 - **No oscillation check** — that responsibility is now in the Router (step 6). The reviewer commits its findings and exits.
+- **Tools.** Drives Storybook via `chrome-devtools_navigate_page` + `chrome-devtools_take_screenshot` / `take_snapshot` when needed to verify claims in `ui-design.md` against the rendered components. May call `context7_query-docs` to verify external API / library assumptions in `tech-plan.md`. Per [review agent discipline](orchestrator.md#review-agent-discipline-anti-bias): does NOT call `linear_*` (any read or write), `ask-question_*`, or read any other agent's logs / findings.
 
 **Orchestrator response**
 - Findings consumed by Router (Mode B) in step 6.
@@ -173,10 +175,12 @@ These rules apply across multiple agents and are documented once in `orchestrato
   - Token purity (no hex/rgb literals outside the token file; no token-to-token references in primitives)
   - State coverage matrix (all required state stories present)
   - Cognitive load checklist (Miller's Law: ≤4 items per group, ≤5 nav items, ≤3 pricing tiers)
-- **LLM critique track** (Nielsen-style heuristics, 0–4 scoring) — kept isolated from detector results until final synthesis inside this agentRun.
-- Optional: persona walkthroughs (5 fixed archetypes) as scripted browser sessions.
+  - **Tools.** Static-analysis checks (token purity, anti-pattern source scan, state-story presence) use file reads + grep over the component source. Runtime checks against the running Storybook drive the browser via `chrome-devtools_*`: `navigate_page` + `take_screenshot` / `take_snapshot` to capture each state, `evaluate_script` for measurements (computed styles for contrast, `getBoundingClientRect` for touch targets), `lighthouse_audit` (accessibility category) for an independent contrast / a11y pass, `resize_page` + `emulate` to cover viewports.
+- **LLM critique track** (Nielsen-style heuristics, 0–4 scoring) — kept isolated from detector results until final synthesis inside this agentRun. Driven from `chrome-devtools_take_screenshot` / `take_snapshot` over the same Storybook session.
+- Optional: persona walkthroughs (5 fixed archetypes) as scripted browser sessions using `chrome-devtools_click`, `fill`, `fill_form`, `type_text`, `press_key`, `hover`, `wait_for`.
 - Zero findings requires explicit justification.
 - **No oscillation check** — that responsibility is now in the Router (step 6). The reviewer commits its findings and exits.
+- Per [review agent discipline](orchestrator.md#review-agent-discipline-anti-bias): does NOT call `linear_*`, `ask-question_*`, or read any other agent's logs / findings.
 
 **Orchestrator response**
 - Findings consumed by Router (Mode B) in step 6.
@@ -194,7 +198,6 @@ The Router is the sole qualitative routing authority for the prototype loop and 
 | `status` | `DONE` \| `BLOCKED` \| `FAILED` |
 | `result.verdict` | `proceed` \| `loop-back` \| `escalated` |
 | `result.jumpTo` | `prd` \| `ui-design` \| `tech-plan` \| `task-creation` (when applicable) |
-| `result.requires_human_approval` | `true` \| `false` (Mode B prototype invocation only) |
 | `result.findingsPath` | Path to router report |
 | `result.reason` | Set when `BLOCKED` |
 
@@ -206,11 +209,11 @@ Triggered when `open-questions.md` has entries with `status: open`.
 - Pointer to read `open-questions.md`, `prd.md`, `ui-design.md`, `tech-plan.md`, `project-context.md`, plus permission to explore the codebase freely.
 
 **Behavior**
-1. Reads all `open` questions and surrounding artifacts.
+1. Reads all `open` questions and surrounding artifacts. May pull additional Linear context via `linear_get_issue` / `linear_list_comments` / `linear_get_project` / `linear_get_milestone` / `linear_get_document` if the artifacts reference them.
 2. **Deduplication.** If two or more open questions ask substantively the same thing, the Router picks one as canonical and marks the others `status: duplicate` with a `**Duplicate of:** Q-XYZ` pointer.
-3. **Codebase self-resolution.** For each remaining `open` question, attempts to answer by reading existing code. If determinable, updates the entry in place: `status: resolved-from-codebase` + `**Answer:**` block.
-4. Consolidates the remaining unresolved questions into a single Linear comment with proper context and codebase pointers (so the human can answer with minimal back-and-forth). Posts and blocks until human responds.
-5. Updates each remaining entry: `status: answered` + the human's answer.
+3. **Codebase self-resolution.** For each remaining `open` question, attempts to answer by reading existing code. May consult `context7_resolve-library-id` + `context7_query-docs` for external library behavior. If determinable, updates the entry in place: `status: resolved-from-codebase` + `**Answer:**` block.
+4. Consolidates the remaining unresolved questions into a single Linear thread with proper context and codebase pointers (so the human can answer with minimal back-and-forth). Posts via `ask-question_createQuestionThread`, then blocks via `ask-question_waitQuestionThread` until the human responds. May attach supporting screenshots / artifacts using `s3-upload_upload_file` (or `local-deploy_allocate_subpath` + `local-deploy_upload_website` for a static-site snapshot such as a Storybook export) and link them in the thread body; may also use `linear_create_attachment` / `linear_prepare_attachment_upload` + `linear_create_attachment_from_upload` when attaching directly to a Linear entity.
+5. Updates each remaining entry: `status: answered` + the human's answer. Closes the thread via `ask-question_resolveQuestionThread` with a decision summary.
 6. **The Router does NOT transition any question to `incorporated`** — that is the source agent's job on re-run. The Router's role ends at recording the answer.
 7. Emits `verdict: loop-back` with `jumpTo` set to the **earliest source step** among the now-answered questions (e.g., if questions came from steps 1 and 3, jumps to step 1; the chain then re-runs, each source agent incorporating its own questions).
 
@@ -242,9 +245,17 @@ Triggered after the parallel reviewers run (step 6) or after deep review (step 1
    - Repeated loop-back to the same layer for the same root cause (≥3 iterations)
 
    When any reversal is detected, the Router writes a `## Position changes vs. prior iterations` section in its report (see [orchestrator.md § Findings file schema](orchestrator.md)) and uses this evidence to refine the routing decision. Persistent oscillation (≥3 reversals on the same point, or ≥3 loop-backs to the same layer for the same root cause) should bias the Router toward escalating to a human via Mode C rather than continuing the loop.
-3. For prototype invocation on `proceed`: emits `requires_human_approval`:
-   - `true` (default for material changes) → human gate runs.
-   - `false` (only for small changes — copy fixes, isolated typo corrections, minor wording shifts that don't change scope) → human gate skipped; justification required; orchestrator posts a Linear FYI.
+3. For prototype invocation on `proceed`: decides whether human approval is required.
+   - **Approval required** (default for material changes) → runs the inline human-approval gate (next step) before returning the verdict.
+   - **Skip approval** (only for small changes — copy fixes, isolated typo corrections, minor wording shifts that don't change scope) → skips the gate; justification recorded in `router.md`; posts a Linear FYI via `linear_save_comment` and returns `proceed` immediately.
+4. **Inline human-approval gate** (only when approval is required; prototype invocation only). Runs before returning the final verdict:
+   a. Creates a markdown note via `comment-md_create_note` containing the PRD, UI design summary + Storybook URL, tech plan, and this Router report. The note's URL is committed to `router.md`.
+   b. Posts a Linear question via `ask-question_createQuestionThread` linking to the note. The question text invites the human to either reply with an approval keyword (`approve` / `ok` / `lgtm` / `ship`) to ship the prototype, or describe the changes needed for a loop-back.
+   c. Blocks on `ask-question_waitQuestionThread` until the human replies.
+   d. **Approval path.** If the reply contains an approval keyword, the Router resolves any open threads on the note via `comment-md_resolve_thread`, closes the Linear question via `ask-question_resolveQuestionThread` with a decision summary, and returns `verdict: proceed`.
+   e. **Change-request path.** If the reply requests changes, the Router treats it as routing input — parses the implicated layer and emits `verdict: loop-back` with `jumpTo` accordingly (defaults to step 1 if ambiguous). Closes the Linear question with a decision summary via `ask-question_resolveQuestionThread`; leaves the comment-md note in place for the next iteration to update.
+   f. **Inline note comments.** While the Linear question is open, the human may leave inline comments on the note. The Router reads them via `comment-md_list_comments`, may reply via `comment-md_reply_to_thread` for clarification, and folds them into its routing context. Threads addressed by the eventual decision are resolved via `comment-md_resolve_thread` before the Router returns.
+5. **Tools.** Step 6 Mode B without the gate, and step 10 Mode B, are primarily reasoning steps over committed files — the Router reads findings files, planning artifacts, and (per routing-authority privilege) all `logs/` entries directly from the branch, with no external integrations. The inline gate at step 4 above (step 6 only, when approval is required) additionally calls `comment-md_create_note` + `comment-md_list_comments` / `reply_to_thread` / `resolve_thread`, `ask-question_createQuestionThread` / `waitQuestionThread` / `resolveQuestionThread`, and (on the small-change skip path) `linear_save_comment`. May attach supporting screenshots / static-site exports via `s3-upload_upload_file` or `local-deploy_upload_website` and link them from the note body.
 
 **Files written**
 - `findings/prototype/iteration-<N>/router.md` (step 6)
@@ -258,16 +269,16 @@ Triggered by the orchestrator on error conditions: iteration cap exceeded, non-R
 - Pointer to a context blob describing the error condition + the current branch state.
 
 **Behavior**
-- Posts progress summary + the failure to Linear.
-- Asks the human what to do (raise cap and continue, abort, take over manually, etc.).
-- Proposes a `jumpTo`; human can accept or override.
+- Posts progress summary + the failure to Linear via `ask-question_createQuestionThread`. May attach supporting artifacts using `s3-upload_upload_file`, `local-deploy_upload_website`, or `linear_create_attachment` (whichever fits the artifact type).
+- Asks the human what to do (raise cap and continue, abort, take over manually, etc.). Blocks on `ask-question_waitQuestionThread`.
+- Proposes a `jumpTo`; human can accept or override. Closes the thread via `ask-question_resolveQuestionThread` once the human responds with a decision.
 
 **Files written**
 - `findings/escalations/<ISO-timestamp>.md`
 
 **Orchestrator response (all modes)**
 - Mode A: restart at `jumpTo` (earliest source step). `N` advances.
-- Mode B (step 6): `proceed` + `requires_human_approval: true` → step 6.5. `proceed` + `false` → step 7. `loop-back` → restart at `jumpTo`.
+- Mode B (step 6): `proceed` → step 7 (the human-approval gate, if any, has already been handled inline by the Router). `loop-back` → restart at `jumpTo` (may originate from reviewer findings or from a human change-request during the inline gate).
 - Mode B (step 10): `proceed` → step 11. `loop-back` → restart at `jumpTo`.
 - Mode C: act on the human's decision (typically restart at chosen `jumpTo`).
 - Router itself returns `BLOCKED` → human escalation (no further routing authority above).
@@ -275,15 +286,11 @@ Triggered by the orchestrator on error conditions: iteration cap exceeded, non-R
 
 ---
 
-## Step 6.5 — Human Gate (not an agentRun)
+## Step 6.5 — Human Gate (handled inline by Router)
 
-The orchestrator posts the PRD + Storybook URL + tech plan + Router report to Linear and blocks for human approval.
+No longer a standalone orchestrator step. The Router (step 6, Mode B prototype invocation) runs the gate inline whenever it decides approval is required — creating a markdown note via `comment-md_create_note` carrying the PRD + Storybook URL + tech plan + Router report, posting a Linear question linking to the note via `ask-question_createQuestionThread`, and blocking on `ask-question_waitQuestionThread` until the human replies. An approval keyword in the reply resolves the thread and emits `verdict: proceed`; a change request emits `verdict: loop-back` with `jumpTo` derived from the human's feedback (default: step 1). See [Steps 6 and 10 § Mode B — Inline human-approval gate](#mode-b---reviewer-finding-routing).
 
-**Outcomes**
-- **Approve** → proceed to step 7 (Task Creation).
-- **Reject** → restart at the step indicated by human feedback (default: step 1).
-
-Skipped when Router (Mode B) emits `requires_human_approval: false` for a small change.
+Skipped when the Router (Mode B) judges the change small enough to skip approval — in that case the Router posts a Linear FYI via `linear_save_comment` and returns `proceed` immediately.
 
 ---
 
@@ -304,6 +311,7 @@ Skipped when Router (Mode B) emits `requires_human_approval: false` for a small 
 **Behavior**
 - Each task entry contains: `id` (hash-based for collision safety), `status` (`pending` / `done` / `cancelled` / `superseded`), `priority`, `description`, `blocked_by` (acyclic), `discovered_from` (optional), `supersedes` (optional, atomically transitions target to `superseded`), `context` (pre-cited excerpts with `[Source: path#section]` citations — bare pointers not acceptable), `acceptance` (observable, mechanically-checkable criteria).
 - On loop-back: may transition obsolete tasks to `status: cancelled`.
+- **Tools.** May consult `context7_resolve-library-id` + `context7_query-docs` when drafting `context` excerpts that depend on external library APIs. Does not call `chrome-devtools_*`, `ask-question_*`, or `linear_save_*` — this agent only reads existing artifacts and writes `tasks.md`.
 
 **Orchestrator response**
 - `DONE` / `NO_OP` → enter implementation loop (step 8a).
@@ -337,7 +345,8 @@ Skipped when Router (Mode B) emits `requires_human_approval: false` for a small 
 - **No-progress detection:** if every pending task is blocked but no cycle is present → `BLOCKED` with `reason: "all-tasks-blocked-no-progress"`.
 - **Minor UI delta allowance:** may make small mechanical UI changes (adding states to existing components, copy fixes, props for new data shapes) without loop-back. May NOT create new components, change layouts, or modify design tokens — those return `BLOCKED` with `reason: "ui-delta-out-of-scope"`.
 - Returns `NO_OP` only if `tasks.md` has no `pending` items AND no outstanding review findings (both conditions explicitly verified).
-- **Does not post Linear questions.** Ambiguities surface as `BLOCKED` with a reason; routing happens via step 8b.
+- **Does not post Linear questions.** Ambiguities surface as `BLOCKED` with a reason; routing happens via step 8b. Does not call `ask-question_*` or `linear_save_*`.
+- **Tools.** For UI verification while implementing or extending components, drives Storybook / the dev server via `chrome-devtools_*` (`navigate_page`, `take_screenshot`, `take_snapshot`, `click`, `fill_form`, `evaluate_script`, plus `resize_page` / `emulate` for viewport coverage). For library API lookups, may call `context7_resolve-library-id` + `context7_query-docs`. Falls back to `computer-use_*` only when the target cannot be rendered in a browser.
 
 **Orchestrator response**
 - `DONE` → invoke step 8b in post-DONE mode.
@@ -384,6 +393,7 @@ Shallow Review in this mode is a hybrid: it both reviews the diff (a reviewer ta
      - Acceptance → test mapping (every acceptance checkbox has a corresponding test exercising it)
      - Secrets / credentials scan (gitleaks-style)
      - Dependency manifest diff (new deps surfaced for reviewer judgment)
+   - **Tools.** All mechanical checks execute through the shell (the project's `yarn` / `pnpm` / `cargo` scripts, `gitleaks` or equivalent, manifest diff via `git diff`). UI smoke checks of the new diff, when the diff touches rendered UI, drive the running app via `chrome-devtools_*` (`navigate_page`, `take_screenshot`, `evaluate_script`, `list_console_messages`). Does not call `ask-question_*` or `linear_save_*`.
    - **Adversarial qualitative review:** BLOCKER/WARNING classification; zero findings requires justification.
 2. **Oscillation detection (routing work).** Compares current findings to prior implementation-loop iterations. Position reversals (`BLOCKER`↔`pass` on the same point, repeated loop-backs to the same layer ≥3 times) are documented in a `## Position changes vs. prior iterations` section. Persistent oscillation biases toward escalating via Router Mode C rather than continuing the loop.
 3. **Routing decision** based on findings + oscillation evidence.
@@ -456,14 +466,14 @@ Step 9 spawns multiple agentRuns: one coordinator + one per `(angle × area)` co
 **Behavior (mechanical checks per angle)**
 | Angle | Mechanical checks |
 |---|---|
-| `desktop-ux` | Agent clicks through UI in desktop viewport. Visual regression vs base. Lighthouse desktop. Keyboard navigation paths. |
-| `mobile-ux` | Same UI traversal in mobile viewport. Touch-target sizing. Responsive breakpoints. |
-| `accessibility` | axe-core / Lighthouse a11y scan. Semantic HTML check (headings / landmarks / ARIA). Contrast audit. |
-| `security` | `npm audit` / `cargo audit`. Full-branch secrets scan. Pattern grep (SQL string concat, `dangerouslySetInnerHTML`, `eval`, …). |
-| `performance` | Lighthouse perf. Bundle size diff vs base. User-flow timing. |
-| `correctness` | E2E / integration tests. API contract tests vs tech-plan spec. |
+| `desktop-ux` | Drives the UI in a desktop viewport via `chrome-devtools_*` — `new_page`, `navigate_page`, `click`, `fill`, `fill_form`, `hover`, `press_key`, `type_text`, `wait_for`, `take_screenshot`. Visual regression compares screenshots vs base. Runs `chrome-devtools_lighthouse_audit` (desktop preset). Keyboard navigation via `chrome-devtools_press_key`. |
+| `mobile-ux` | Same UI traversal in a mobile viewport via `chrome-devtools_emulate` / `resize_page` + the same interaction tools as `desktop-ux`. Touch-target sizing measured through `chrome-devtools_evaluate_script` + `take_snapshot`. Responsive breakpoints validated by alternating `resize_page` + `take_screenshot`. |
+| `accessibility` | `chrome-devtools_lighthouse_audit` (accessibility category) for axe-core / a11y scan and contrast audit. `chrome-devtools_take_snapshot` for semantic-HTML / landmark / ARIA inspection over the rendered tree. |
+| `security` | `npm audit` / `cargo audit` via shell. Full-branch secrets scan via shell tooling (e.g., `gitleaks`). Pattern grep over the diff (SQL string concat, `dangerouslySetInnerHTML`, `eval`, …). No external integrations. |
+| `performance` | `chrome-devtools_lighthouse_audit` (performance category). Bundle size diff via shell. User-flow timing via `chrome-devtools_performance_start_trace` / `performance_stop_trace` / `performance_analyze_insight`, with `chrome-devtools_list_network_requests` / `get_network_request` and `list_console_messages` / `get_console_message` for supporting evidence; `chrome-devtools_take_memory_snapshot` when heap behavior is in question. |
+| `correctness` | E2E / integration tests via shell. API contract tests vs tech-plan spec via shell. When contract tests exercise an HTTP surface in-browser, may drive `chrome-devtools_*` (`navigate_page`, `evaluate_script`, `list_network_requests`, `handle_dialog`). |
 
-Plus angle-specific qualitative review. Zero findings requires explicit justification. **No oscillation check** — Router (step 10) handles cross-pass oscillation detection for deep review.
+Plus angle-specific qualitative review. Zero findings requires explicit justification. **No oscillation check** — Router (step 10) handles cross-pass oscillation detection for deep review. Per [review agent discipline](orchestrator.md#review-agent-discipline-anti-bias): does NOT call `linear_*`, `ask-question_*`, or read any other agent's logs / findings.
 
 ### 9-cross — Cross-cutting Review agentRun
 
@@ -481,9 +491,11 @@ Plus angle-specific qualitative review. Zero findings requires explicit justific
 - `findings/deep-review/pass-<K>/cross-cutting-<name>.md` (always)
 
 **Behavior per check**
-- `migration-safety`: DB migrations reversible and deploy-safe.
-- `public-api-surface`: new endpoints / exports listed; breaking changes flagged.
-- `constitution-compliance`: alignment with `project-context.md`.
+- `migration-safety`: DB migrations reversible and deploy-safe. Static analysis over the migration files plus shell execution of migration up/down in a scratch DB.
+- `public-api-surface`: new endpoints / exports listed; breaking changes flagged. Static analysis over the diff plus shell execution of any project-provided API-surface generators or diff tools.
+- `constitution-compliance`: alignment with `project-context.md`. Pure file-read review.
+
+Cross-cutting reviewers rely on file reads + shell tooling; they do not call `chrome-devtools_*`, `linear_*`, `ask-question_*`, or other external integrations. Per [review agent discipline](orchestrator.md#review-agent-discipline-anti-bias): does not read any other agent's logs / findings.
 
 **Orchestrator response (all step 9 reviewers)**
 - After all parallel reviewers complete: invoke Router (step 10, Mode B).
@@ -511,9 +523,9 @@ The PR agentRun opens the PR and **keeps running until merged or closed**. It is
 - `findings/pr/<ISO-timestamp>.md` on each human-feedback event.
 
 **Behavior**
-- Opens PR via `gh pr create` (or equivalent). Description drawn from PRD + tech plan + summary of changes.
-- Monitors PR state (CI checks, review comments, requested changes).
-- May post Linear questions to clarify ambiguous PR feedback.
+- Opens PR via shell (`gh pr create` or equivalent). Description drawn from PRD + tech plan + summary of changes; may attach supporting screenshots via `s3-upload_upload_file` and inline-link them in the description.
+- Monitors PR state (CI checks, review comments, requested changes) via shell (`gh pr view`, `gh pr checks`, `gh api …`) and via `linear_get_diff` / `linear_get_diff_threads` when the PR is linked to a Linear diff.
+- May post Linear questions to clarify ambiguous PR feedback via `ask-question_createQuestionThread` (block on `ask-question_waitQuestionThread`; close with `ask-question_resolveQuestionThread` once resolved). May attach supporting screenshots via `s3-upload_upload_file` or `linear_create_attachment` / `linear_prepare_attachment_upload` + `linear_create_attachment_from_upload`.
 
 **Per-event decision: direct fix vs. loop-back.**
 
@@ -544,11 +556,11 @@ For every PR event (comment, requested change, CI failure), the PR agent classif
 **Decision discipline.** The agent must err on the side of `substantive` when in doubt. The cost of an unnecessary loop-back is one extra cycle through Shallow Review (which already runs fast); the cost of an incorrect direct fix is bypassing every quality gate the pipeline exists to enforce. If the small/substantive classification itself is unclear and the agent cannot resolve it from PR context alone, it may post a Linear question for clarification before acting.
 
 **Direct fix workflow detail.** When the agent takes the direct-fix path, it must:
-1. Make the change in the sandbox.
-2. Run the project's local checks (`build`, `type-check`, relevant tests) before pushing — these are not full Shallow Review (which only runs on loop-back) but are a minimum sanity gate.
+1. Make the change in the sandbox. For UI-touching small fixes, may verify the rendered result via `chrome-devtools_*` (`navigate_page`, `take_screenshot`, `evaluate_script`) before committing.
+2. Run the project's local checks (`build`, `type-check`, relevant tests) via shell before pushing — these are not full Shallow Review (which only runs on loop-back) but are a minimum sanity gate.
 3. Commit with a message referencing the originating PR comment / event.
-4. Push to the PR branch.
-5. Acknowledge the originating comment / event on the PR.
+4. Push to the PR branch via shell (`git push`).
+5. Acknowledge the originating comment / event on the PR (`gh pr comment` for GitHub-side acknowledgement, or `linear_save_comment` if the feedback came through Linear).
 6. Return to monitoring (no `loop-back`, no exit).
 
 **Orchestrator response**
