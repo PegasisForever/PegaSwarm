@@ -15,6 +15,8 @@ All tasks are pinned to the same upstream revision so runs are comparable:
 
 When running the pipeline, point `initBranch` at a fresh branch cut from that SHA on the fork (e.g. `bench/<task-id>-<run-id>`). PRs should target `PegasisForever/twenty:main`, **not** upstream — the goal is to exercise the PR-opening machinery, not contribute to upstream.
 
+The worker image for these runs is [`twenty-worker/`](twenty-worker/) — a thin specialization of the base `pegasis0/pegaswarm-worker` that adds Node 24, Yarn 4.13.0, and `psql` so agents can iterate on Twenty out of the box.
+
 ## Design intent
 
 Every ticket in the suite is **terse on purpose** — three sentences or less. This matches how real engineering teams write Linear tickets: enough to convey intent, not enough to specify implementation. It puts the burden on the pipeline to:
