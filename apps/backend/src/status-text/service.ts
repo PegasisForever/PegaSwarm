@@ -1,7 +1,7 @@
 import { debounce, type DebouncedReturn } from "perfect-debounce"
 import { createLinearStatusPublisher } from "./linear-publisher.ts"
 import { StatusTextStore } from "./store.ts"
-import type { StatusPublisher } from "./types.ts"
+import type { StatusPublisher, StatusPublishTarget } from "./types.ts"
 import { resolveMessageIdForWorkflowRun } from "./workflow-context.ts"
 
 const ELAPSED_UPDATE_INTERVAL_MS = 60_000
@@ -42,8 +42,14 @@ export class AgentRunStatusService {
   }
 
   updateAgentRunText(hookToken: string, text: string): void {
+    const isFirstRunningText = !this.store.hasRunningText(hookToken)
     const updated = this.store.updateRunningText(hookToken, text)
     if (!updated) return
+
+    if (isFirstRunningText) {
+      this.publishTarget(updated)
+      return
+    }
 
     void this.getDebouncedPublish(hookToken)()
   }
@@ -75,6 +81,12 @@ export class AgentRunStatusService {
 
     await this.publish(target)
     this.stopTickingIfIdle()
+  }
+
+  private publishTarget(target: StatusPublishTarget): void {
+    void this.publish(target).catch((err: unknown) => {
+      console.error("[agent] failed to publish status text update:", err)
+    })
   }
 
   private getDebouncedPublish(hookToken: string): DebouncedReturn<[], void> {

@@ -54,6 +54,9 @@ describe("StatusTextStore", () => {
       ":loading: Write PRD [0m]\n> Drafting",
     )
 
+    expect(store.hasRunningText("agent:run-1")).toBe(true)
+    expect(store.hasRunningText("agent:missing")).toBe(false)
+
     const failed = store.failRun("agent:run-1", "boom", 120_000)
     expect(failed?.content).toBe(":x: Write PRD [2m]\n> boom")
   })

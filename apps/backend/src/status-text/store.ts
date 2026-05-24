@@ -36,6 +36,12 @@ export class StatusTextStore {
     return this.toPublishTarget(located.messageId, located.message, now)
   }
 
+  hasRunningText(hookToken: string): boolean {
+    const located = this.findRun(hookToken)
+    if (!located || located.run.status !== "running") return false
+    return located.run.latestText !== undefined
+  }
+
   completeRun(hookToken: string, now = Date.now()): StatusPublishTarget | null {
     const located = this.findRun(hookToken)
     if (!located) return null
