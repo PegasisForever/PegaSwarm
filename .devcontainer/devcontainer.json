@@ -8,6 +8,7 @@
         },
         "ghcr.io/stu-bell/devcontainer-features/claude-code:0": {},
         "ghcr.io/jckimble/devcontainer-features/ngrok:3": {},
+        "ghcr.io/devcontainers/features/github-cli:1": {},
         "ghcr.io/rocker-org/devcontainer-features/apt-packages:1": {
             "packages": "ripgrep"
         },
