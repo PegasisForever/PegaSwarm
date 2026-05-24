@@ -36,7 +36,7 @@ export type DeepReviewAngleResult = z.infer<typeof deepReviewAngleResultSchema>
 function angleSpecificChecks(angle: DeepReviewAngle): string {
   switch (angle) {
     case "desktop-ux":
-      return `Drive the UI in a **desktop viewport** via \`chrome-devtools_*\` — \`new_page\`, \`navigate_page\`, \`click\`, \`fill\`, \`fill_form\`, \`hover\`, \`press_key\`, \`type_text\`, \`wait_for\`, \`take_screenshot\`. Visual regression compares screenshots vs. base. Run \`chrome-devtools_lighthouse_audit\` for **both** performance (desktop preset) and **accessibility** categories — accessibility is part of the desktop UX review, not a separate angle. Inspect the rendered a11y tree via \`chrome-devtools_take_snapshot\`. Keyboard traversal via \`chrome-devtools_press_key\`.
+      return `Drive the UI in a **desktop viewport** through the chrome-devtools MCP — script the user flow with whichever browser-automation tools fit (navigate, click, fill, hover, type, snapshot), then compare screenshots against base for visual regression. Run a Lighthouse audit for **both** performance (desktop preset) and **accessibility** categories — accessibility is part of the desktop UX review, not a separate angle. Snapshot the rendered a11y tree and exercise keyboard traversal.
 
 Verify the rendered UX against \`docs/<ticket>/prd.md\`: every acceptance criterion that names a visible affordance, copy, or interaction should be observable in the running app. A criterion that no walkthrough touches is a finding.
 
@@ -49,7 +49,7 @@ Verify the rendered UX against \`docs/<ticket>/prd.md\`: every acceptance criter
 - contrast
 - prd-conformance`
     case "mobile-ux":
-      return `Same UI traversal in a **mobile viewport** via \`chrome-devtools_emulate\` / \`resize_page\` + the same interaction tools as desktop. Touch-target sizing measured through \`chrome-devtools_evaluate_script\` + \`take_snapshot\`. Responsive breakpoints validated by alternating \`resize_page\` + \`take_screenshot\`. Run \`chrome-devtools_lighthouse_audit\` accessibility category in the mobile viewport — accessibility is part of the mobile UX review, not a separate angle. Inspect the rendered a11y tree via \`chrome-devtools_take_snapshot\`.
+      return `Same UI traversal in a **mobile viewport** through the chrome-devtools MCP — emulate / resize as needed plus the same interaction tools as desktop. Measure touch-target sizing on rendered elements. Validate responsive breakpoints by alternating viewport sizes and screenshots. Run a Lighthouse audit (accessibility category) in the mobile viewport — accessibility is part of the mobile UX review, not a separate angle. Snapshot the rendered a11y tree.
 
 Verify the rendered mobile UX against \`docs/<ticket>/prd.md\`: every acceptance criterion that names a visible affordance, copy, or interaction should be observable in the mobile rendering, including any criteria specific to small-viewport behavior.
 
@@ -61,7 +61,7 @@ Verify the rendered mobile UX against \`docs/<ticket>/prd.md\`: every acceptance
 - contrast
 - prd-conformance`
     case "security":
-      return `\`npm audit\` / \`cargo audit\` via shell. Full-branch secrets scan via shell tooling (e.g., \`gitleaks\`). Pattern grep over the diff (SQL string concat, \`dangerouslySetInnerHTML\`, \`eval\`, …). No external integrations beyond shell.
+      return `Run the project's dependency-audit tool via shell (whatever the language ecosystem provides). Run a full-branch secrets scan via shell. Pattern-grep the diff for unsafe code (SQL string concat, \`dangerouslySetInnerHTML\`, \`eval\`, raw shell with user input, etc.) and trace auth boundaries on any new entry point. No external integrations needed beyond shell.
 - dep-audit
 - secrets-scan
 - dangerous-patterns
@@ -70,9 +70,9 @@ Verify the rendered mobile UX against \`docs/<ticket>/prd.md\`: every acceptance
       return `Covers **both frontend and backend** performance. Skip checks that don't apply to the area you were assigned (frontend-only area → skip backend checks, and vice versa).
 
 Frontend:
-- \`chrome-devtools_lighthouse_audit\` (performance category).
-- Bundle size diff via shell.
-- User-flow timing via \`chrome-devtools_performance_start_trace\` / \`performance_stop_trace\` / \`performance_analyze_insight\`, with \`chrome-devtools_list_network_requests\` / \`get_network_request\` and \`list_console_messages\` / \`get_console_message\` for supporting evidence; \`chrome-devtools_take_memory_snapshot\` when heap behavior is in question.
+- Lighthouse performance audit through the chrome-devtools MCP.
+- Bundle-size diff via shell.
+- User-flow timing through the chrome-devtools MCP — record a performance trace around the scripted flow, analyze the insight, and pull network-request and console-message data for supporting evidence; memory snapshot when heap behavior is in question.
 
 Backend:
 - **SQL performance** — read every new / changed query (including ORM-generated ones). Flag N+1 patterns, full table scans on hot paths, missing indexes on filtered/joined columns, unbounded result sets, queries inside loops, lock-holding transactions. When the project ships a way to surface query plans (\`EXPLAIN ANALYZE\` script, slow-query log, ORM logging), run it for the diff's hot queries.
@@ -85,7 +85,7 @@ Backend:
 - sql-performance
 - backend-latency`
     case "correctness":
-      return `E2E / integration tests via shell. API contract tests vs. tech-plan spec via shell. When contract tests exercise an HTTP surface in-browser, may drive \`chrome-devtools_*\` (\`navigate_page\`, \`evaluate_script\`, \`list_network_requests\`, \`handle_dialog\`).
+      return `Run the project's E2E / integration tests via shell. Run API contract tests against the tech-plan spec via shell. When a contract test exercises an HTTP surface in-browser, drive the chrome-devtools MCP instead.
 
 This angle now also owns:
 
@@ -99,13 +99,13 @@ This angle now also owns:
 - constitution-compliance
 - test-coverage`
     case "simplify":
-      return `Read-only review of the diff for simplification opportunities. No tools needed beyond file reads + grep + \`context7_query-docs\` for library lookups. Findings here are almost always WARNINGs, not BLOCKERs — call out unjustified complexity, but don't block on style preferences alone.
+      return `Read-only review of the diff for simplification opportunities. Tools: file reads + grep over the repo, plus the context7 MCP for library lookups. Findings here are almost always WARNINGs, not BLOCKERs — call out unjustified complexity, but don't block on style preferences alone.
 
 For every meaningful block of new code, ask:
 - **Abstraction.** Are there 2+ near-duplicate code paths in this diff (or between this diff and the rest of the repo) that should be a shared helper? Are there clusters of related primitives that want to be one type / one component / one function?
 - **Readability.** Are function bodies short and named for what they do? Are the names self-explanatory or do they require a comment to make sense? Are there comments that re-state what the code does instead of explaining a non-obvious WHY?
 - **Reuse.** Does the diff hand-roll something the rest of the codebase already implements? Grep for similar patterns elsewhere in the repo before flagging; if a near-equivalent exists, point at the file/line.
-- **Library substitution.** Does the diff hand-roll something a well-known library does (URL parsing, debouncing, date math, deep-equal, schema validation)? Check whether the project already has a dep that does it. Use \`context7_resolve-library-id\` + \`context7_query-docs\` to confirm a candidate library does what's needed before suggesting it.
+- **Library substitution.** Does the diff hand-roll something a well-known library does (URL parsing, debouncing, date math, deep-equal, schema validation)? Check whether the project already has a dep that does it. Use the context7 MCP to confirm a candidate library does what's needed before suggesting it.
 
 - abstraction-opportunities
 - readability

@@ -55,8 +55,8 @@ ${initialContext}
 # Your task
 1. **Discovery (only on a fresh project — no \`${projectContextPath}\` on the branch).**
    - Map the repo: tech stack, conventions, existing patterns, prior architectural decisions, out-of-scope notes.
-   - You MAY call \`context7_resolve-library-id\` + \`context7_query-docs\` to confirm framework versions / conventions.
-   - You MAY call \`linear_get_issue\` / \`linear_list_comments\` / \`linear_get_project\` / \`linear_get_milestone\` to pull upstream Linear context referenced from the ping.
+   - You MAY query the context7 MCP to confirm framework versions / conventions.
+   - You MAY query the Linear MCP to pull upstream Linear context referenced from the ping.
    - Write findings to \`${projectContextPath}\`. This file is long-lived across pipeline runs — update it in place if it exists.
 2. **PRD authoring.**
    - Read existing \`${prdPath}\` (if present) and \`${openQuestionsPath}\` (if present).

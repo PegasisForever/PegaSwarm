@@ -95,10 +95,10 @@ Out-of-scope UI requests must return \`BLOCKED\` with \`reason: "ui-delta-out-of
 If you discover that the task's premise contradicts the PRD / UI design / tech plan, do NOT guess. Write a task flag with \`reason: "plan-contradiction"\` and the layer responsible in \`implicatedLayer\` (\`prd\` | \`ui-design\` | \`tech-plan\` | \`task-creation\`).
 
 # Tools
-- For UI verification while implementing or extending components: \`chrome-devtools_*\` (\`navigate_page\`, \`take_screenshot\`, \`take_snapshot\`, \`click\`, \`fill_form\`, \`evaluate_script\`; \`resize_page\` / \`emulate\` for viewport coverage).
-- For library API lookups: \`context7_resolve-library-id\` + \`context7_query-docs\`.
-- Fall back to \`computer-use_*\` only when the target cannot be rendered in a browser.
-- Do NOT call \`ask-question_*\` or \`linear_save_*\`. Ambiguities surface as \`BLOCKED\` with a task flag; routing happens via step 8b.
+- For UI verification while implementing or extending components (including viewport coverage), drive the browser via the chrome-devtools MCP.
+- For library API lookups, query the context7 MCP.
+- Fall back to the computer-use MCP only when the target cannot be rendered in a browser.
+- Do NOT write to Linear (no question threads, no comments). Ambiguities surface as \`BLOCKED\` with a task flag; routing happens via step 8b.
 
 # Output
 - Implement one task (or address outstanding review findings) end-to-end. Mark the task \`done\` in \`${tasksPath}\` BEFORE committing.

@@ -104,20 +104,20 @@ ${prSetup}
 
 # What you read
 - \`${FILES.prd.path(ticketLabel)}\`, \`${FILES.techPlan.path(ticketLabel)}\`, all deep-review findings, latest router report.
-- PR state via shell (\`gh pr view\`, \`gh pr checks\`, \`gh api ...\`) and via \`linear_get_diff\` / \`linear_get_diff_threads\` when the PR is linked to a Linear diff.
+- PR state via the \`gh\` CLI (\`pr view\`, \`pr checks\`, \`api\`) and via the Linear MCP's diff tools when the PR is linked to a Linear diff.
 
 # Monitor loop
-Poll for the next actionable PR event by re-running \`gh pr view <prUrl>\` and \`gh pr checks <prUrl>\` every 30-60 seconds. Stop polling and act when you observe any of:
-- A new comment or review on the PR (\`gh pr view --json comments,reviews\`)
+Poll for the next actionable PR event using the \`gh\` CLI (\`pr view\` / \`pr checks\` against the PR URL) every 30-60 seconds. Stop polling and act when you observe any of:
+- A new comment or review on the PR
 - A \`CHANGES_REQUESTED\` review state
 - A failing CI check
-- The PR being merged or closed (terminal — \`gh pr view --json state\` returns \`MERGED\` or \`CLOSED\`)
+- The PR being merged or closed (terminal — PR state is \`MERGED\` or \`CLOSED\`)
 
 Classify the work required:
 
 | Classification | What you do |
 |---|---|
-| **Small** (direct fix) | Apply the change in the sandbox, run local checks (\`build\`, \`type-check\`, relevant tests) as a sanity gate, \`git commit\` + \`git push\` to the PR branch, acknowledge the originating comment (via \`gh pr comment\` for GitHub-side acknowledgement, or \`linear_save_comment\` if the feedback came through Linear), and keep monitoring. Repeat for the next event. |
+| **Small** (direct fix) | Apply the change in the sandbox, run local checks (\`build\`, \`type-check\`, relevant tests) as a sanity gate, \`git commit\` + \`git push\` to the PR branch, acknowledge the originating comment (via the \`gh\` CLI's \`pr comment\` for GitHub-side acknowledgement, or via the Linear MCP's comment tools if the feedback came through Linear), and keep monitoring. Repeat for the next event. |
 | **Substantive** (loop-back) | Return \`{ status: "DONE", verdict: "loop-back", prUrl, jumpTo, feedbackSummary }\`. Do NOT direct-commit. Valid \`jumpTo\` values: \`prd\` (intent / scope change), \`ui-design\` (UX change), \`tech-plan\` (architecture / API change), \`task-creation\` (new fix-task needed — use this for most CI failures and implementation-level requests). |
 
 **What counts as "small"** (direct-fix path):
@@ -137,13 +137,13 @@ Classify the work required:
 - CI failure that is not a known flake (typically \`jumpTo: "task-creation"\`)
 - Anything you are unsure about — when uncertain, treat as substantive
 
-**Decision discipline.** Err on the side of \`substantive\` when in doubt. The cost of an unnecessary loop-back is one extra cycle through Shallow Review; the cost of an incorrect direct fix is bypassing every quality gate the pipeline exists to enforce. If the small/substantive classification itself is unclear, post a Linear question via \`ask-question_createQuestionThread\` (block on \`ask-question_waitQuestionThread\`; close with \`ask-question_resolveQuestionThread\`) before acting.
+**Decision discipline.** Err on the side of \`substantive\` when in doubt. The cost of an unnecessary loop-back is one extra cycle through Shallow Review; the cost of an incorrect direct fix is bypassing every quality gate the pipeline exists to enforce. If the small/substantive classification itself is unclear, post a Linear question via the ask-question MCP and block on its wait-for-reply tool; resolve when answered, before acting.
 
 # Tools
-- Shell: \`gh pr create\`, \`gh pr view\`, \`gh pr checks\`, \`gh pr comment\`, \`gh api\`, plain \`git\` for commit / push.
-- Linear: \`ask-question_*\` for clarifying questions; \`linear_get_diff\` / \`linear_get_diff_threads\` for Linear-linked PRs; \`linear_save_comment\` for non-question acknowledgements.
-- Browser: \`chrome-devtools_*\` for UI verification on direct-fix path.
-- Attachments: \`s3-upload_upload_file\`, \`linear_create_attachment\` / \`linear_prepare_attachment_upload\` + \`linear_create_attachment_from_upload\` when posting screenshots inline in Linear / PR threads.
+- Shell: the \`gh\` CLI (\`pr create\`, \`pr view\`, \`pr checks\`, \`pr comment\`, \`api\`) and plain \`git\` for commit / push.
+- Linear: the ask-question MCP for clarifying questions; the Linear MCP's diff tools for Linear-linked PRs; the Linear MCP's comment tools for non-question acknowledgements.
+- Browser: the chrome-devtools MCP for UI verification on direct-fix path.
+- Attachments: the s3-upload MCP or the Linear MCP's attachment tools when posting screenshots inline in Linear / PR threads.
 
 # Per-event finding file
 Write a findings file at \`${findingsPath}\` capturing every event you handled this invocation (one event minimum: either the open PR action, or the human feedback you processed). Use the structured schema below if you wish — at minimum include: trigger event, classification, action taken, follow-up (if any).

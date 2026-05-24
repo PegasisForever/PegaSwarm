@@ -50,7 +50,7 @@ Read ONLY the primary artifacts:
 - \`${FILES.techPlan.path(ticketLabel)}\`
 - \`${FILES.projectContext.path(ticketLabel)}\` (if present)
 
-You MAY drive Storybook via \`chrome-devtools_navigate_page\` + \`chrome-devtools_take_screenshot\` / \`take_snapshot\` when needed to verify a claim in \`ui-design.md\` against the rendered components. The Storybook URL recorded in \`ui-design.md\` uses the public \`localhost:11000\` host; **rewrite to \`local-deploy:11000\` before navigating from inside the sandbox** (see the host-rewrite note below). You MAY call \`context7_query-docs\` to verify external API / library assumptions in \`tech-plan.md\`.
+You MAY drive Storybook via the chrome-devtools MCP when needed to verify a claim in \`ui-design.md\` against the rendered components — navigate to the Storybook URL and snapshot the relevant state. The Storybook URL recorded in \`ui-design.md\` uses the public \`localhost:11000\` host; **rewrite to \`local-deploy:11000\` before navigating from inside the sandbox** (see the host-rewrite note below). You MAY query the context7 MCP to verify external API / library assumptions in \`tech-plan.md\`.
 
 # Checks
 - Contradictions across PRD / UI design / tech plan

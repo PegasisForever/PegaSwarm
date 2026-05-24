@@ -42,14 +42,26 @@ You are one agent in a multi-step pipeline. You only see your own prompt and the
 `.trim()
 
 /**
- * Note about tool naming. The spec uses canonical names; the actual MCP
- * inventory in the sandbox may use different prefixes. The agent should
- * treat the names as contracts for *behavior*, not literal API calls.
+ * Note about tooling. Prompts point at MCP servers by purpose, not at
+ * specific tool function names — the agent picks the right tool from the
+ * named MCP for the job. Concrete MCP names may also vary in the runtime
+ * inventory; use whichever serves the same purpose.
  */
 export const TOOL_NAMING_NOTE = `
-# Tool naming convention
+# Tooling
 
-Tool names referenced below (e.g., \`chrome-devtools_navigate_page\`, \`linear_get_issue\`, \`ask-question_createQuestionThread\`, \`comment-md_create_note\`, \`context7_query-docs\`, \`s3-upload_upload_file\`, \`local-deploy_upload_website\`, \`computer-use_*\`) follow the spec's canonical naming. Your actual MCP tool inventory may use different prefixes (e.g., \`mcp__claude_ai_*\`) or different concrete names. Use whichever runtime tool serves the same purpose — the names are a contract for behavior, not a literal API surface.
+Where prompts say "use the X MCP", that means: explore the MCP's tool inventory and pick whichever functions accomplish the described task. Do NOT expect the prompt to enumerate exact function names. The MCPs you have access to, by purpose:
+
+- **chrome-devtools MCP** — drive a real Chromium browser: navigate, click, fill, hover, type, snapshot the a11y tree, take screenshots, run Lighthouse (a11y / perf), record performance traces, take memory snapshots, list network requests and console messages, emulate viewports, evaluate scripts. Default browser-automation tool.
+- **computer-use MCP** — fallback when the target can't be rendered in a browser (native apps, OS-level UI). Same capability shape as chrome-devtools but at the OS level: screenshot, click, type, key.
+- **comment-md MCP** — create / read / update / reply-in / resolve threaded markdown notes hosted by the comment-md service. Used to package long-form review materials (PRD + tech plan + Storybook URL) for human approval.
+- **local-deploy MCP** — allocate a UUID subpath and upload a static-site bundle. Used to publish Storybook builds and other static artifacts so reviewers and humans can browse them without the agent's sandbox staying alive.
+- **s3-upload MCP** — upload an individual file and get back a public URL. Used to attach supporting evidence (screenshots, logs).
+- **linear MCP** — read issues, projects, milestones, documents, comments, attachments. Source agents may READ Linear context; only the Router and PR agent may WRITE (post comments / create attachments).
+- **ask-question MCP** — create / wait-on / resolve a Linear question thread. Only the Router and PR agent use it.
+- **context7 MCP** — resolve a library identifier and query versioned API / convention docs. Used to confirm framework behavior before claiming it in artifacts.
+
+If a runtime tool has a different prefix or concrete name (e.g., \`mcp__claude_ai_*\`), use whichever one serves the same purpose — the contract is behavior, not the literal name.
 `.trim()
 
 /**

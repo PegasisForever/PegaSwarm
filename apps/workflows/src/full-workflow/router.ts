@@ -59,19 +59,19 @@ export function buildRouterModeAPrompt(args: {
 - \`${FILES.prd.path(ticketLabel)}\`, \`${FILES.uiDesign.path(ticketLabel)}\`, \`${FILES.techPlan.path(ticketLabel)}\`, \`${FILES.projectContext.path(ticketLabel)}\` (if present)
 - The full codebase (you are permitted to explore freely)
 - Any \`logs/\` entries you need (routing-authority privilege; pure reviewers cannot but you can)
-- You MAY consult \`linear_get_issue\` / \`linear_list_comments\` / \`linear_get_project\` / \`linear_get_milestone\` / \`linear_get_document\` when artifacts reference Linear entities.
+- You MAY consult the Linear MCP when artifacts reference Linear entities.
 
 # Behavior
 1. Read all \`open\` questions plus the surrounding artifacts.
 2. **Deduplication.** If two or more open questions ask substantively the same thing, pick one as canonical and mark the others \`status: duplicate\` with a \`**Duplicate of:** Q-XYZ\` pointer.
-3. **Codebase self-resolution.** For each remaining \`open\` question, attempt to answer by reading existing code. You MAY consult \`context7_resolve-library-id\` + \`context7_query-docs\` for external-library behavior. If determinable, update the entry in place: set \`status: resolved-from-codebase\` and append an \`**Answer:**\` block citing the evidence.
+3. **Codebase self-resolution.** For each remaining \`open\` question, attempt to answer by reading existing code. You MAY consult the context7 MCP for external-library behavior. If determinable, update the entry in place: set \`status: resolved-from-codebase\` and append an \`**Answer:**\` block citing the evidence.
 4. **If zero questions remain unresolved after steps 2 + 3** (everything was a duplicate or self-resolved), SKIP steps 5-7. Write your router report noting the resolutions, then jump to step 8.
 5. Consolidate the remaining unresolved questions into a SINGLE Linear thread:
-   - Post via \`ask-question_createQuestionThread\` with proper context and codebase pointers so the human can answer with minimal back-and-forth.
-   - You MAY attach supporting artifacts via \`s3-upload_upload_file\` (or \`local-deploy_allocate_subpath\` + \`local-deploy_upload_website\` for a static-site snapshot), or \`linear_create_attachment\` / \`linear_prepare_attachment_upload\` + \`linear_create_attachment_from_upload\` when attaching directly to a Linear entity.
-   - Block on \`ask-question_waitQuestionThread\` until the human responds.
+   - Post via the ask-question MCP with proper context and codebase pointers so the human can answer with minimal back-and-forth.
+   - You MAY attach supporting artifacts via the s3-upload MCP, the local-deploy MCP (for a static-site snapshot), or the Linear MCP's attachment tools — whichever fits the artifact type.
+   - Block on the ask-question MCP's wait-for-reply tool until the human responds.
 6. For each remaining entry, update in place: set \`status: answered\` and append the human's answer.
-7. Close the Linear thread via \`ask-question_resolveQuestionThread\` with a decision summary.
+7. Close the Linear thread via the ask-question MCP with a decision summary.
 8. **Do NOT transition any question to \`incorporated\`** — that is the source agent's job on re-run.
 9. Write your router report to \`${findingsPath}\` (see schema). Commit and push everything.
 10. Return JSON: \`status: DONE\`, \`verdict: "loop-back"\`, \`jumpTo\` set to the **earliest source step** that has at least one entry now in \`answered\` or \`resolved-from-codebase\` status. The \`source\` field of each entry is one of three canonical strings; map directly:
@@ -180,14 +180,14 @@ Steps 4 (Consistency Reviewer) and 5 (UI Reviewer) have both produced findings o
    When any reversal is detected, write a \`## Position changes vs. prior iterations\` section in your router report (schema below). Persistent oscillation (≥ 3 reversals on the same point, or ≥ 3 loop-backs to the same layer for the same root cause) should bias you toward returning \`status: BLOCKED\` so the orchestrator escalates via Router Mode C, rather than continuing the loop.
 3. **Approval-required decision.** Decide whether human approval is required before proceeding to step 7:
    - **Approval required** (default for material changes) → run the inline human-approval gate (step 4 below) before returning the verdict.
-   - **Skip approval** (only for small changes — copy fixes, isolated typo corrections, minor wording shifts that don't change scope) → skip the gate; justification recorded in the router report; post a Linear FYI via \`linear_save_comment\` and return \`verdict: proceed\` immediately.
+   - **Skip approval** (only for small changes — copy fixes, isolated typo corrections, minor wording shifts that don't change scope) → skip the gate; justification recorded in the router report; post a Linear FYI and return \`verdict: proceed\` immediately.
 4. **Inline human-approval gate** (only when approval is required). Runs BEFORE returning the final verdict:
-   a. Create a markdown note via \`comment-md_create_note\` containing the PRD, the UI design summary, the **long-living Storybook URL** (read it from the \`## Storybook URL\` section of \`${FILES.uiDesign.path(ticketLabel)}\` — the UI Design agent published it via \`local-deploy_upload_website\` and the URL survives that agent's sandbox shutdown), the tech plan, and your own router report. Commit the note URL into the router report at \`${findingsPath}\`.
-   b. Post a Linear question via \`ask-question_createQuestionThread\` linking to the note. Invite the human to reply with an approval keyword (\`approve\` / \`ok\` / \`lgtm\` / \`ship\`) or describe the changes needed for a loop-back.
-   c. Block on \`ask-question_waitQuestionThread\` until the human replies.
-   d. **Approval path.** If the reply contains an approval keyword, resolve any open threads on the note via \`comment-md_resolve_thread\`, close the Linear question via \`ask-question_resolveQuestionThread\` with a decision summary, and return \`verdict: proceed\`.
-   e. **Change-request path.** If the reply requests changes, parse the implicated layer and emit \`verdict: loop-back\` with \`jumpTo\` accordingly (default to \`prd\` if ambiguous). Close the Linear thread with a decision summary via \`ask-question_resolveQuestionThread\`; leave the comment-md note in place for the next iteration to update.
-   f. **Inline note comments.** While the Linear question is open, the human may leave inline comments on the note. Read them via \`comment-md_list_comments\`, optionally reply via \`comment-md_reply_to_thread\` for clarification, and fold them into your routing context. Resolve any threads addressed by the eventual decision via \`comment-md_resolve_thread\` before returning.
+   a. Create a markdown note via the comment-md MCP containing the PRD, the UI design summary, the **long-living Storybook URL** (read it from the \`## Storybook URL\` section of \`${FILES.uiDesign.path(ticketLabel)}\` — the UI Design agent published it via the local-deploy MCP and the URL survives that agent's sandbox shutdown), the tech plan, and your own router report. Commit the note URL into the router report at \`${findingsPath}\`.
+   b. Post a Linear question via the ask-question MCP linking to the note. Invite the human to reply with an approval keyword (\`approve\` / \`ok\` / \`lgtm\` / \`ship\`) or describe the changes needed for a loop-back.
+   c. Block on the ask-question MCP's wait-for-reply tool until the human replies.
+   d. **Approval path.** If the reply contains an approval keyword, resolve any open threads on the note (comment-md MCP), close the Linear question via the ask-question MCP with a decision summary, and return \`verdict: proceed\`.
+   e. **Change-request path.** If the reply requests changes, parse the implicated layer and emit \`verdict: loop-back\` with \`jumpTo\` accordingly (default to \`prd\` if ambiguous). Close the Linear thread with a decision summary; leave the comment-md note in place for the next iteration to update.
+   f. **Inline note comments.** While the Linear question is open, the human may leave inline comments on the note. Use the comment-md MCP (list / reply / resolve) to read them, optionally reply for clarification, fold them into your routing context, and resolve any threads addressed by the eventual decision before returning.
 5. Write your router report to \`${findingsPath}\`. Commit and push everything.
 
 ${FINDINGS_FILE_SCHEMA}
@@ -363,13 +363,13 @@ ${contextBlob}
 - Everything you need to write an accurate summary for the human: planning artifacts, recent findings, recent \`logs/\` entries. You have routing-authority privilege to read all logs.
 
 # Behavior
-1. Post a progress summary + the failure to Linear via \`ask-question_createQuestionThread\`. Include enough context that the human can decide what to do. You MAY attach supporting artifacts using \`s3-upload_upload_file\`, \`local-deploy_upload_website\`, or \`linear_create_attachment\`.
+1. Post a progress summary + the failure to Linear via the ask-question MCP. Include enough context that the human can decide what to do. You MAY attach supporting artifacts via the s3-upload MCP, the local-deploy MCP, or the Linear MCP's attachment tools — whichever fits the artifact type.
 2. Ask the human what to do. Suggest concrete options:
    - **raise the iteration cap and continue** — pick a sensible \`additionalIterations\` value.
    - **abort** — give up; the human will take manual control.
    - **loop back** — restart at a specific step.
-3. Block on \`ask-question_waitQuestionThread\` until the human replies.
-4. Parse the reply and emit the appropriate \`action\`. Close the Linear thread via \`ask-question_resolveQuestionThread\` with a decision summary.
+3. Block on the ask-question MCP's wait-for-reply tool until the human replies.
+4. Parse the reply and emit the appropriate \`action\`. Close the Linear thread via the ask-question MCP with a decision summary.
 5. Write your escalation report to \`${findingsPath}\`. Commit and push.
 
 # Output mapping

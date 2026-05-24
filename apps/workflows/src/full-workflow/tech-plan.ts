@@ -77,7 +77,7 @@ ${initialContext}
 # Your task
 1. Read \`${FILES.prd.path(ticketLabel)}\`, \`${FILES.uiDesign.path(ticketLabel)}\`, every component file touched in step 2, and \`${openQuestionsPath}\`.
 2. Write / update \`${FILES.techPlan.path(ticketLabel)}\` using the template below. Return \`NO_OP\` only if no edits are needed AND no incorporation work is pending for you.
-3. You MAY call \`context7_resolve-library-id\` + \`context7_query-docs\` for library APIs, integration patterns, and version-specific behavior referenced in the plan.
+3. You MAY query the context7 MCP for library APIs, integration patterns, and version-specific behavior referenced in the plan.
 4. Run incorporation duty (below) for any of your own answered questions.
 5. git commit and push.
 6. **Aggregate open-questions state** (mandatory). After all edits, read \`${openQuestionsPath}\` and return the aggregate state in \`openQuestionsState\`:

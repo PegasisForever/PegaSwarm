@@ -91,9 +91,9 @@ Task agent returned \`DONE\` for task \`${taskId}\`${discoveredTaskIds.length ? 
 | dep-manifest | If manifest files changed, list new deps (caller will surface for human judgment) |
 
 **Tools.**
-- Mechanical checks execute through the shell (the project's \`yarn\` / \`pnpm\` / \`cargo\` scripts, \`gitleaks\` or equivalent, manifest diff via \`git diff\`).
-- UI smoke checks of the new diff, when the diff touches rendered UI, drive the running app via \`chrome-devtools_*\` (\`navigate_page\`, \`take_screenshot\`, \`evaluate_script\`, \`list_console_messages\`).
-- Do NOT call \`ask-question_*\` or \`linear_save_*\`.
+- Mechanical checks execute through the shell (the project's \`yarn\` / \`pnpm\` / \`cargo\` scripts, the project's secrets scanner (e.g., \`gitleaks\`) or equivalent, manifest diff via \`git diff\`).
+- UI smoke checks of the new diff, when the diff touches rendered UI, drive the running app via the chrome-devtools MCP (including reading console messages).
+- Do NOT write to Linear (no question threads, no comments).
 
 # Adversarial qualitative review
 Apply the adversarial review rules. Classify findings as BLOCKER or WARNING. Zero findings requires explicit justification.

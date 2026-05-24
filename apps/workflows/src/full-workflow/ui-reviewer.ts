@@ -46,7 +46,7 @@ export function buildUiReviewerPrompt(args: {
 Read ONLY the primary artifacts:
 - \`${FILES.uiDesign.path(ticketLabel)}\`
 - Component source files (locate via the project's typical conventions — \`src/components/\`, \`packages/ui/\`, etc. — and from imports referenced in \`ui-design.md\`)
-- **Storybook (long-living deploy).** The UI Design agent at step 2 published a static Storybook bundle via \`local-deploy_upload_website\` and recorded the URL in the \`## Storybook URL\` section of \`${FILES.uiDesign.path(ticketLabel)}\`. Read that URL, **rewrite \`localhost:11000\` → \`local-deploy:11000\` before navigating** (see the host-rewrite note below), then drive it via \`chrome-devtools_navigate_page\`. Do NOT start a local Storybook dev server — the deployed URL is what you review against. If the URL section is missing or empty, treat that as a missing prerequisite: return a BLOCKER finding indicating the UI Design agent failed to publish.
+- **Storybook (long-living deploy).** The UI Design agent at step 2 published a static Storybook bundle via the local-deploy MCP and recorded the URL in the \`## Storybook URL\` section of \`${FILES.uiDesign.path(ticketLabel)}\`. Read that URL, **rewrite \`localhost:11000\` → \`local-deploy:11000\` before navigating** (see the host-rewrite note below), then drive it via the chrome-devtools MCP. Do NOT start a local Storybook dev server — the deployed URL is what you review against. If the URL section is missing or empty, treat that as a missing prerequisite: return a BLOCKER finding indicating the UI Design agent failed to publish.
 
 # Mechanical checks (any failure auto-fails the review)
 | Check name | What it asserts |
@@ -60,15 +60,15 @@ Read ONLY the primary artifacts:
 
 **Tools.**
 - Static-analysis checks (token purity, anti-pattern source scan, state-story presence) use file reads + grep over the component source.
-- Runtime checks against the running Storybook drive the browser via \`chrome-devtools_*\`: \`navigate_page\` + \`take_screenshot\` / \`take_snapshot\` to capture each state, \`evaluate_script\` for measurements (computed styles for contrast, \`getBoundingClientRect\` for touch targets), \`lighthouse_audit\` (accessibility category) for an independent contrast / a11y pass, \`resize_page\` + \`emulate\` to cover viewports.
+- Runtime checks against the running Storybook drive the browser via the chrome-devtools MCP: snapshot each state, evaluate computed styles for contrast and bounding rects for touch targets, run Lighthouse (accessibility category) for an independent contrast / a11y pass, and use viewport emulation to cover multiple viewports.
 
 Return the per-check status in \`mechanicalChecks\` (every entry must be \`pass\`, \`fail\`, or \`skip\`).
 
 # LLM critique track (isolated from detector results)
-Run a Nielsen-style heuristics walkthrough on screenshots. Score each heuristic 0–4. Keep this track isolated from the mechanical-check results until final synthesis inside this agentRun. Drive it from \`chrome-devtools_take_screenshot\` / \`take_snapshot\` over the same Storybook session.
+Run a Nielsen-style heuristics walkthrough on screenshots. Score each heuristic 0–4. Keep this track isolated from the mechanical-check results until final synthesis inside this agentRun. Drive it via the chrome-devtools MCP — capture screenshots/snapshots over the same Storybook session.
 
 # Optional
-Persona walkthroughs (5 fixed archetypes) as scripted browser sessions using \`chrome-devtools_click\`, \`fill\`, \`fill_form\`, \`type_text\`, \`press_key\`, \`hover\`, \`wait_for\`.
+Persona walkthroughs (5 fixed archetypes) as scripted browser sessions driven through the chrome-devtools MCP.
 
 # Output
 Write findings to \`${findingsPath}\` using the schema below. Return JSON with \`verdict\`, \`mechanicalChecks\`, \`findingsPath\`.

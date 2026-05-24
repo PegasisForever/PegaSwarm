@@ -52,8 +52,8 @@ ${isLoopBack ? "This is a re-entry after loop-back. Read the existing tasks.md a
 - Existing \`${tasksPath}\` (if any) — merge rather than overwrite.
 
 # Tools
-- You MAY call \`context7_resolve-library-id\` + \`context7_query-docs\` when drafting \`context\` excerpts that depend on external library APIs.
-- Do NOT call \`chrome-devtools_*\`, \`ask-question_*\`, or \`linear_save_*\`. This agent only reads existing artifacts and writes \`tasks.md\`.
+- You MAY query the context7 MCP when drafting \`context\` excerpts that depend on external library APIs.
+- Do NOT drive a browser, post questions to Linear, or write to Linear in any form. This agent only reads existing artifacts and writes \`tasks.md\`.
 
 # Task entry shape (mandatory; write to \`${tasksPath}\`)
 
