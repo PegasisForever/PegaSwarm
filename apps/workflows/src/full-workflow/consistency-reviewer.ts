@@ -9,6 +9,7 @@ import {
   ADVERSARIAL_REVIEW_RULES,
   agentExecutionLogRules,
   FINDINGS_FILE_SCHEMA,
+  LOCAL_DEPLOY_HOST_REWRITE_NOTE,
   PURE_REVIEWER_DISCIPLINE,
   PIPELINE_OVERVIEW,
   STATUS_RULES,
@@ -49,7 +50,7 @@ Read ONLY the primary artifacts:
 - \`${FILES.techPlan.path(ticketLabel)}\`
 - \`${FILES.projectContext.path(ticketLabel)}\` (if present)
 
-You MAY drive Storybook via \`chrome-devtools_navigate_page\` + \`chrome-devtools_take_screenshot\` / \`take_snapshot\` when needed to verify a claim in \`ui-design.md\` against the rendered components. You MAY call \`context7_query-docs\` to verify external API / library assumptions in \`tech-plan.md\`.
+You MAY drive Storybook via \`chrome-devtools_navigate_page\` + \`chrome-devtools_take_screenshot\` / \`take_snapshot\` when needed to verify a claim in \`ui-design.md\` against the rendered components. The Storybook URL recorded in \`ui-design.md\` uses the public \`localhost:11000\` host; **rewrite to \`local-deploy:11000\` before navigating from inside the sandbox** (see the host-rewrite note below). You MAY call \`context7_query-docs\` to verify external API / library assumptions in \`tech-plan.md\`.
 
 # Checks
 - Contradictions across PRD / UI design / tech plan
@@ -74,6 +75,8 @@ ${FINDINGS_FILE_SCHEMA}
 ${PIPELINE_OVERVIEW}
 
 ${TOOL_NAMING_NOTE}
+
+${LOCAL_DEPLOY_HOST_REWRITE_NOTE}
 
 ${STATUS_RULES}
 

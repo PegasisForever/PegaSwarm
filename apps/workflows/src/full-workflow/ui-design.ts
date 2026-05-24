@@ -8,6 +8,7 @@ import type { AgentRunContext } from "./context.ts"
 import {
   agentExecutionLogRules,
   FILE_LIFECYCLE_NOTE,
+  LOCAL_DEPLOY_HOST_REWRITE_NOTE,
   OPEN_QUESTIONS_SOURCE_AGENT_RULES,
   PIPELINE_OVERVIEW,
   STATUS_RULES,
@@ -70,7 +71,7 @@ ${initialContext}
    b. **Publish a long-living Storybook deploy** once the design is settled. The Step 5 UI Reviewer and the Step 6 Router's human-approval gate need a URL that survives this agentRun's sandbox shutdown — a \`localhost:6006\` URL would die with you. Three steps:
       i. Allocate a stable subpath via \`local-deploy_allocate_subpath\` (e.g., suggest something like \`storybook/${ticketLabel}-iter-${iteration}\`). Capture the returned subpath.
       ii. Build the static Storybook bundle. Check \`package.json\` scripts — typically \`yarn build-storybook\` / \`npm run build-storybook\` / \`pnpm build-storybook\`. Default output directory is \`./storybook-static/\` (confirm in the script's output).
-      iii. Upload the built bundle via \`local-deploy_upload_website\` pointing at the subpath you allocated. The tool returns a long-living URL. **Save that URL to the \`## Storybook URL\` section of \`${FILES.uiDesign.path(ticketLabel)}\` verbatim** — that's how the downstream reviewer and router find it. If publishing fails, return \`BLOCKED\` with a clear reason; do not proceed without a published Storybook.
+      iii. Upload the built bundle via \`local-deploy_upload_website\` pointing at the subpath you allocated. The tool returns a long-living URL of the form \`http://localhost:11000/<uuid>\`. **Save that URL to the \`## Storybook URL\` section of \`${FILES.uiDesign.path(ticketLabel)}\` verbatim** — \`localhost:11000\` is the public address for the human reviewer, so do not edit it in the artifact. If you sanity-check the upload from inside this sandbox (curl, fetch, chrome-devtools), rewrite the host to \`local-deploy:11000\` first (see the host-rewrite note below). If publishing fails, return \`BLOCKED\` with a clear reason; do not proceed without a published Storybook.
 
 5. Write or update \`${FILES.uiDesign.path(ticketLabel)}\` (design notes only — actual UI lives in component source you also commit) using the template below. The \`## Storybook URL\` section MUST contain the URL from step 4.b.iii. For every interactive component touched, ship the required state stories: \`default\`, \`hover\`, \`focus\`, \`active\`, \`disabled\`, \`loading\`, \`error\`, \`empty\`. The Step 5 UI Reviewer will auto-fail if any are missing.
 6. Run incorporation duty (below) for any of your own answered questions.
@@ -89,6 +90,8 @@ ${FILE_LIFECYCLE_NOTE}
 ${PIPELINE_OVERVIEW}
 
 ${TOOL_NAMING_NOTE}
+
+${LOCAL_DEPLOY_HOST_REWRITE_NOTE}
 
 ${STATUS_RULES}
 

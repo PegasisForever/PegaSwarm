@@ -52,6 +52,29 @@ export const TOOL_NAMING_NOTE = `
 Tool names referenced below (e.g., \`chrome-devtools_navigate_page\`, \`linear_get_issue\`, \`ask-question_createQuestionThread\`, \`comment-md_create_note\`, \`context7_query-docs\`, \`s3-upload_upload_file\`, \`local-deploy_upload_website\`, \`computer-use_*\`) follow the spec's canonical naming. Your actual MCP tool inventory may use different prefixes (e.g., \`mcp__claude_ai_*\`) or different concrete names. Use whichever runtime tool serves the same purpose — the names are a contract for behavior, not a literal API surface.
 `.trim()
 
+/**
+ * Note about local-deploy URL rewriting. The URL returned by
+ * \`local-deploy_upload_website\` and committed to artifacts (\`ui-design.md\`,
+ * comment-md notes, Linear threads) is the *public* address intended for the
+ * human approver. From inside a worker container the public host is not
+ * reachable; agents must rewrite to the docker-network alias before fetching.
+ */
+export const LOCAL_DEPLOY_HOST_REWRITE_NOTE = `
+# Local-deploy URL rewriting (read before navigating to any \`localhost:11000/...\` link)
+
+URLs returned by \`local-deploy_upload_website\` look like \`http://localhost:11000/<uuid>\`. That host is the **public address** for the human approver — keep it verbatim in committed artifacts (\`ui-design.md\`, comment-md notes, Linear comments, finding files, etc.).
+
+But \`localhost:11000\` is **not reachable from inside your worker container**. Before you navigate, curl, or otherwise fetch one of these URLs from inside the sandbox, rewrite the host to the docker-network alias:
+
+| Use in artifacts (verbatim) | Fetch from inside the sandbox |
+|---|---|
+| \`http://localhost:11000/<uuid>/...\` | \`http://local-deploy:11000/<uuid>/...\` |
+
+Path, query, and UUID stay identical — only the hostname (and the implicit port stays \`11000\`) changes. The same rewrite applies to other compose-network services if you see \`localhost\` URLs returned by their MCP tools (e.g., \`comment-md\` at \`localhost:3210\` → \`comment-md:3210\`).
+
+Never edit a stored URL in an artifact to use the docker hostname — the human won't be able to open \`http://local-deploy:11000/...\` from their browser. Rewrite only when fetching from inside the sandbox; persist the public form.
+`.trim()
+
 export const STATUS_RULES = `
 # Status field & commit-and-push rule
 
