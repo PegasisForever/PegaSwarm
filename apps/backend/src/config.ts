@@ -27,6 +27,17 @@ export const gitUserName = requireEnv("GIT_USER_NAME")
 
 export const workflowsUrl = requireEnv("WORKFLOWS_URL")
 export const logsDrainUrl = requireEnv("LOGS_DRAIN_URL")
+/**
+ * Public-facing logs-drain origin used in user-visible URLs (e.g., the
+ * Linear status text links the step name to `<base>/logs/<hookToken>`).
+ * Distinct from `LOGS_DRAIN_URL` (the inside-docker-network address used by
+ * the backend to POST log lines). Defaults to `http://localhost:12000`,
+ * which is what docker-compose exposes on the host in dev.
+ */
+export const logsDrainPublicUrl = readEnv(
+  "LOGS_DRAIN_PUBLIC_URL",
+  "http://localhost:12000",
+)!
 
 export const agentImage = readEnv(
   "AGENT_IMAGE",

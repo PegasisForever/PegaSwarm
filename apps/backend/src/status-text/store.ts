@@ -1,8 +1,10 @@
+import { logsDrainPublicUrl } from "../config.ts"
 import { formatAgentRunStatus } from "./format.ts"
-import type {
-  AgentRunEntry,
-  StatusMessageState,
-  StatusPublishTarget,
+import {
+  LATEST_TEXTS_LIMIT,
+  type AgentRunEntry,
+  type StatusMessageState,
+  type StatusPublishTarget,
 } from "./types.ts"
 
 export class StatusTextStore {
@@ -32,14 +34,22 @@ export class StatusTextStore {
     const located = this.findRun(hookToken)
     if (!located || located.run.status !== "running") return null
 
-    located.run.latestText = text
+    const existing = located.run.latestTexts ?? []
+    const next = [...existing, text]
+    if (next.length > LATEST_TEXTS_LIMIT) {
+      next.splice(0, next.length - LATEST_TEXTS_LIMIT)
+    }
+    located.run.latestTexts = next
     return this.toPublishTarget(located.messageId, located.message, now)
   }
 
   hasRunningText(hookToken: string): boolean {
     const located = this.findRun(hookToken)
     if (!located || located.run.status !== "running") return false
-    return located.run.latestText !== undefined
+    return (
+      located.run.latestTexts !== undefined &&
+      located.run.latestTexts.length > 0
+    )
   }
 
   completeRun(hookToken: string, now = Date.now()): StatusPublishTarget | null {
@@ -48,7 +58,7 @@ export class StatusTextStore {
 
     located.run.status = "completed"
     located.run.completedAt = now
-    delete located.run.latestText
+    delete located.run.latestTexts
 
     return this.toPublishTarget(located.messageId, located.message, now)
   }
@@ -76,7 +86,7 @@ export class StatusTextStore {
     located.run.status = "failed"
     located.run.completedAt = now
     located.run.error = error
-    delete located.run.latestText
+    delete located.run.latestTexts
 
     return this.toPublishTarget(located.messageId, located.message, now)
   }
@@ -137,7 +147,10 @@ export class StatusTextStore {
     return {
       messageId,
       linearThreadId: message.linearThreadId,
-      content: formatAgentRunStatus(message.runs, now),
+      content: formatAgentRunStatus(message.runs, {
+        now,
+        logsDrainPublicUrl,
+      }),
     }
   }
 }

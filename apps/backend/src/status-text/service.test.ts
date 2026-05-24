@@ -70,7 +70,7 @@ describe("AgentRunStatusService running-text throttle", () => {
     await flushMicrotasks()
 
     expect(publishCount() - baseline).toBe(1)
-    expect(publishedContents().at(-1)).toContain("> *Drafting*")
+    expect(publishedContents().at(-1)).toContain("> Drafting")
   })
 
   it("holds an update inside the cool-down and flushes at the boundary", async () => {
@@ -89,13 +89,13 @@ describe("AgentRunStatusService running-text throttle", () => {
     service.updateAgentRunText(hookToken, "At T15")
     await flushMicrotasks()
     expect(publishCount() - baseline).toBe(1)
-    expect(publishedContents().at(-1)).toContain("> *At T0*")
+    expect(publishedContents().at(-1)).toContain("> At T0")
 
     // T30: cool-down boundary — pending publish fires with the latest data.
     vi.advanceTimersByTime(15_000)
     await flushMicrotasks()
     expect(publishCount() - baseline).toBe(2)
-    expect(publishedContents().at(-1)).toContain("> *At T15*")
+    expect(publishedContents().at(-1)).toContain("> At T15")
   })
 
   it("coalesces multiple in-window updates into a single trailing publish", async () => {
@@ -119,11 +119,12 @@ describe("AgentRunStatusService running-text throttle", () => {
     await flushMicrotasks()
     expect(publishCount() - baseline).toBe(1)
 
-    // T30: single trailing flush with the latest in-window data.
+    // T30: single trailing flush with the latest in-window data. The quote
+    // block now keeps the last 3 lines, so T10/T15/T25 all show up.
     vi.advanceTimersByTime(5_000)
     await flushMicrotasks()
     expect(publishCount() - baseline).toBe(2)
-    expect(publishedContents().at(-1)).toContain("> *At T25*")
+    expect(publishedContents().at(-1)).toContain("> At T25")
   })
 
   it("publishes immediately when an update arrives after the cool-down with no pending timer", async () => {
@@ -141,7 +142,7 @@ describe("AgentRunStatusService running-text throttle", () => {
     service.updateAgentRunText(hookToken, "At T40")
     await flushMicrotasks()
     expect(publishCount() - baseline).toBe(2)
-    expect(publishedContents().at(-1)).toContain("> *At T40*")
+    expect(publishedContents().at(-1)).toContain("> At T40")
   })
 
   it("does not re-publish after a trailing flush if no further updates arrive", async () => {
