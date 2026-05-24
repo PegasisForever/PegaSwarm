@@ -9,6 +9,7 @@ import {
   ADVERSARIAL_REVIEW_RULES,
   agentExecutionLogRules,
   FINDINGS_FILE_SCHEMA,
+  MECHANICAL_DEFINITION_OF_DONE,
   PIPELINE_OVERVIEW,
   STATUS_RULES,
   TOOL_NAMING_NOTE,
@@ -59,17 +60,31 @@ export type ShallowReviewResult = z.infer<typeof shallowReviewResultSchema>
 export function buildShallowReviewPostDonePrompt(args: {
   ticketLabel: string
   iteration: number
-  taskId: string
+  /**
+   * One entry per Task agent in the just-completed batch. Length 1 in the
+   * single-task case; length ≤ N (workflow's parallelism cap) when the
+   * implementation loop fanned out parallel Task agents.
+   */
+  taskIds: string[]
   discoveredTaskIds: string[]
   seq: number
 }): string {
-  const { ticketLabel, iteration, taskId, discoveredTaskIds, seq } = args
+  const { ticketLabel, iteration, taskIds, discoveredTaskIds, seq } = args
   const findingsPath = FILES.implShallowReviewFindings.path(ticketLabel, iteration)
+  const batchSummary =
+    taskIds.length === 1
+      ? `task \`${taskIds[0]}\``
+      : `${taskIds.length} parallel tasks: ${taskIds.map((id) => `\`${id}\``).join(", ")}`
 
   return `You are the **Step 8b Shallow Review agent (post-DONE mode)** for ticket ${ticketLabel} (implementation iteration ${iteration}).
 
 # Trigger
-Task agent returned \`DONE\` for task \`${taskId}\`${discoveredTaskIds.length ? ` (and appended discovered tasks: ${discoveredTaskIds.join(", ")})` : ""}. You are a hybrid: you BOTH review the diff AND act as the routing authority for the implementation loop. The pure-reviewer independence rule does NOT apply to you — you read prior iteration findings to detect oscillation.
+Task agent(s) returned \`DONE\` for ${batchSummary}${discoveredTaskIds.length ? ` (and appended discovered tasks: ${discoveredTaskIds.join(", ")})` : ""}. You are a hybrid: you BOTH review the merged diff AND act as the routing authority for the implementation loop. The pure-reviewer independence rule does NOT apply to you — you read prior iteration findings to detect oscillation.
+
+${taskIds.length > 1 ? `# Parallel-batch review
+This batch ran ${taskIds.length} Task agents concurrently; their branches have already been merged onto HEAD. Review the combined diff. Pay specific attention to interactions BETWEEN the parallel tasks: a function one task added that another task uses, a shared CSS module both touched, a type that one task changed and another consumes. The merge plumbing only checks for textual conflicts — semantic interaction bugs are exactly what this review is for. If a finding implicates the interaction (not a single task's diff in isolation), name both task IDs in the finding.
+
+` : ""}
 
 # What you read
 - The just-completed task entry in \`${FILES.tasks.path(ticketLabel)}\`.
@@ -120,6 +135,8 @@ All returns use \`status: DONE\` (you're the routing authority; \`BLOCKED\` is f
 - Always include \`mechanicalChecks\` in the JSON return (every check named above must appear, with \`pass\` / \`fail\` / \`skip\`).
 - git commit and push the findings file.
 
+${MECHANICAL_DEFINITION_OF_DONE}
+
 ${FINDINGS_FILE_SCHEMA}
 
 ${ADVERSARIAL_REVIEW_RULES}
@@ -137,11 +154,11 @@ ${agentExecutionLogRules({ ticketLabel, seq, agentName: `step-8b-shallow-review-
 export async function runShallowReviewPostDone(args: {
   ctx: AgentRunContext
   iteration: number
-  taskId: string
+  taskIds: string[]
   discoveredTaskIds: string[]
 }): Promise<RunAgentWithHookResult<ShallowReviewResult>> {
   "use workflow"
-  const { ctx, iteration, taskId, discoveredTaskIds } = args
+  const { ctx, iteration, taskIds, discoveredTaskIds } = args
   return runAgentWithHook<ShallowReviewResult>({
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
@@ -151,7 +168,7 @@ export async function runShallowReviewPostDone(args: {
     prompt: buildShallowReviewPostDonePrompt({
       ticketLabel: ctx.ticketLabel,
       iteration,
-      taskId,
+      taskIds,
       discoveredTaskIds,
       seq: ctx.logSeq,
     }),

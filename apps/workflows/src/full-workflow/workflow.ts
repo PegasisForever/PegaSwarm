@@ -23,7 +23,10 @@ import {
   runShallowReviewPostDone,
 } from "./shallow-review.ts"
 import { runTaskAgent } from "./task.ts"
-import { runTaskCreationAgent } from "./task-creation.ts"
+import {
+  runTaskCreationAgent,
+  type TaskEntry,
+} from "./task-creation.ts"
 import { runTechPlanAgent } from "./tech-plan.ts"
 import { runUiDesignAgent } from "./ui-design.ts"
 import { runUiReviewerAgent } from "./ui-reviewer.ts"
@@ -31,6 +34,13 @@ import { runUiReviewerAgent } from "./ui-reviewer.ts"
 export type FullWorkflowInput = StartPegaSwarmWorkflowRequest
 
 const DEFAULT_GLOBAL_ITERATION_CAP = 100
+
+/**
+ * Maximum Task agents dispatched concurrently in a single batch of the
+ * implementation loop. Matches the backend's concurrent-agentRun cap — going
+ * wider just queues; going narrower wastes the slot. Update both in lockstep.
+ */
+const IMPL_LOOP_BATCH_SIZE = 2
 
 type PlanningStep = "prd" | "ui-design" | "tech-plan"
 type ReentryStep = PlanningStep | "task-creation"
@@ -328,12 +338,69 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
     return { verdict: "proceed" }
   }
 
-  /** Runs steps 8a + 8b repeatedly until the task list is exhausted or a loop-back fires. */
-  async function runImplementationLoop(): Promise<
+  /**
+   * Mutate `tasks` (the workflow's in-memory mirror of tasks.md) to reflect
+   * a Task agent's DONE outcome: mark the worked-on task as done, then
+   * append any discovered tasks. Discovered task entries are upserted
+   * (replace existing same-id entries if the agent re-emitted), since the
+   * Task agent's discovered list is canonical for the entries it wrote.
+   */
+  function applyTaskCompletion(
+    tasks: TaskEntry[],
+    completedTaskId: string,
+    discoveredTasks: TaskEntry[],
+  ): void {
+    const completedIdx = tasks.findIndex((t) => t.id === completedTaskId)
+    if (completedIdx >= 0) {
+      tasks[completedIdx] = { ...tasks[completedIdx]!, status: "done" }
+    }
+    for (const d of discoveredTasks) {
+      const existingIdx = tasks.findIndex((t) => t.id === d.id)
+      if (existingIdx >= 0) {
+        tasks[existingIdx] = { ...d }
+      } else {
+        tasks.push({ ...d })
+      }
+    }
+  }
+
+  /**
+   * Pick up to `max` unblocked pending tasks from the in-memory graph,
+   * highest priority first. Returns the task IDs to dispatch this batch.
+   * Returns an empty array when there's nothing pickable (every pending
+   * task has a non-done blocker, or the list is empty).
+   */
+  function selectImplBatch(tasks: TaskEntry[], max: number): string[] {
+    const doneIds = new Set(
+      tasks.filter((t) => t.status === "done").map((t) => t.id),
+    )
+    const priorityRank: Record<TaskEntry["priority"], number> = {
+      high: 0,
+      medium: 1,
+      low: 2,
+    }
+    const unblocked = tasks
+      .filter(
+        (t) =>
+          t.status === "pending" &&
+          t.blockedBy.every((blockerId) => doneIds.has(blockerId)),
+      )
+      .sort((a, b) => priorityRank[a.priority] - priorityRank[b.priority])
+    return unblocked.slice(0, max).map((t) => t.id)
+  }
+
+  /** Runs steps 8a + 8b in parallel-batched iterations until exhausted or a loop-back fires. */
+  async function runImplementationLoop(
+    initialTasks: TaskEntry[],
+  ): Promise<
     | { verdict: "complete" }
     | { verdict: "loop-back"; jumpTo: ReentryStep }
   > {
     let hasOutstandingReview = false
+    // Workflow-side mirror of tasks.md. Updated as Task agents return DONE or
+    // append discoveries. Used to pick the next batch without re-reading the
+    // file from git-daemon every iteration.
+    const tasks: TaskEntry[] = initialTasks.map((t) => ({ ...t }))
 
     while (true) {
       M++
@@ -345,31 +412,161 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
         )
       }
 
-      const taskOut = await runTaskAgent({
-        ctx: makeCtx({ label: `task-iter-${M}`, linearAccess: "disabled" }),
-        iteration: M,
-        hasOutstandingReview,
-      })
-      initBranch = taskOut.branch
+      // Outstanding-review batches are size 1: the next Task agent's job is
+      // to address review findings, which inherently can't be parallelized
+      // across two agents (they'd race on the same files).
+      const batchCap = hasOutstandingReview ? 1 : IMPL_LOOP_BATCH_SIZE
 
-      if (taskOut.result.status === "NO_OP") {
-        return { verdict: "complete" }
+      // Pick the next batch. When there's outstanding review, we don't need
+      // a fresh unblocked task — the Task agent will work on the findings.
+      const assignedTaskIds = hasOutstandingReview
+        ? []
+        : selectImplBatch(tasks, batchCap)
+
+      if (!hasOutstandingReview && assignedTaskIds.length === 0) {
+        // Nothing pickable. Either we're done, or some pending tasks remain
+        // blocked. Dispatch one Task agent with no assignment so it can
+        // detect the cycle / no-progress condition and return BLOCKED with
+        // the appropriate reason — same code path as before parallelization.
+        const taskOut = await runTaskAgent({
+          ctx: makeCtx({ label: `task-iter-${M}`, linearAccess: "disabled" }),
+          iteration: M,
+          hasOutstandingReview: false,
+        })
+        initBranch = taskOut.branch
+        if (taskOut.result.status === "NO_OP") {
+          return { verdict: "complete" }
+        }
+        if (taskOut.result.status === "BLOCKED") {
+          const sr = await runShallowReviewPostBlocked({
+            ctx: makeCtx({
+              label: `shallow-blocked-iter-${M}`,
+              linearAccess: "disabled",
+            }),
+            iteration: M,
+            taskFlagPath: taskOut.result.taskFlagPath,
+            blockReason: taskOut.result.reason,
+            implicatedLayer: taskOut.result.implicatedLayer ?? null,
+          })
+          initBranch = sr.branch
+          if (sr.result.verdict !== "loop-back") {
+            throw new FatalError(
+              `Shallow Review post-BLOCKED returned unexpected verdict ${sr.result.verdict}.`,
+            )
+          }
+          return { verdict: "loop-back", jumpTo: sr.result.jumpTo }
+        }
+        // DONE despite no workflow-side assignment — workflow's in-memory
+        // task list drifted from tasks.md. Sync from the agent's view.
+        const t = taskOut.result
+        applyTaskCompletion(tasks, t.taskId, t.discoveredTasks)
+        // Single-agent batch → no merge needed.
+        const sr = await runShallowReviewPostDone({
+          ctx: makeCtx({
+            label: `shallow-done-iter-${M}`,
+            linearAccess: "disabled",
+          }),
+          iteration: M,
+          taskIds: [t.taskId],
+          discoveredTaskIds: t.discoveredTasks.map((d) => d.id),
+        })
+        initBranch = sr.branch
+        if (sr.result.verdict === "pass") {
+          hasOutstandingReview = false
+          continue
+        }
+        if (sr.result.verdict === "continue-with-fix") {
+          hasOutstandingReview = true
+          continue
+        }
+        return { verdict: "loop-back", jumpTo: sr.result.jumpTo }
       }
 
-      if (taskOut.result.status === "BLOCKED") {
+      // ---- Dispatch the batch ----
+      // Either we have explicit assignments (parallel batch) or we have
+      // outstanding-review work (single agent picks based on findings).
+      const branchBeforeBatch = initBranch
+      const dispatchList: { assignedTaskId?: string }[] = hasOutstandingReview
+        ? [{ assignedTaskId: undefined }]
+        : assignedTaskIds.map((id) => ({ assignedTaskId: id }))
+
+      const taskOutcomes = await Promise.all(
+        dispatchList.map((d) => {
+          const ctx = makeCtx({
+            label: d.assignedTaskId
+              ? `task-iter-${M}-${d.assignedTaskId}`
+              : `task-iter-${M}`,
+            linearAccess: "disabled",
+          })
+          // Each parallel agent forks from the same input branch.
+          ctx.initBranch = branchBeforeBatch
+          return runTaskAgent({
+            ctx,
+            iteration: M,
+            hasOutstandingReview,
+            assignedTaskId: d.assignedTaskId,
+          })
+        }),
+      )
+
+      // ---- Classify outcomes ----
+      const doneOutcomes: {
+        taskId: string
+        discoveredTasks: TaskEntry[]
+        branch: string
+      }[] = []
+      const blockedOutcomes: {
+        taskFlagPath: string
+        reason:
+          | "blocked_by-cycle"
+          | "all-tasks-blocked-no-progress"
+          | "ui-delta-out-of-scope"
+          | "plan-contradiction"
+          | "other"
+        implicatedLayer: "prd" | "ui-design" | "tech-plan" | "task-creation" | null
+      }[] = []
+      let sawNoOp = false
+
+      for (const outcome of taskOutcomes) {
+        const r = outcome.result
+        if (r.status === "DONE") {
+          doneOutcomes.push({
+            taskId: r.taskId,
+            discoveredTasks: r.discoveredTasks,
+            branch: outcome.branch,
+          })
+        } else if (r.status === "BLOCKED") {
+          blockedOutcomes.push({
+            taskFlagPath: r.taskFlagPath,
+            reason: r.reason,
+            implicatedLayer: r.implicatedLayer ?? null,
+          })
+        } else {
+          sawNoOp = true
+        }
+      }
+
+      // ---- Handle BLOCKED (any agent BLOCKED → route the batch) ----
+      if (blockedOutcomes.length > 0) {
+        // Use the first BLOCKED's flag for routing. DONE work in this batch
+        // is currently on un-merged side branches — Task Creation re-reads
+        // tasks.md on the next loop-back entry and will see the un-merged
+        // state, so those DONE tasks will be re-emitted as pending. We
+        // accept that re-work cost for v1; rare in practice if tasks are
+        // well-decomposed.
+        const first = blockedOutcomes[0]!
         const sr = await runShallowReviewPostBlocked({
           ctx: makeCtx({
             label: `shallow-blocked-iter-${M}`,
             linearAccess: "disabled",
           }),
           iteration: M,
-          taskFlagPath: taskOut.result.taskFlagPath,
-          blockReason: taskOut.result.reason,
-          implicatedLayer: taskOut.result.implicatedLayer ?? null,
+          taskFlagPath: first.taskFlagPath,
+          blockReason: first.reason,
+          implicatedLayer: first.implicatedLayer,
         })
         initBranch = sr.branch
         if (sr.result.verdict !== "loop-back") {
-          // Defensive: post-BLOCKED mode should always loop back.
           throw new FatalError(
             `Shallow Review post-BLOCKED returned unexpected verdict ${sr.result.verdict}.`,
           )
@@ -377,15 +574,47 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
         return { verdict: "loop-back", jumpTo: sr.result.jumpTo }
       }
 
-      // status === "DONE" — post-DONE shallow review
+      // ---- All DONE / NO_OP path ----
+      if (doneOutcomes.length === 0 && sawNoOp) {
+        return { verdict: "complete" }
+      }
+
+      // Update in-memory task graph from successful completions.
+      for (const d of doneOutcomes) {
+        applyTaskCompletion(tasks, d.taskId, d.discoveredTasks)
+      }
+
+      // ---- Merge parallel branches (if more than one) ----
+      if (doneOutcomes.length > 1) {
+        const mergeCtx = makeCtx({
+          label: `merge-impl-iter-${M}`,
+          linearAccess: "disabled",
+        })
+        mergeCtx.initBranch = branchBeforeBatch
+        const mergeOut = await runMergeFindingsAgent({
+          ctx: mergeCtx,
+          pass: M,
+          branches: doneOutcomes.map((d) => d.branch),
+          conflictStrategy: "abort",
+          label: `Merge Impl Batch (iter ${M})`,
+        })
+        initBranch = mergeOut.branch
+      } else {
+        // Single agent — its branch is the new HEAD.
+        initBranch = doneOutcomes[0]!.branch
+      }
+
+      // ---- Post-DONE Shallow Review on the merged batch ----
       const sr = await runShallowReviewPostDone({
         ctx: makeCtx({
           label: `shallow-done-iter-${M}`,
           linearAccess: "disabled",
         }),
         iteration: M,
-        taskId: taskOut.result.taskId,
-        discoveredTaskIds: taskOut.result.discoveredTaskIds,
+        taskIds: doneOutcomes.map((d) => d.taskId),
+        discoveredTaskIds: doneOutcomes.flatMap((d) =>
+          d.discoveredTasks.map((t) => t.id),
+        ),
       })
       initBranch = sr.branch
 
@@ -512,18 +741,24 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
     }
 
     // ---- Task creation ----
+    // We keep the latest task graph from Task Creation across the same outer
+    // iteration so the impl loop can plan parallel batches from it.
+    let initialTaskList: TaskEntry[] = []
     if (entry.needsTaskCreation) {
       const out = await runTaskCreationAgent({
         ctx: makeCtx({ label: "task-creation", linearAccess: "disabled" }),
         isLoopBack: M > 0, // any prior implementation iterations imply re-entry
       })
       initBranch = out.branch
+      if (out.result.status === "DONE") {
+        initialTaskList = out.result.tasks
+      }
       entry = { ...entry, needsTaskCreation: false }
     }
 
     // ---- Implementation loop ----
     if (entry.needsImpl) {
-      const r = await runImplementationLoop()
+      const r = await runImplementationLoop(initialTaskList)
       if (r.verdict === "loop-back") {
         if (r.jumpTo === "task-creation") {
           entry = {

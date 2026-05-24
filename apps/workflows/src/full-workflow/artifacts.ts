@@ -280,10 +280,18 @@ For each screen or surface touched:
     template: FINDINGS_TEMPLATE,
   },
 
-  /** Written by Task agent on BLOCKED. Routes the implementation loop via 8b. */
+  /**
+   * Written by Task agent on BLOCKED. Routes the implementation loop via 8b.
+   *
+   * When the implementation loop dispatches multiple Task agents in parallel,
+   * each agent gets its own taskId-suffixed flag path so concurrent BLOCKED
+   * returns don't collide on the same file.
+   */
   implTaskFlag: {
-    path: (t: string, m: number) =>
-      `${docsRoot(t)}/findings/implementation/iteration-${pad(m)}/task-flag.md`,
+    path: (t: string, m: number, taskId?: string) =>
+      taskId
+        ? `${docsRoot(t)}/findings/implementation/iteration-${pad(m)}/task-flag-${slug(taskId)}.md`
+        : `${docsRoot(t)}/findings/implementation/iteration-${pad(m)}/task-flag.md`,
     template: `# Task flag: iter <M> — <reason>
 
 ## Task ID

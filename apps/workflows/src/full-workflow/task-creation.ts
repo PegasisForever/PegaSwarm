@@ -17,6 +17,23 @@ import {
 // Result schema
 // ============================================================
 
+/**
+ * The structured task graph the Task Creation agent emits alongside the
+ * markdown tasks.md. The workflow uses this to plan parallel-batch
+ * dispatching of Task agents without re-reading tasks.md every iteration.
+ */
+export const taskEntrySchema = z.object({
+  id: z.string().describe("Task ID, e.g. T-dc8607c0."),
+  status: z.enum(["pending", "done", "cancelled", "superseded"]),
+  priority: z.enum(["high", "medium", "low"]),
+  blockedBy: z
+    .array(z.string())
+    .describe(
+      "Task IDs this task is blocked by. Empty array if no blockers (i.e. \"Blocked by: none\" in tasks.md).",
+    ),
+})
+export type TaskEntry = z.infer<typeof taskEntrySchema>
+
 export const taskCreationResultSchema = z.discriminatedUnion("status", [
   z.object({
     status: z.literal("DONE"),
@@ -25,6 +42,11 @@ export const taskCreationResultSchema = z.discriminatedUnion("status", [
       .int()
       .nonnegative()
       .describe("Number of tasks created or modified."),
+    tasks: z
+      .array(taskEntrySchema)
+      .describe(
+        "Every task entry currently in tasks.md, including completed and cancelled ones. The workflow uses this graph to dispatch parallel batches in the implementation loop.",
+      ),
   }),
   z.object({ status: z.literal("NO_OP") }),
 ])
@@ -70,7 +92,9 @@ ${FILES.tasks.template.replaceAll("<ticket>", ticketLabel).trimEnd()}
 
 # Output
 - git commit and push \`${tasksPath}\`.
-- Return JSON with \`taskCount\` (number of tasks created or modified).
+- Return JSON with:
+  - \`taskCount\`: number of tasks created or modified this run.
+  - \`tasks\`: the **complete** task graph after your edits — one entry per \`## T-<id>\` heading in the final \`tasks.md\`, including done / cancelled / superseded entries. Each entry has \`id\`, \`status\`, \`priority\`, and \`blockedBy\` (an array of task IDs; \`"Blocked by: none"\` → \`[]\`). The workflow uses this graph to dispatch Task agents in parallel batches, so accuracy matters — a missing entry will be invisible to the planner.
 - \`NO_OP\` is only valid if there is no existing \`tasks.md\` AND no work needs to be tracked (rare).
 
 ${FILE_LIFECYCLE_NOTE}
