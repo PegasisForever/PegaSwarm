@@ -19,17 +19,16 @@ import {
 export const DEEP_REVIEW_ANGLES = [
   "desktop-ux",
   "mobile-ux",
-  "accessibility",
   "security",
   "performance",
   "correctness",
+  "simplify",
 ] as const
 export type DeepReviewAngle = (typeof DEEP_REVIEW_ANGLES)[number]
 
 export const CROSS_CUTTING_CHECKS = [
   "migration-safety",
   "public-api-surface",
-  "constitution-compliance",
 ] as const
 export type CrossCuttingCheck = (typeof CROSS_CUTTING_CHECKS)[number]
 

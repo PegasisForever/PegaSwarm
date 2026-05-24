@@ -47,10 +47,6 @@ For each, note:
 - Is this a breaking change?
 - Is it documented?
 - Does it follow the API conventions in \`tech-plan.md\`?`
-    case "constitution-compliance":
-      return `Read \`project-context.md\` and check the diff against it. Pure file-read review.
-- Does the diff respect documented architectural decisions, conventions, and out-of-scope notes?
-- If the diff departs from a documented decision, is the departure justified somewhere readable?`
   }
 }
 

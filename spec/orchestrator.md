@@ -192,9 +192,11 @@ A **coordinator agentRun** reads the cumulative changes and identifies distinct 
 
 All running in parallel.
 
-**Predefined angles:** `desktop-ux`, `mobile-ux`, `accessibility`, `security`, `performance`, `correctness`. Each carries angle-specific mechanical checks (UI clicking, axe-core, Lighthouse, audit tools, contract tests, etc.) — see [agent-description.md § Step 9](agent-description.md).
+**Predefined angles:** `desktop-ux`, `mobile-ux`, `security`, `performance`, `correctness`, `simplify`. Each carries angle-specific mechanical checks (UI clicking, axe-core, Lighthouse, audit tools, contract tests, etc.) — see [agent-description.md § Step 9](agent-description.md).
 
-**Cross-cutting checks:** `migration-safety`, `public-api-surface`, `constitution-compliance`. Run regardless of area count.
+> Accessibility used to be its own angle; it now lives inside `desktop-ux` and `mobile-ux` because a11y is part of UX, not separate from it. Each UX angle also verifies the rendered UI against PRD acceptance criteria. `correctness` likewise absorbs the former `constitution-compliance` cross-cutting check and adds PRD-conformance + test-coverage gap checks. The `simplify` angle covers abstraction / readability / reuse / library-substitution opportunities.
+
+**Cross-cutting checks:** `migration-safety`, `public-api-surface`. Run regardless of area count. These two are not area-scoped — migrations and the public API are global concerns — which is why they remain cross-cutting instead of being merged into an angle.
 
 Every reviewer follows the [review agent discipline](#review-agent-discipline-anti-bias-anti-oscillation).
 
