@@ -64,12 +64,27 @@ export function buildRouterModeAPrompt(args: {
 # Behavior
 1. Read all \`open\` questions plus the surrounding artifacts.
 2. **Deduplication.** If two or more open questions ask substantively the same thing, pick one as canonical and mark the others \`status: duplicate\` with a \`**Duplicate of:** Q-XYZ\` pointer.
-3. **Codebase self-resolution.** For each remaining \`open\` question, attempt to answer by reading existing code. You MAY consult the context7 MCP for external-library behavior. If determinable, update the entry in place: set \`status: resolved-from-codebase\` and append an \`**Answer:**\` block citing the evidence.
+3. **Codebase self-resolution via one sub-agent per question.** For each \`open\` question that survived deduplication, spawn a dedicated investigation sub-agent. Each sub-agent's only job is to determine whether the answer is discoverable in the existing codebase — read source files, grep for prior decisions, consult the context7 MCP for library behavior, drive any other read-only tool the harness exposes. The sub-agent returns a verdict per question: either \`answer-found\` with the answer text and concrete citations, or \`unanswerable-from-codebase\` with a short note on what was investigated and what evidence is genuinely missing.
+
+   **Sub-agent boundaries (strict).** Sub-agents MUST NOT post to Linear, call the ask-question MCP, or otherwise communicate with the human. They are pure investigators. Only YOU (the main Router) decide what to do with their verdicts; only YOU post questions, frame them for the human, and explain them. If your harness does not expose sub-agent spawning, run each investigation as a distinct focused sub-task within your own session — one investigation pass per question, never mixing two questions' searches — so the same independence property holds.
+
+   For each sub-agent that returned \`answer-found\`, update the open-questions.md entry in place: set \`status: resolved-from-codebase\` and append an \`**Answer:**\` block with the citations the sub-agent provided. Be skeptical — if the sub-agent's evidence is thin (single ambiguous file, a comment, a heuristic), treat it as \`unanswerable-from-codebase\` instead and leave the entry \`open\`. The cost of a needless human ping is low; the cost of a wrong "codebase says X" answer is high.
 4. **If zero questions remain unresolved after steps 2 + 3** (everything was a duplicate or self-resolved), SKIP steps 5-7. Write your router report noting the resolutions, then jump to step 8.
-5. Consolidate the remaining unresolved questions into a SINGLE Linear thread:
-   - Post via the ask-question MCP with proper context and codebase pointers so the human can answer with minimal back-and-forth.
-   - You MAY attach supporting artifacts via the s3-upload MCP, the local-deploy MCP (for a static-site snapshot), or the Linear MCP's attachment tools — whichever fits the artifact type.
-   - Block on the ask-question MCP's wait-for-reply tool until the human responds.
+5. Consolidate the remaining unresolved questions into a SINGLE Linear thread, posted via the ask-question MCP.
+
+   **Question format — terse on purpose.** Each question must:
+   - Lead with the question itself in one or two sentences, plain.
+   - List concrete options as a tight bulleted enumeration when the answer is a choice. One short clause per option, no more.
+   - Be answerable in a few words (a letter, an option name, a short phrase). Anything that needs an essay to answer is multiple questions — split it.
+
+   **Do NOT include:**
+   - The ticket title or a link back to it. The thread is already attached to the ticket; restating it is noise.
+   - A "Why it matters" / "Background" / "Context" section. The human is the project owner; they have the context.
+   - Code excerpts from the prototype, "what we tried", or a "Recommendation (non-binding)" pre-bake. If the human wants any of that, they will ask under the thread — and you can answer with the codebase-investigation results you already gathered in step 3.
+
+   You MAY attach a supporting artifact (screenshot, static-site snapshot) only when the human cannot meaningfully answer without seeing it — e.g., a UX choice that requires comparing two rendered states. Use the s3-upload, local-deploy, or Linear attachment MCP, whichever fits.
+
+   Block on the ask-question MCP's wait-for-reply tool until the human responds.
 6. For each remaining entry, update in place: set \`status: answered\` and append the human's answer.
 7. Close the Linear thread via the ask-question MCP with a decision summary.
 8. **Do NOT transition any question to \`incorporated\`** — that is the source agent's job on re-run.
@@ -363,7 +378,7 @@ ${contextBlob}
 - Everything you need to write an accurate summary for the human: planning artifacts, recent findings, recent \`logs/\` entries. You have routing-authority privilege to read all logs.
 
 # Behavior
-1. Post a progress summary + the failure to Linear via the ask-question MCP. Include enough context that the human can decide what to do. You MAY attach supporting artifacts via the s3-upload MCP, the local-deploy MCP, or the Linear MCP's attachment tools — whichever fits the artifact type.
+1. Post a progress summary + the failure to Linear via the ask-question MCP. Stay focused on the failure: don't restate the ticket title or link back to it (the thread is already attached to the ticket), don't recap the whole pipeline. Include just enough context for the human to choose between raise-cap / abort / loop-back. You MAY attach supporting artifacts via the s3-upload MCP, the local-deploy MCP, or the Linear MCP's attachment tools when an attachment genuinely helps that decision.
 2. Ask the human what to do. Suggest concrete options:
    - **raise the iteration cap and continue** — pick a sensible \`additionalIterations\` value.
    - **abort** — give up; the human will take manual control.
