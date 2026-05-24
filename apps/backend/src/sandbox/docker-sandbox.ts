@@ -11,10 +11,13 @@ import {
   detectDriNode,
   docker,
   dockerNetworksFromInspect,
+  ensurePnpmStoreVolume,
   ensureYarnCacheVolume,
   followProgress,
   getBackendDockerNetworks,
   pickPreferredNetworkAddress,
+  PNPM_STORE_VOLUME,
+  pnpmStoreMountPath,
   YARN_CACHE_VOLUME,
   yarnCacheMountPath,
   type ExecResult,
@@ -49,8 +52,9 @@ export class DockerSandbox extends Sandbox {
   ): Promise<DockerSandbox> {
     const driNode = await driNodeDetection
 
-    await ensureYarnCacheVolume()
+    await Promise.all([ensureYarnCacheVolume(), ensurePnpmStoreVolume()])
     const yarnCachePath = yarnCacheMountPath(dockerSandboxHomeDir)
+    const pnpmStorePath = pnpmStoreMountPath(dockerSandboxHomeDir)
 
     const env = [
       ...(params.credentials.GITHUB_TOKEN
@@ -62,6 +66,9 @@ export class DockerSandbox extends Sandbox {
       `DISPLAY=:1`,
       `TZ=${process.env.TZ}`,
       `YARN_CACHE_FOLDER=${yarnCachePath}`,
+      // pnpm reads npmrc-style settings via env vars prefixed `npm_config_`.
+      // `store-dir` is the canonical knob for the content-addressable store.
+      `npm_config_store_dir=${pnpmStorePath}`,
       ...(driNode ? [`DRINODE=${driNode.path}`, "HW3D=1"] : []),
     ]
 
@@ -95,7 +102,10 @@ export class DockerSandbox extends Sandbox {
       HostConfig: {
         ...(driNode ? { GroupAdd: [String(driNode.gid)] } : {}),
         Privileged: true,
-        Binds: [`${YARN_CACHE_VOLUME}:${yarnCachePath}`],
+        Binds: [
+          `${YARN_CACHE_VOLUME}:${yarnCachePath}`,
+          `${PNPM_STORE_VOLUME}:${pnpmStorePath}`,
+        ],
         PortBindings: portBindings,
       },
       NetworkingConfig: { EndpointsConfig: endpointsConfig },

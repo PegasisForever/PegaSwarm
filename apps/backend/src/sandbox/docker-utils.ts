@@ -7,24 +7,42 @@ export const docker = new Docker()
 
 /** Docker named volume shared by all agent sandboxes for Yarn Berry package cache. */
 export const YARN_CACHE_VOLUME = "pegaswarm_yarn_cache"
-
 export const yarnCacheMountPath = (homeDir: string) => `${homeDir}/.yarn/cache`
 
-let yarnCacheVolumeReady: Promise<void> | null = null
+/**
+ * Docker named volume shared by all agent sandboxes for the pnpm content-
+ * addressable store. Pnpm prefers to hardlink from the store into a
+ * project's node_modules; hardlinks across filesystems aren't supported, so
+ * when the store volume and the project directory end up on different
+ * filesystems pnpm transparently falls back to copying. We still get the
+ * network-avoidance win across runs.
+ */
+export const PNPM_STORE_VOLUME = "pegaswarm_pnpm_store"
+export const pnpmStoreMountPath = (homeDir: string) => `${homeDir}/.pnpm-store`
 
-export async function ensureYarnCacheVolume(): Promise<void> {
-  if (yarnCacheVolumeReady) return yarnCacheVolumeReady
+const ensuredVolumes = new Map<string, Promise<void>>()
 
-  yarnCacheVolumeReady = (async () => {
+async function ensureNamedVolume(name: string): Promise<void> {
+  const existing = ensuredVolumes.get(name)
+  if (existing) return existing
+  const ready = (async () => {
     try {
-      await docker.getVolume(YARN_CACHE_VOLUME).inspect()
+      await docker.getVolume(name).inspect()
     } catch (error) {
       if (!isVolumeNotFound(error)) throw error
-      await docker.createVolume({ Name: YARN_CACHE_VOLUME })
+      await docker.createVolume({ Name: name })
     }
   })()
+  ensuredVolumes.set(name, ready)
+  return ready
+}
 
-  return yarnCacheVolumeReady
+export function ensureYarnCacheVolume(): Promise<void> {
+  return ensureNamedVolume(YARN_CACHE_VOLUME)
+}
+
+export function ensurePnpmStoreVolume(): Promise<void> {
+  return ensureNamedVolume(PNPM_STORE_VOLUME)
 }
 
 /** Extra fields docker-modem adds in Modem.prototype.buildPayload. */
