@@ -8,6 +8,7 @@ import { FILES } from "./artifacts.ts"
 import {
   ADVERSARIAL_REVIEW_RULES,
   agentExecutionLogRules,
+  DECISION_THRESHOLD,
   FINDINGS_FILE_SCHEMA,
   PIPELINE_OVERVIEW,
   STATUS_RULES,
@@ -65,9 +66,11 @@ export function buildRouterModeAPrompt(args: {
 # Behavior
 1. Read all \`open\` questions plus the surrounding artifacts.
 2. **Deduplication.** If two or more open questions ask substantively the same thing, pick one as canonical and mark the others \`status: duplicate\` with a \`**Duplicate of:** Q-XYZ\` pointer.
-3. **Codebase self-resolution via one sub-agent per question.** Apply the parallel investigation discipline (below) with each \`open\` question that survived deduplication as one "item". Each sub-agent's verdict is either \`answer-found\` (answer text + concrete citations) or \`unanswerable-from-codebase\` (one-sentence note on what was investigated and what evidence is missing). For each \`answer-found\`, update the open-questions.md entry in place: set \`status: resolved-from-codebase\` and append an \`**Answer:**\` block with the citations. Per the skeptical-threshold rule below, if a sub-agent's evidence is thin (single ambiguous file, a comment, a "by convention" hand-wave), treat it as unresolved and leave the entry \`open\` — the cost of a needless human ping is low; the cost of a wrong "codebase says X" answer is high.
-4. **If zero questions remain unresolved after steps 2 + 3** (everything was a duplicate or self-resolved), SKIP steps 5-7. Write your router report noting the resolutions, then jump to step 8.
-5. Consolidate the remaining unresolved questions into a SINGLE Linear thread, posted via the ask-question MCP.
+3. **Self-resolution via one sub-agent per question.** Apply the parallel investigation discipline (below) with each \`open\` question that survived deduplication as one "item". Each sub-agent's verdict is either \`answer-found\` (answer text + concrete citations) or \`no-defensible-answer\` (one-sentence note on what was investigated and what evidence is missing). For each \`answer-found\`, update the open-questions.md entry in place: set \`status: resolved-from-codebase\` and append an \`**Answer:**\` block with the citations.
+
+   **Apply the [[decision threshold]] (see below).** Sub-agents must consult all available sources together — the ticket text, existing artifacts on the branch (\`prd.md\`, \`ui-design.md\`, \`tech-plan.md\`, \`project-context.md\`, \`open-questions.md\` itself), the codebase, and competent engineering judgment — and return \`answer-found\` whenever a one-sentence rationale supports one option over the others. "The codebase doesn't say it literally" is NOT a basis for \`no-defensible-answer\` when the ticket's adjectives, the singular/plural form of its nouns, project conventions, or engineering common sense already point at one of the listed options. Conversely, the skeptical-threshold (below) still applies for high-blast-radius / irreversible choices and for cases where the sub-agent had to lean on a single ambiguous file with no corroboration — there, leave the entry \`open\`.
+4. **If zero questions remain unresolved after steps 2 + 3** (everything was a duplicate or self-resolved), SKIP step 5. Write your router report noting the resolutions, then jump to step 7.
+5. **Post each remaining unresolved question as its OWN Linear thread** via the ask-question MCP — one \`createQuestionThread\` call per question. Do NOT consolidate multiple questions into one thread; the MCP's reply-correlation is one-thread-to-one-reply, and bundling questions means a single reply leaves the thread stuck waiting for more.
 
    **Question format — terse on purpose.** Each question must:
    - Lead with the question itself in one or two sentences, plain.
@@ -79,19 +82,19 @@ export function buildRouterModeAPrompt(args: {
    - A "Why it matters" / "Background" / "Context" section. The human is the project owner; they have the context.
    - Code excerpts from the prototype, "what we tried", or a "Recommendation (non-binding)" pre-bake. If the human wants any of that, they will ask under the thread — and you can answer with the codebase-investigation results you already gathered in step 3.
 
-   You MAY attach a supporting artifact (screenshot, static-site snapshot) only when the human cannot meaningfully answer without seeing it — e.g., a UX choice that requires comparing two rendered states. Use the s3-upload, local-deploy, or Linear attachment MCP, whichever fits.
+   You MAY attach a supporting artifact (screenshot, static-site snapshot) to an individual question's thread only when the human cannot meaningfully answer without seeing it — e.g., a UX choice that requires comparing two rendered states. Use the s3-upload, local-deploy, or Linear attachment MCP, whichever fits.
 
-   Block on the ask-question MCP's wait-for-reply tool until the human responds.
-6. For each remaining entry, update in place: set \`status: answered\` and append the human's answer.
-7. Close the Linear thread via the ask-question MCP with a decision summary.
-8. **Do NOT transition any question to \`incorporated\`** — that is the source agent's job on re-run.
-9. Write your router report to \`${findingsPath}\` (see schema). Commit and push everything.
-10. Return JSON: \`status: DONE\`, \`verdict: "loop-back"\`, \`jumpTo\` set to the **earliest source step** that has at least one entry now in \`answered\` or \`resolved-from-codebase\` status. The \`source\` field of each entry is one of three canonical strings; map directly:
+   After posting all per-question threads, loop on the ask-question MCP's wait-for-reply tool: each call returns one reply on one thread plus an \`unresolvedQuestions\` count of OPEN threads still awaiting a \`resolveQuestionThread\` call (NOT a count of questions still unanswered). For each reply: update the matching open-questions entry in place — set \`status: answered\` and append the human's answer — then call \`resolveQuestionThread\` on that thread with a short decision summary. Continue waiting until every thread has been resolved. (If the human's reply is ambiguous or asks a clarifying question, use \`replyQuestionThread\` to clarify and keep waiting on that thread; do NOT resolve it yet.)
+6. **Do NOT transition any question to \`incorporated\`** — that is the source agent's job on re-run.
+7. Write your router report to \`${findingsPath}\` (see schema). Commit and push everything.
+8. Return JSON: \`status: DONE\`, \`verdict: "loop-back"\`, \`jumpTo\` set to the **earliest source step** that has at least one entry now in \`answered\` or \`resolved-from-codebase\` status. The \`source\` field of each entry is one of three canonical strings; map directly:
     - \`source: step 1 PRD agent\` → \`jumpTo: "prd"\`
     - \`source: step 2 UI Design agent\` → \`jumpTo: "ui-design"\`
     - \`source: step 3 Tech Plan agent\` → \`jumpTo: "tech-plan"\`
 
     Earliest = lowest step number among the entries that now have \`answered\` / \`resolved-from-codebase\` status. If you see a \`source\` field that doesn't match one of the three canonical strings exactly, treat it as malformed and report it as a BLOCKER finding in your router report rather than guessing the mapping.
+
+${DECISION_THRESHOLD}
 
 ${SUBAGENT_INVESTIGATION_DISCIPLINE}
 

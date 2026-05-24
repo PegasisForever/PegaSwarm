@@ -9,6 +9,7 @@ import {
   agentExecutionLogRules,
   FILE_LIFECYCLE_NOTE,
   MECHANICAL_DEFINITION_OF_DONE,
+  DECISION_THRESHOLD,
   OPEN_QUESTIONS_SOURCE_AGENT_RULES,
   PIPELINE_OVERVIEW,
   STATUS_RULES,
@@ -79,6 +80,8 @@ ${FILES.prd.template.trimEnd()}
 \`\`\`markdown
 ${FILES.projectContext.template.trimEnd()}
 \`\`\`
+
+${DECISION_THRESHOLD}
 
 ${OPEN_QUESTIONS_SOURCE_AGENT_RULES}
 

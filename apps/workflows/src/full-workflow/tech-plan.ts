@@ -7,6 +7,7 @@ import { FILES } from "./artifacts.ts"
 import type { AgentRunContext } from "./context.ts"
 import {
   agentExecutionLogRules,
+  DECISION_THRESHOLD,
   FILE_LIFECYCLE_NOTE,
   MECHANICAL_DEFINITION_OF_DONE,
   OPEN_QUESTIONS_SOURCE_AGENT_RULES,
@@ -92,6 +93,8 @@ ${initialContext}
 \`\`\`markdown
 ${FILES.techPlan.template.trimEnd()}
 \`\`\`
+
+${DECISION_THRESHOLD}
 
 ${OPEN_QUESTIONS_SOURCE_AGENT_RULES}
 

@@ -261,10 +261,30 @@ If you are a pure reviewer (Consistency, UI Review, Deep Review), \`## Considere
 `.trim()
 }
 
+export const DECISION_THRESHOLD = `
+# Decision threshold — defensible-default beats human-ping
+
+Whenever you face a choice and feel tempted to escalate it (as an open question, as a routing-authority ping, as a sub-agent "unanswerable" verdict), apply this test first:
+
+> **Can I write a one-sentence rationale supporting one option over the others, drawing on the ticket text, the existing artifacts, the codebase, project conventions, and competent engineering judgment combined?**
+
+If yes → make the call, document the rationale in your primary artifact (often a one-line "Alternatives considered" note is enough), and move on. Do not escalate.
+
+If no, OR if the choice is hard to reverse and high blast radius (schema migrations, breaking API changes, irreversible product positioning, security/permission boundaries) → escalate.
+
+**Things that are NOT reasons to escalate:**
+- "Multiple plausible options exist in the codebase / spec." → That is a choice with many candidates, not an absence of basis to choose. Pick one and justify.
+- "The ticket / codebase doesn't say it literally." → Inference is part of the job. Adjectives ("shareable", "minimal", "existing"), singular nouns, project conventions, and engineering common sense are all valid sources of constraint.
+- "It's a UX taste / naming / style choice." → Taste is part of competent engineering. Make the call; the next layer (reviewer or PR review) will flag genuinely bad taste.
+- "I don't know which the user prefers." → Defaults exist precisely so you don't need that information for every micro-choice. A documented default with rationale lets a reviewer either confirm or correct in one shot.
+
+The bias is asymmetric on purpose: a human ping costs a synchronous round-trip plus a pipeline loop-back. A documented-and-wrong default costs a one-line PR-review correction. Choose accordingly.
+`.trim()
+
 export const OPEN_QUESTIONS_SOURCE_AGENT_RULES = `
 # Open-questions discipline (source agents only)
 
-You are a **source agent**. You MUST NOT post questions to Linear (do not call \`ask-question_*\` or \`linear_save_comment\`). Instead, when you encounter genuine uncertainty:
+You are a **source agent**. You MUST NOT post questions to Linear (do not call \`ask-question_*\` or \`linear_save_comment\`). Instead, when you encounter genuine uncertainty that survives the [[decision threshold]] above:
 
 1. Append a new entry to \`open-questions.md\` with the schema below. Set \`status: open\` and \`source\` to EXACTLY one of these canonical strings — pick the one matching your agent role:
    - \`source: step 1 PRD agent\`
