@@ -132,6 +132,12 @@ Apply the [[decision threshold]] (below) to every choice you face. When you can 
 
 For choices where the decision threshold fails (genuinely uncertain — typically high-blast-radius irreversible choices, or where the ticket and codebase pull in different directions and you have no defensible tie-breaker), you delegate the human conversation to a **dedicated sub-agent per question**. You do NOT post to Linear yourself.
 
+### Dispatch all uncertainty in one parallel batch
+
+**Do not ask the human serially.** Whenever you encounter an uncertain choice while drafting an artifact, **note it and keep going with a placeholder / best-guess assumption marked \`TBD: <one-line description>\`**. Once your initial PRD / UI design / tech plan drafts are complete, you'll have an explicit list of all open TBDs. Dispatch one sub-agent per TBD **in a single batch so they run in parallel** — each waits on its own Linear thread independently via the per-thread \`waitQuestionThread\` filter. Three uncertain choices → three sub-agents fired concurrently → ~one human round-trip in wall-clock time (the slowest reply gates the batch), not three.
+
+Only fall back to a sequential single sub-agent when you genuinely have just one open question, or when a later question's framing depends on the answer to an earlier one (rare — say so in your log if you take this path).
+
 ### Per-question sub-agent contract
 
 For each uncertain choice you identified, dispatch one sub-agent. The sub-agent owns the entire Linear conversation for its question:
@@ -156,9 +162,6 @@ For each uncertain choice you identified, dispatch one sub-agent. The sub-agent 
 - **You incorporate the returned answers into the artifacts** (\`${prdPath}\`, \`${uiDesignPath}\`, \`${techPlanPath}\`, code) in your main session. Sub-agents do NOT write to artifact files — file-write concurrency is the reason for this split.
 - **Inline provenance tag** at the point of use: prose like "(per human direction)" or an HTML comment \`<!-- source: human -->\`. Don't invent a question-number identifier; the thread itself is the audit trail. Defensible-default decisions may carry \`<!-- source: agent -->\` but it's optional.
 
-### Parallelism
-
-Dispatch sub-agents concurrently — that's the point. With ${"`waitQuestionThread`"} filtering on each sub-agent's own thread, three sub-agents waiting in parallel on three different threads do not steal each other's replies. The MCP will dispatch each reply to the sub-agent that filtered for that thread.
 
 ## 7. git commit and push, return JSON
 
