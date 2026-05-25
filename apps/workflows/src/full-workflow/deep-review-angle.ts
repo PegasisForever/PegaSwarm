@@ -41,7 +41,7 @@ function angleSpecificChecks(angle: DeepReviewAngle): string {
 
 Verify the rendered UX against \`docs/<ticket>/prd.md\`: every acceptance criterion that names a visible affordance, copy, or interaction should be observable in the running app. A criterion that no walkthrough touches is a finding.
 
-**Contrast scope.** Only enforce the WCAG AA 4.5:1 rule on active interaction states (\`default\`, \`hover\`, \`focus\`, \`active\`, or any design-declared state the user reads or interacts with). Skip contrast measurement on inactive states (\`disabled\`, \`loading\`, \`error\`, \`empty\`, or anything semantically similar) — those surfaces are intentionally muted, transient, or non-textual.
+**Contrast scope.** Only enforce the WCAG AA 4.5:1 rule on active interaction states (\`default\`, \`hover\`, \`focus\`, \`active\`, or any design-declared state the user reads or interacts with). Skip contrast measurement on inactive states (\`disabled\`, \`loading\`, \`error\`, \`empty\`, or anything semantically similar) — those surfaces are intentionally muted, transient, or non-textual. **Measure on the settled state only** — wait for any entrance / hover / focus animation or transition to complete before sampling; mid-animation frames (opacity / color tweens, keyframe pulses) are not defects even if they dip below 4.5:1.
 
 - ui-walkthrough
 - visual-regression
@@ -56,7 +56,7 @@ Verify the rendered UX against \`docs/<ticket>/prd.md\`: every acceptance criter
 
 Verify the rendered mobile UX against \`docs/<ticket>/prd.md\`: every acceptance criterion that names a visible affordance, copy, or interaction should be observable in the mobile rendering, including any criteria specific to small-viewport behavior.
 
-**Contrast scope.** Same rule as desktop-ux — active states only. Skip contrast on inactive states (disabled / loading / error / empty etc.).
+**Contrast scope.** Same rule as desktop-ux — active states only, settled-after-animation frame only. Skip contrast on inactive states (disabled / loading / error / empty etc.) and on mid-animation frames.
 
 - ui-walkthrough-mobile
 - touch-target-sizing
