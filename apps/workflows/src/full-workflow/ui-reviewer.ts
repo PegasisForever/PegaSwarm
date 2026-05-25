@@ -42,7 +42,7 @@ export function buildUiReviewerPrompt(args: {
   const { ticketLabel, iteration, seq } = args
   const findingsPath = FILES.protoUiReviewFindings.path(ticketLabel, iteration)
 
-  return `You are the **Step 5 UI Reviewer** for ticket ${ticketLabel} (prototype iteration ${iteration}).
+  return `You are the **Step 3 UI Reviewer** for ticket ${ticketLabel} (prototype iteration ${iteration}).
 
 # What you review
 Read ONLY the primary artifacts:
@@ -85,7 +85,7 @@ Write findings to \`${findingsPath}\` using the schema below. Return JSON with \
 - \`pass\` — every mechanical check \`pass\` or \`skip\` AND no BLOCKER findings.
 - \`fail\` — any mechanical check \`fail\` OR any BLOCKER finding.
 
-(The Router at step 6 — not you — decides routing. No oscillation check; commit findings and exit.)
+(The Router at step 4 — not you — decides routing. No oscillation check; commit findings and exit.)
 
 ${PURE_REVIEWER_DISCIPLINE}
 
@@ -105,7 +105,7 @@ ${LOCAL_DEPLOY_HOST_REWRITE_NOTE}
 
 ${STATUS_RULES}
 
-${agentExecutionLogRules({ ticketLabel, seq, agentName: "step-5-ui-reviewer" })}
+${agentExecutionLogRules({ ticketLabel, seq, agentName: "step-3-ui-reviewer" })}
 `
 }
 
@@ -124,7 +124,7 @@ export async function runUiReviewerAgent(args: {
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
     linearChannelId: ctx.linearChannelId,
-    name: `Step 5 UI Reviewer (iter ${iteration})`,
+    name: `Step 3 UI Reviewer (iter ${iteration})`,
     hookKey: ctx.hookKey,
     prompt: buildUiReviewerPrompt({
       ticketLabel: ctx.ticketLabel,

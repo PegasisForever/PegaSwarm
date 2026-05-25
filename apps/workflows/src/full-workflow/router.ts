@@ -16,18 +16,20 @@ import {
 } from "./shared-prompts.ts"
 
 // ============================================================
-// Router (steps 6 + 10) — single agent, two modes.
+// Router (steps 4 + 8) — single agent, two modes.
 //
-// Mode B — Reviewer-finding routing: triggered after steps 4+5 (prototype) or
-//          after step 9 (deep-review). Prototype invocation also owns the
+// Mode A — Reviewer-finding routing: triggered after steps 2+3 (prototype) or
+//          after step 7 (deep-review). Prototype invocation also owns the
 //          inline human-approval gate.
-// Mode C — Error escalation: triggered on iteration cap, BLOCKED routing
+// Mode B — Error escalation: triggered on iteration cap, BLOCKED routing
 //          authority, or invariant violation.
 //
-// (Mode A — open-questions handling — has been removed. The Planning agent
-// at step 1 now asks the human directly via the ask-question MCP whenever
-// uncertainty survives the decision threshold; there is no longer an
-// open-questions.md intermediary for the Router to consolidate.)
+// (The former Mode A — open-questions handling — has been removed. The
+// Planning agent at step 1 now asks the human directly via the ask-question
+// MCP whenever uncertainty survives the decision threshold; there is no
+// longer an open-questions.md intermediary for the Router to consolidate.
+// What used to be Mode B is now Mode A, and what used to be Mode C is now
+// Mode B.)
 //
 // Both modes return through the same agentRun primitive but use mode-specific
 // prompts and result schemas; the workflow file picks the runRouterModeX
@@ -35,13 +37,13 @@ import {
 // ============================================================
 
 // ============================================================
-// Mode B — Prototype invocation (step 6)
+// Mode A — Prototype invocation (step 4)
 //
-// Runs after steps 4 + 5 (prototype reviewers). Owns the inline
+// Runs after steps 2 + 3 (prototype reviewers). Owns the inline
 // human-approval gate before returning a final verdict.
 // ============================================================
 
-export const routerModeBPrototypeResultSchema = z.discriminatedUnion(
+export const routerModeAPrototypeResultSchema = z.discriminatedUnion(
   "verdict",
   [
     z.object({
@@ -56,11 +58,11 @@ export const routerModeBPrototypeResultSchema = z.discriminatedUnion(
     }),
   ],
 )
-export type RouterModeBPrototypeResult = z.infer<
-  typeof routerModeBPrototypeResultSchema
+export type RouterModeAPrototypeResult = z.infer<
+  typeof routerModeAPrototypeResultSchema
 >
 
-export function buildRouterModeBPrototypePrompt(args: {
+export function buildRouterModeAPrototypePrompt(args: {
   ticketLabel: string
   iteration: number
   parallelBranches: string[]
@@ -73,10 +75,10 @@ export function buildRouterModeBPrototypePrompt(args: {
     conflictStrategy: "union",
   })
 
-  return `You are the **Router agent in Mode B — Reviewer-finding routing (prototype invocation)** for ticket ${ticketLabel} (prototype iteration ${iteration}).
+  return `You are the **Router agent in Mode A — Reviewer-finding routing (prototype invocation)** for ticket ${ticketLabel} (prototype iteration ${iteration}).
 
 # Trigger
-Steps 4 (Consistency Reviewer) and 5 (UI Reviewer) have both produced findings on this iteration. You decide whether to proceed to step 7 or loop back into the prototype loop, AND you OWN the inline human-approval gate.
+Steps 2 (Consistency Reviewer) and 3 (UI Reviewer) have both produced findings on this iteration. You decide whether to proceed to step 5 or loop back into the prototype loop, AND you OWN the inline human-approval gate.
 
 ${fanInBlock ? `${fanInBlock}\n\n` : ""}` +
 `
@@ -102,8 +104,8 @@ ${fanInBlock ? `${fanInBlock}\n\n` : ""}` +
    - The same finding cycling between \`BLOCKER\` and \`WARNING\` across iterations
    - Repeated loop-back to the same layer for the same root cause (≥ 3 iterations)
 
-   When any reversal is detected, write a \`## Position changes vs. prior iterations\` section in your router report (schema below). Persistent oscillation (≥ 3 reversals on the same point, or ≥ 3 loop-backs to the same layer for the same root cause) should bias you toward returning \`status: BLOCKED\` so the orchestrator escalates via Router Mode C, rather than continuing the loop.
-3. **Approval-required decision.** Decide whether human approval is required before proceeding to step 7:
+   When any reversal is detected, write a \`## Position changes vs. prior iterations\` section in your router report (schema below). Persistent oscillation (≥ 3 reversals on the same point, or ≥ 3 loop-backs to the same layer for the same root cause) should bias you toward returning \`status: BLOCKED\` so the orchestrator escalates via Router Mode B, rather than continuing the loop.
+3. **Approval-required decision.** Decide whether human approval is required before proceeding to step 5:
    - **Approval required** (default for material changes) → run the inline human-approval gate (step 4 below) before returning the verdict.
    - **Skip approval** (only for small changes — copy fixes, isolated typo corrections, minor wording shifts that don't change scope) → skip the gate; justification recorded in the router report; post a Linear FYI and return \`verdict: proceed\` immediately.
 4. **Inline human-approval gate** (only when approval is required). Runs BEFORE returning the final verdict:
@@ -130,42 +132,42 @@ ${TOOL_NAMING_NOTE}
 
 ${STATUS_RULES}
 
-${agentExecutionLogRules({ ticketLabel, seq, agentName: "step-6-router-mode-b-proto" })}
+${agentExecutionLogRules({ ticketLabel, seq, agentName: "step-4-router-mode-a-proto" })}
 `
 }
 
-export async function runRouterModeBPrototype(args: {
+export async function runRouterModeAPrototype(args: {
   ctx: AgentRunContext
   iteration: number
   /** Branches the upstream parallel reviewers pushed; this agent merges them in as step 0. */
   parallelBranches: string[]
-}): Promise<RunAgentWithHookResult<RouterModeBPrototypeResult>> {
+}): Promise<RunAgentWithHookResult<RouterModeAPrototypeResult>> {
   "use workflow"
   const { ctx, iteration, parallelBranches } = args
-  return runAgentWithHook<RouterModeBPrototypeResult>({
+  return runAgentWithHook<RouterModeAPrototypeResult>({
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
     linearChannelId: ctx.linearChannelId,
-    name: `Step 6 Router · Mode B · Proto (iter ${iteration})`,
+    name: `Step 4 Router · Mode A · Proto (iter ${iteration})`,
     hookKey: ctx.hookKey,
-    prompt: buildRouterModeBPrototypePrompt({
+    prompt: buildRouterModeAPrototypePrompt({
       ticketLabel: ctx.ticketLabel,
       iteration,
       parallelBranches,
       seq: ctx.logSeq,
     }),
-    resultSchema: z.toJSONSchema(routerModeBPrototypeResultSchema),
+    resultSchema: z.toJSONSchema(routerModeAPrototypeResultSchema),
   })
 }
 
 // ============================================================
-// Mode B — Deep-review invocation (step 10)
+// Mode A — Deep-review invocation (step 8)
 //
-// Runs after step 9. No inline approval gate (the human gate at the
+// Runs after step 7. No inline approval gate (the human gate at the
 // prototype loop has already been passed).
 // ============================================================
 
-export const routerModeBDeepResultSchema = z.discriminatedUnion("verdict", [
+export const routerModeADeepResultSchema = z.discriminatedUnion("verdict", [
   z.object({
     status: z.literal("DONE"),
     verdict: z.literal("proceed"),
@@ -178,9 +180,9 @@ export const routerModeBDeepResultSchema = z.discriminatedUnion("verdict", [
     findingsPath: z.string(),
   }),
 ])
-export type RouterModeBDeepResult = z.infer<typeof routerModeBDeepResultSchema>
+export type RouterModeADeepResult = z.infer<typeof routerModeADeepResultSchema>
 
-export function buildRouterModeBDeepPrompt(args: {
+export function buildRouterModeADeepPrompt(args: {
   ticketLabel: string
   pass: number
   parallelBranches: string[]
@@ -193,10 +195,10 @@ export function buildRouterModeBDeepPrompt(args: {
     conflictStrategy: "union",
   })
 
-  return `You are the **Router agent in Mode B — Reviewer-finding routing (deep-review invocation)** for ticket ${ticketLabel} (deep-review pass ${pass}).
+  return `You are the **Router agent in Mode A — Reviewer-finding routing (deep-review invocation)** for ticket ${ticketLabel} (deep-review pass ${pass}).
 
 # Trigger
-Step 9 (Deep Review, parallel) has completed and pushed per-angle / per-area / cross-cutting findings on separate branches. You decide whether to proceed to step 11 (PR) or loop back into the pipeline. The human-approval gate from the prototype loop has already been passed; you do NOT run it again.
+Step 7 (Deep Review, parallel) has completed and pushed per-angle / per-area / cross-cutting findings on separate branches. You decide whether to proceed to step 9 (PR) or loop back into the pipeline. The human-approval gate from the prototype loop has already been passed; you do NOT run it again.
 
 ${fanInBlock ? `${fanInBlock}\n\n` : ""}` +
 `
@@ -212,8 +214,8 @@ ${fanInBlock ? `${fanInBlock}\n\n` : ""}` +
    - **Aggregation rule (hard).** Any \`BLOCKER\` finding forces \`verdict: loop-back\`. Only \`WARNING\`-only (or zero-finding) reviews allow \`verdict: proceed\`. This is mechanical — no judgment.
    - **\`jumpTo\` candidates when looping back:**
      - \`planning\` — root cause is in prd / ui-design / tech-plan (intent, scope, UX, architecture, or API). The Planning agent re-runs and revises whichever of its three artifacts is at fault.
-     - \`task-creation\` — task list miscoped or decomposition wrong. **Also use this for BLOCKERs whose root cause is in the implementation** — the task list needs to gain a fix-task that addresses the finding (the implementation loop at steps 8a/8b then picks up that task).
-2. **Oscillation detection.** On pass 1 there are no prior passes — skip this step entirely (do NOT include a \`## Position changes vs. prior iterations\` section). On pass 2+, compare findings to prior passes; document position reversals in that section. Persistent oscillation (≥ 3 reversals on the same point, or ≥ 3 loop-backs to the same layer for the same root cause) should bias you toward returning \`status: BLOCKED\` so the orchestrator escalates via Router Mode C.
+     - \`task-creation\` — task list miscoped or decomposition wrong. **Also use this for BLOCKERs whose root cause is in the implementation** — the task list needs to gain a fix-task that addresses the finding (the implementation loop at steps 6a/6b then picks up that task).
+2. **Oscillation detection.** On pass 1 there are no prior passes — skip this step entirely (do NOT include a \`## Position changes vs. prior iterations\` section). On pass 2+, compare findings to prior passes; document position reversals in that section. Persistent oscillation (≥ 3 reversals on the same point, or ≥ 3 loop-backs to the same layer for the same root cause) should bias you toward returning \`status: BLOCKED\` so the orchestrator escalates via Router Mode B.
 3. Write the router report to \`${findingsPath}\`. Commit and push.
 4. Return JSON: \`verdict: proceed\` to advance to PR, or \`verdict: loop-back\` with \`jumpTo\`.
 
@@ -227,42 +229,42 @@ ${TOOL_NAMING_NOTE}
 
 ${STATUS_RULES}
 
-${agentExecutionLogRules({ ticketLabel, seq, agentName: "step-10-router-mode-b-deep" })}
+${agentExecutionLogRules({ ticketLabel, seq, agentName: "step-8-router-mode-a-deep" })}
 `
 }
 
-export async function runRouterModeBDeep(args: {
+export async function runRouterModeADeep(args: {
   ctx: AgentRunContext
   pass: number
   /** Branches the upstream parallel deep-review reviewers pushed; merged in as step 0. */
   parallelBranches: string[]
-}): Promise<RunAgentWithHookResult<RouterModeBDeepResult>> {
+}): Promise<RunAgentWithHookResult<RouterModeADeepResult>> {
   "use workflow"
   const { ctx, pass, parallelBranches } = args
-  return runAgentWithHook<RouterModeBDeepResult>({
+  return runAgentWithHook<RouterModeADeepResult>({
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
     linearChannelId: ctx.linearChannelId,
-    name: `Step 10 Router · Mode B · Deep (pass ${pass})`,
+    name: `Step 8 Router · Mode A · Deep (pass ${pass})`,
     hookKey: ctx.hookKey,
-    prompt: buildRouterModeBDeepPrompt({
+    prompt: buildRouterModeADeepPrompt({
       ticketLabel: ctx.ticketLabel,
       pass,
       parallelBranches,
       seq: ctx.logSeq,
     }),
-    resultSchema: z.toJSONSchema(routerModeBDeepResultSchema),
+    resultSchema: z.toJSONSchema(routerModeADeepResultSchema),
   })
 }
 
 // ============================================================
-// Mode C — Error escalation
+// Mode B — Error escalation
 //
 // Triggered by the orchestrator on iteration-cap, BLOCKED routing
 // authority, or invariant violation.
 // ============================================================
 
-export const routerModeCResultSchema = z.discriminatedUnion("action", [
+export const routerModeBResultSchema = z.discriminatedUnion("action", [
   z.object({
     status: z.literal("DONE"),
     action: z.literal("raise-cap"),
@@ -281,9 +283,9 @@ export const routerModeCResultSchema = z.discriminatedUnion("action", [
     findingsPath: z.string(),
   }),
 ])
-export type RouterModeCResult = z.infer<typeof routerModeCResultSchema>
+export type RouterModeBResult = z.infer<typeof routerModeBResultSchema>
 
-export function buildRouterModeCPrompt(args: {
+export function buildRouterModeBPrompt(args: {
   ticketLabel: string
   isoTs: string
   reason: string
@@ -293,7 +295,7 @@ export function buildRouterModeCPrompt(args: {
   const { ticketLabel, isoTs, reason, contextBlob, seq } = args
   const findingsPath = FILES.escalationFindings.path(ticketLabel, isoTs)
 
-  return `You are the **Router agent in Mode C — Error escalation** for ticket ${ticketLabel}.
+  return `You are the **Router agent in Mode B — Error escalation** for ticket ${ticketLabel}.
 
 # Trigger
 ${reason}
@@ -336,31 +338,31 @@ ${TOOL_NAMING_NOTE}
 
 ${STATUS_RULES}
 
-${agentExecutionLogRules({ ticketLabel, seq, agentName: "router-mode-c-escalation" })}
+${agentExecutionLogRules({ ticketLabel, seq, agentName: "router-mode-b-escalation" })}
 `
 }
 
-export async function runRouterModeC(args: {
+export async function runRouterModeB(args: {
   ctx: AgentRunContext
   isoTs: string
   reason: string
   contextBlob: string
-}): Promise<RunAgentWithHookResult<RouterModeCResult>> {
+}): Promise<RunAgentWithHookResult<RouterModeBResult>> {
   "use workflow"
   const { ctx, isoTs, reason, contextBlob } = args
-  return runAgentWithHook<RouterModeCResult>({
+  return runAgentWithHook<RouterModeBResult>({
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
     linearChannelId: ctx.linearChannelId,
-    name: `Router · Mode C · Escalation`,
+    name: `Router · Mode B · Escalation`,
     hookKey: ctx.hookKey,
-    prompt: buildRouterModeCPrompt({
+    prompt: buildRouterModeBPrompt({
       ticketLabel: ctx.ticketLabel,
       isoTs,
       reason,
       contextBlob,
       seq: ctx.logSeq,
     }),
-    resultSchema: z.toJSONSchema(routerModeCResultSchema),
+    resultSchema: z.toJSONSchema(routerModeBResultSchema),
   })
 }

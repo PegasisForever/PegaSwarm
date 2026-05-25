@@ -12,9 +12,9 @@ import { runDeepReviewCrossCuttingAgent } from "./deep-review-cross-cutting.ts"
 import { runPlanningAgent } from "./planning.ts"
 import { runPrAgent } from "./pr.ts"
 import {
-  runRouterModeBDeep,
-  runRouterModeBPrototype,
-  runRouterModeC,
+  runRouterModeADeep,
+  runRouterModeAPrototype,
+  runRouterModeB,
 } from "./router.ts"
 import {
   runShallowReviewPostBlocked,
@@ -42,15 +42,16 @@ type ReentryStep = "planning" | "task-creation"
 
 /**
  * Top-level orchestrator for the full-workflow pipeline. Implements:
- *   - Prototype loop (step 1 Planning + step 4 Consistency + step 5 UI + step 6 Router Mode B)
- *   - Task creation (step 7)
- *   - Implementation loop (steps 8a/8b)
- *   - Deep review (step 9) + post-deep-review Router (step 10)
- *   - Long-lived PR (step 11)
+ *   - Prototype loop (step 1 Planning + step 2 Consistency + step 3 UI + step 4 Router Mode A)
+ *   - Task creation (step 5)
+ *   - Implementation loop (steps 6a/6b)
+ *   - Deep review (step 7) + post-deep-review Router (step 8)
+ *   - Long-lived PR (step 9)
  *
  * The Planning agent at step 1 asks the human directly via the ask-question
  * MCP whenever uncertainty survives the decision threshold — there is no
- * `open-questions.md` intermediary and no Router Mode A consolidation.
+ * `open-questions.md` intermediary and no separate open-questions consolidation
+ * step (the former Router Mode A has been removed).
  *
  * State (branch chain, iteration counters, gate state) lives as plain
  * mutable locals; the workflow framework replays deterministically.
@@ -123,16 +124,16 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
     logSeq: nextLogSeq(),
   })
 
-  /** Increment the global iteration counter and escalate via Mode C if capped. */
+  /** Increment the global iteration counter and escalate via Mode B if capped. */
   const tickGlobalIteration = async (): Promise<void> => {
     if (globalIter < globalIterCap) {
       globalIter++
       return
     }
-    // Cap exceeded — invoke Router Mode C
+    // Cap exceeded — invoke Router Mode B
     const isoTs = `${workflowRunId}-${globalIter}-cap`
-    const ctx = makeCtx({ label: "router-c", linearAccess: "enabled" })
-    const c = await runRouterModeC({
+    const ctx = makeCtx({ label: "router-b", linearAccess: "enabled" })
+    const c = await runRouterModeB({
       ctx,
       isoTs,
       reason: `Global iteration cap of ${globalIterCap} exceeded.`,
@@ -142,7 +143,7 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
     switch (c.result.action) {
       case "raise-cap":
         globalIterCap += c.result.additionalIterations
-        globalIter++ // count the Mode C invocation itself
+        globalIter++ // count the Mode B invocation itself
         return
       case "abort":
         throw new FatalError(
@@ -168,9 +169,9 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
   // --------------------------------------------------------------
 
   /**
-   * Runs steps 1 + 4 + 5 + 6 once: a single Planning agent run (it asks the
+   * Runs steps 1 + 2 + 3 + 4 once: a single Planning agent run (it asks the
    * human directly when it needs to), then parallel reviewers, then Router
-   * Mode B.
+   * Mode A.
    */
   async function runPrototypeLoop(): Promise<
     { verdict: "proceed" } | { verdict: "loop-back" }
@@ -188,10 +189,10 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
     initBranch = planningOut.branch
 
     if (planningOut.result.status === "BLOCKED") {
-      // Missing-prerequisite (e.g., no Storybook). Escalate via Mode C.
+      // Missing-prerequisite (e.g., no Storybook). Escalate via Mode B.
       const isoTs = `${workflowRunId}-${N}-planning-blocked`
-      const c = await runRouterModeC({
-        ctx: makeCtx({ label: "router-c", linearAccess: "enabled" }),
+      const c = await runRouterModeB({
+        ctx: makeCtx({ label: "router-b", linearAccess: "enabled" }),
         isoTs,
         reason: `Planning agent returned BLOCKED: ${planningOut.result.reason}`,
         contextBlob: `N=${N}, step=planning`,
@@ -208,7 +209,7 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
 
     loopBackReason = null
 
-    // ---- Steps 4 + 5 in parallel ----
+    // ---- Steps 2 + 3 in parallel ----
     const branchBeforeParallel = initBranch
     const reviewerCtxConsistency = makeCtx({
       label: `consistency-iter-${N}`,
@@ -230,18 +231,18 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
       runUiReviewerAgent({ ctx: reviewerCtxUi, iteration: N }),
     ])
 
-    // ---- Step 6 Router Mode B (prototype) ----
+    // ---- Step 4 Router Mode A (prototype) ----
     // Router does the fan-in merge of the parallel reviewer branches as its
     // own step 0 (no dedicated merge-findings agentRun anymore).
     initBranch = branchBeforeParallel
-    const r = await runRouterModeBPrototype({
-      ctx: makeCtx({ label: `router-b-proto-iter-${N}`, linearAccess: "enabled" }),
+    const r = await runRouterModeAPrototype({
+      ctx: makeCtx({ label: `router-a-proto-iter-${N}`, linearAccess: "enabled" }),
       iteration: N,
       parallelBranches: [consistencyOut.branch, uiOut.branch],
     })
     initBranch = r.branch
     if (r.result.verdict === "loop-back") {
-      loopBackReason = `Router Mode B (prototype iter ${N}) requested loop-back to Planning.`
+      loopBackReason = `Router Mode A (prototype iter ${N}) requested loop-back to Planning.`
       return { verdict: "loop-back" }
     }
     return { verdict: "proceed" }
@@ -298,7 +299,7 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
     return unblocked.slice(0, max).map((t) => t.id)
   }
 
-  /** Runs steps 8a + 8b in parallel-batched iterations until exhausted or a loop-back fires. */
+  /** Runs steps 6a + 6b in parallel-batched iterations until exhausted or a loop-back fires. */
   async function runImplementationLoop(
     initialTasks: TaskEntry[],
   ): Promise<
@@ -534,7 +535,7 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
     }
   }
 
-  /** Runs step 9 (coordinator + parallel reviewers + merge) and step 10 (Router B deep). */
+  /** Runs step 7 (coordinator + parallel reviewers + merge) and step 8 (Router A deep). */
   async function runDeepReview(): Promise<
     | { verdict: "proceed" }
     | { verdict: "loop-back"; jumpTo: ReentryStep }
@@ -591,12 +592,12 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
 
     const reviewOutcomes = await Promise.all(reviewPromises)
 
-    // Step 10 Router Mode B (deep) — does the fan-in merge of the parallel
+    // Step 8 Router Mode A (deep) — does the fan-in merge of the parallel
     // deep-review branches as its own step 0 (union conflict policy).
     initBranch = branchBeforeParallel
-    const r = await runRouterModeBDeep({
+    const r = await runRouterModeADeep({
       ctx: makeCtx({
-        label: `router-b-deep-pass-${K}`,
+        label: `router-a-deep-pass-${K}`,
         linearAccess: "enabled",
       }),
       pass: K,
@@ -605,7 +606,7 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
     initBranch = r.branch
 
     if (r.result.verdict === "loop-back") {
-      loopBackReason = `Router Mode B (deep pass ${K}) requested loop-back to ${r.result.jumpTo}.`
+      loopBackReason = `Router Mode A (deep pass ${K}) requested loop-back to ${r.result.jumpTo}.`
       return { verdict: "loop-back", jumpTo: r.result.jumpTo }
     }
     return { verdict: "proceed" }
@@ -621,7 +622,7 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
     if (entry.needsPlanning) {
       const r = await runPrototypeLoop()
       if (r.verdict === "loop-back") {
-        // Reviewers / Mode B told us to loop back; Planning re-runs.
+        // Reviewers / Mode A told us to loop back; Planning re-runs.
         entry = { ...entry, needsPlanning: true }
         continue
       }
@@ -697,8 +698,8 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
     initBranch = prOut.branch
 
     if (prOut.result.status === "BLOCKED") {
-      const c = await runRouterModeC({
-        ctx: makeCtx({ label: "router-c-pr", linearAccess: "enabled" }),
+      const c = await runRouterModeB({
+        ctx: makeCtx({ label: "router-b-pr", linearAccess: "enabled" }),
         isoTs: `${workflowRunId}-pr-blocked-${prInvocationIndex}`,
         reason: `PR agent returned BLOCKED: ${prOut.result.reason}`,
         contextBlob: prOut.result.details,

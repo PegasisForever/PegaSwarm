@@ -134,14 +134,14 @@ export function buildDeepReviewAnglePrompt(args: {
   const { ticketLabel, pass, angle, area, baseCommitSha, seq } = args
   const findingsPath = FILES.deepReviewFindings.path(ticketLabel, pass, angle, area)
 
-  return `You are a **Step 9 Deep Review agent** for ticket ${ticketLabel} (deep-review pass ${pass}).
+  return `You are a **Step 7 Deep Review agent** for ticket ${ticketLabel} (deep-review pass ${pass}).
 
 Angle: **${angle}**
 Feature area: **${area}**
 
 # What you read
 - Cumulative diff since commit \`${baseCommitSha}\` (pipeline-start HEAD), scoped to files relevant to the \`${area}\` area. Use \`git diff ${baseCommitSha}..HEAD -- <files>\`. If the SHA is not reachable (shallow clone), run \`git fetch --depth=100 origin ${baseCommitSha}\` first; deepen further if needed.
-- The Step 9 coordinator's report at \`docs/${ticketLabel}/findings/deep-review/pass-${String(pass).padStart(3, "0")}/\` lists the \`touchedFiles\` for the \`${area}\` area — use that list to scope your diff.
+- The Step 7 coordinator's report at \`docs/${ticketLabel}/findings/deep-review/pass-${String(pass).padStart(3, "0")}/\` lists the \`touchedFiles\` for the \`${area}\` area — use that list to scope your diff.
 - Planning artifacts (\`${FILES.prd.path(ticketLabel)}\`, \`${FILES.uiDesign.path(ticketLabel)}\`, \`${FILES.techPlan.path(ticketLabel)}\`).
 
 # Angle-specific mechanical checks
@@ -166,7 +166,7 @@ Apply the adversarial rules. Findings are BLOCKER or WARNING; zero findings requ
 - \`pass\` — every mechanical check \`pass\` or \`skip\` AND no BLOCKER findings.
 - \`fail\` — any mechanical check \`fail\` OR any BLOCKER finding.
 
-(The Router at step 10 — not you — decides routing. No oscillation check; commit findings and exit.)
+(The Router at step 8 — not you — decides routing. No oscillation check; commit findings and exit.)
 
 ${PURE_REVIEWER_DISCIPLINE}
 
@@ -184,7 +184,7 @@ ${LOCAL_DEPLOY_HOST_REWRITE_NOTE}
 
 ${STATUS_RULES}
 
-${agentExecutionLogRules({ ticketLabel, seq, agentName: `step-9-deep-${angle}-${area}-pass-${pass}` })}
+${agentExecutionLogRules({ ticketLabel, seq, agentName: `step-7-deep-${angle}-${area}-pass-${pass}` })}
 `
 }
 
@@ -205,7 +205,7 @@ export async function runDeepReviewAngleAgent(args: {
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
     linearChannelId: ctx.linearChannelId,
-    name: `Step 9 Deep ${angle}/${area} (pass ${pass})`,
+    name: `Step 7 Deep ${angle}/${area} (pass ${pass})`,
     hookKey: ctx.hookKey,
     prompt: buildDeepReviewAnglePrompt({
       ticketLabel: ctx.ticketLabel,

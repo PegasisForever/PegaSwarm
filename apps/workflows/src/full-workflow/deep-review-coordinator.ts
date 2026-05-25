@@ -71,7 +71,7 @@ export function buildDeepReviewCoordinatorPrompt(args: {
 }): string {
   const { ticketLabel, baseCommitSha, pass, seq } = args
 
-  return `You are the **Step 9 Feature Area Coordinator** for ticket ${ticketLabel} (deep-review pass ${pass}).
+  return `You are the **Step 7 Feature Area Coordinator** for ticket ${ticketLabel} (deep-review pass ${pass}).
 
 # What you read
 - Cumulative diff since commit \`${baseCommitSha}\` (the diff anchor — pipeline-start HEAD). Use \`git diff ${baseCommitSha}..HEAD\` against your local sandboxed clone. If the SHA is not reachable (the sandbox may be a shallow clone), first run \`git fetch --depth=100 origin ${baseCommitSha}\`; if that still fails, deepen further with \`--depth=500\` or use \`git fetch --unshallow\`.
@@ -92,7 +92,7 @@ ${TOOL_NAMING_NOTE}
 
 ${STATUS_RULES}
 
-${agentExecutionLogRules({ ticketLabel, seq, agentName: `step-9-coordinator-pass-${pass}` })}
+${agentExecutionLogRules({ ticketLabel, seq, agentName: `step-7-coordinator-pass-${pass}` })}
 `
 }
 
@@ -111,7 +111,7 @@ export async function runDeepReviewCoordinator(args: {
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
     linearChannelId: ctx.linearChannelId,
-    name: `Step 9 Coordinator (pass ${pass})`,
+    name: `Step 7 Coordinator (pass ${pass})`,
     hookKey: ctx.hookKey,
     prompt: buildDeepReviewCoordinatorPrompt({
       ticketLabel: ctx.ticketLabel,

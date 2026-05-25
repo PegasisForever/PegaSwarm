@@ -18,7 +18,7 @@ import {
 } from "./shared-prompts.ts"
 
 // ============================================================
-// Shallow Review (step 8b) — two modes.
+// Shallow Review (step 6b) — two modes.
 //
 // post-DONE  — hybrid review + routing-authority pass after Task agent DONE.
 // post-BLOCKED — pure routing after Task agent BLOCKED (no diff to review).
@@ -89,7 +89,7 @@ export function buildShallowReviewPostDonePrompt(args: {
     conflictStrategy: "abort",
   })
 
-  return `You are the **Step 8b Shallow Review agent (post-DONE mode)** for ticket ${ticketLabel} (implementation iteration ${iteration}).
+  return `You are the **Step 6b Shallow Review agent (post-DONE mode)** for ticket ${ticketLabel} (implementation iteration ${iteration}).
 
 # Trigger
 Task agent(s) returned \`DONE\` for ${batchSummary}${discoveredTaskIds.length ? ` (and appended discovered tasks: ${discoveredTaskIds.join(", ")})` : ""}. You are a hybrid: you BOTH review the merged diff AND act as the routing authority for the implementation loop. The pure-reviewer independence rule does NOT apply to you — you read prior iteration findings to detect oscillation.
@@ -137,7 +137,7 @@ On iteration 2 or later: compare current findings to prior implementation-loop i
 - The same finding cycling between \`BLOCKER\` and \`WARNING\` across iterations
 - Repeated loop-back to the same layer ≥ 3 times
 
-Document reversals in a \`## Position changes vs. prior iterations\` section in your findings file. Persistent oscillation biases you toward returning \`loop-back\` with a clear note in the findings, so the next Router invocation can escalate via Mode C.
+Document reversals in a \`## Position changes vs. prior iterations\` section in your findings file. Persistent oscillation biases you toward returning \`loop-back\` with a clear note in the findings, so the next Router invocation can escalate via Mode B.
 
 # Verdict rule
 All returns use \`status: DONE\` (you're the routing authority; \`BLOCKED\` is for escalation only). The \`verdict\` field carries the routing outcome:
@@ -164,7 +164,7 @@ ${TOOL_NAMING_NOTE}
 
 ${STATUS_RULES}
 
-${agentExecutionLogRules({ ticketLabel, seq, agentName: `step-8b-shallow-review-post-done-iter-${iteration}` })}
+${agentExecutionLogRules({ ticketLabel, seq, agentName: `step-6b-shallow-review-post-done-iter-${iteration}` })}
 `
 }
 
@@ -187,7 +187,7 @@ export async function runShallowReviewPostDone(args: {
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
     linearChannelId: ctx.linearChannelId,
-    name: `Step 8b Shallow Review (post-DONE iter ${iteration})`,
+    name: `Step 6b Shallow Review (post-DONE iter ${iteration})`,
     hookKey: ctx.hookKey,
     prompt: buildShallowReviewPostDonePrompt({
       ticketLabel: ctx.ticketLabel,
@@ -223,7 +223,7 @@ export function buildShallowReviewPostBlockedPrompt(args: {
   } = args
   const findingsPath = FILES.implShallowReviewFindings.path(ticketLabel, iteration)
 
-  return `You are the **Step 8b Shallow Review agent (post-BLOCKED mode)** for ticket ${ticketLabel} (implementation iteration ${iteration}).
+  return `You are the **Step 6b Shallow Review agent (post-BLOCKED mode)** for ticket ${ticketLabel} (implementation iteration ${iteration}).
 
 # Trigger
 Task agent returned \`BLOCKED\` with \`reason: "${blockReason}"\`${implicatedLayer ? ` and \`implicatedLayer: "${implicatedLayer}"\`` : ""}. You skip mechanical checks (there is no diff to review) and act purely as the routing authority.
@@ -231,7 +231,7 @@ Task agent returned \`BLOCKED\` with \`reason: "${blockReason}"\`${implicatedLay
 # What you read
 - The task flag at \`${taskFlagPath}\`.
 - Planning artifacts: \`${FILES.prd.path(ticketLabel)}\`, \`${FILES.uiDesign.path(ticketLabel)}\`, \`${FILES.techPlan.path(ticketLabel)}\` — produced by the Planning agent at step 1.
-- Task graph: \`${FILES.tasks.path(ticketLabel)}\` — produced by Task Creation at step 7.
+- Task graph: \`${FILES.tasks.path(ticketLabel)}\` — produced by Task Creation at step 5.
 
 # Behavior
 - Read the flag's \`reason\` and derive \`jumpTo\`:
@@ -252,7 +252,7 @@ ${TOOL_NAMING_NOTE}
 
 ${STATUS_RULES}
 
-${agentExecutionLogRules({ ticketLabel, seq, agentName: `step-8b-shallow-review-post-blocked-iter-${iteration}` })}
+${agentExecutionLogRules({ ticketLabel, seq, agentName: `step-6b-shallow-review-post-blocked-iter-${iteration}` })}
 `
 }
 
@@ -269,7 +269,7 @@ export async function runShallowReviewPostBlocked(args: {
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
     linearChannelId: ctx.linearChannelId,
-    name: `Step 8b Shallow Review (post-BLOCKED iter ${iteration})`,
+    name: `Step 6b Shallow Review (post-BLOCKED iter ${iteration})`,
     hookKey: ctx.hookKey,
     prompt: buildShallowReviewPostBlockedPrompt({
       ticketLabel: ctx.ticketLabel,

@@ -43,7 +43,7 @@ export function buildConsistencyReviewerPrompt(args: {
   const { ticketLabel, iteration, seq } = args
   const findingsPath = FILES.protoConsistencyFindings.path(ticketLabel, iteration)
 
-  return `You are the **Step 4 Consistency Reviewer** for ticket ${ticketLabel} (prototype iteration ${iteration}).
+  return `You are the **Step 2 Consistency Reviewer** for ticket ${ticketLabel} (prototype iteration ${iteration}).
 
 # What you review
 Read ONLY the primary artifacts:
@@ -56,7 +56,7 @@ You MAY drive Storybook via the chrome-devtools MCP when needed to verify a clai
 
 # Checks
 
-**Severity calibration is load-bearing.** All three primary artifacts are written by the Planning agent in one session, so cross-artifact terminology drift is now a within-agent bug, not a between-agent coordination failure. Reserve BLOCKER for divergences that would actually make Step 7 task creation ship the wrong code; demote terminology-only drift (locale-ID spelling, exact heading wording, sub-section naming) to WARNING. The bar for a BLOCKER on this reviewer is: "if Task Creation read these artifacts naively, would it produce a wrong tasks.md?" If yes → BLOCKER. If a careful reader can resolve the drift in five seconds by greping → WARNING.
+**Severity calibration is load-bearing.** All three primary artifacts are written by the Planning agent in one session, so cross-artifact terminology drift is now a within-agent bug, not a between-agent coordination failure. Reserve BLOCKER for divergences that would actually make Step 5 task creation ship the wrong code; demote terminology-only drift (locale-ID spelling, exact heading wording, sub-section naming) to WARNING. The bar for a BLOCKER on this reviewer is: "if Task Creation read these artifacts naively, would it produce a wrong tasks.md?" If yes → BLOCKER. If a careful reader can resolve the drift in five seconds by greping → WARNING.
 
 **Exhaustiveness still applies** — walk every relevant heading or file in the diff for each check below; don't sample. The change vs. earlier versions of this prompt is severity, not coverage.
 
@@ -79,7 +79,7 @@ Write findings to \`${findingsPath}\` using the schema below, then return JSON w
 - \`pass\` — no BLOCKER findings.
 - \`fail\` — at least one BLOCKER finding.
 
-(The Router at step 6 — not you — decides routing. There is no oscillation check here; commit your findings and exit.)
+(The Router at step 4 — not you — decides routing. There is no oscillation check here; commit your findings and exit.)
 
 ${PURE_REVIEWER_DISCIPLINE}
 
@@ -99,7 +99,7 @@ ${LOCAL_DEPLOY_HOST_REWRITE_NOTE}
 
 ${STATUS_RULES}
 
-${agentExecutionLogRules({ ticketLabel, seq, agentName: "step-4-consistency-reviewer" })}
+${agentExecutionLogRules({ ticketLabel, seq, agentName: "step-2-consistency-reviewer" })}
 `
 }
 
@@ -118,7 +118,7 @@ export async function runConsistencyReviewerAgent(args: {
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
     linearChannelId: ctx.linearChannelId,
-    name: `Step 4 Consistency Reviewer (iter ${iteration})`,
+    name: `Step 2 Consistency Reviewer (iter ${iteration})`,
     hookKey: ctx.hookKey,
     prompt: buildConsistencyReviewerPrompt({
       ticketLabel: ctx.ticketLabel,

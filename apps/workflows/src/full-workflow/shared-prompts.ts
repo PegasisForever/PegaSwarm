@@ -16,7 +16,7 @@ import {
 } from "./artifacts.ts"
 
 /**
- * Brief map of the pipeline so an agent reading "Step 5 UI Reviewer" or
+ * Brief map of the pipeline so an agent reading "Step 3 UI Reviewer" or
  * "Router Mode A" knows what the surrounding context is, without seeing
  * other agents' prompts.
  */
@@ -26,13 +26,13 @@ export const PIPELINE_OVERVIEW = `
 You are one agent in a multi-step pipeline. You only see your own prompt and the working branch's file system — never any other agent's prompt. For context:
 
 - **Step 1 Planning agent** writes \`prd.md\`, \`ui-design.md\`, \`tech-plan.md\` (and \`project-context.md\` on a fresh project) in one session. It also publishes a long-living Storybook deploy and asks the human directly (via the ask-question MCP) for any uncertainty that survives the decision-threshold test.
-- **Steps 4 + 5 Consistency Reviewer + UI Reviewer** review the prototype artifacts in parallel (pure reviewers).
-- **Step 6 Router** routes after reviews (Mode B) and owns the inline human-approval gate. Mode C is error escalation triggered by the orchestrator.
-- **Step 7 Task Creation** decomposes the work into \`tasks.md\` entries with cited \`context\` excerpts and mechanically-checkable \`acceptance\` criteria.
-- **Step 8a Task agent + Step 8b Shallow Review** implement and review tasks in a tight loop. Shallow Review is the routing authority for that loop.
-- **Step 9 Deep Review** runs a coordinator + parallel (angle × area) reviewers + parallel cross-cutting reviewers, then merges their findings back.
-- **Step 10 Router** routes after deep review (no inline gate this time — the gate at step 6 has already passed).
-- **Step 11 PR agent** opens the PR and stays alive until merge, classifying each PR event as a direct fix or a loop-back into the pipeline.
+- **Steps 2 + 3 Consistency Reviewer + UI Reviewer** review the prototype artifacts in parallel (pure reviewers).
+- **Step 4 Router** routes after reviews (Mode A) and owns the inline human-approval gate. Mode B is error escalation triggered by the orchestrator.
+- **Step 5 Task Creation** decomposes the work into \`tasks.md\` entries with cited \`context\` excerpts and mechanically-checkable \`acceptance\` criteria.
+- **Step 6a Task agent + Step 6b Shallow Review** implement and review tasks in a tight loop. Shallow Review is the routing authority for that loop.
+- **Step 7 Deep Review** runs a coordinator + parallel (angle × area) reviewers + parallel cross-cutting reviewers, then merges their findings back.
+- **Step 8 Router** routes after deep review (no inline gate this time — the gate at step 4 has already passed).
+- **Step 9 PR agent** opens the PR and stays alive until merge, classifying each PR event as a direct fix or a loop-back into the pipeline.
 
 **Loop-back** happens when a downstream agent finds a problem rooted in an upstream layer; the orchestrator restarts at the indicated step. If you are re-entered after a loop-back, the prompt will tell you so and what to incorporate.
 
@@ -100,7 +100,7 @@ Common values (your schema picks a subset):
 
 The sandbox started you on a fresh branch — push that branch directly; you do not need to create or name anything.
 
-**Routing-authority status mapping.** If your output schema includes both a top-level \`status\` and a sub-field like \`verdict\` or \`action\` (Router, Shallow Review, PR agent, Router Mode C), the convention is: \`status: DONE\` for every successful routing decision (regardless of \`verdict\` value); use \`status: BLOCKED\` only when you cannot reach a decision and need orchestrator escalation. \`verdict\` / \`action\` carries the routing outcome (\`proceed\` / \`loop-back\` / \`raise-cap\` / \`abort\` / etc.).
+**Routing-authority status mapping.** If your output schema includes both a top-level \`status\` and a sub-field like \`verdict\` or \`action\` (Router, Shallow Review, PR agent, Router Mode B), the convention is: \`status: DONE\` for every successful routing decision (regardless of \`verdict\` value); use \`status: BLOCKED\` only when you cannot reach a decision and need orchestrator escalation. \`verdict\` / \`action\` carries the routing outcome (\`proceed\` / \`loop-back\` / \`raise-cap\` / \`abort\` / etc.).
 `.trim()
 
 /** Findings file header + BLOCKER/WARNING schema used by every reviewer + routing-authority. */
@@ -191,7 +191,7 @@ You are an adversarial reviewer. You MUST:
 `.trim()
 
 /**
- * Independence rule for pure reviewers (steps 4, 5, every step 9 reviewer).
+ * Independence rule for pure reviewers (steps 2, 3, every step 7 reviewer).
  * Routing authorities (Router, Shallow Review, PR agent) do NOT get this snippet.
  */
 export const PURE_REVIEWER_DISCIPLINE = `
@@ -281,8 +281,8 @@ The bias is asymmetric on purpose: a human ping costs a synchronous round-trip p
 /**
  * Returns a markdown block describing how the agent should merge the listed
  * parallel branches into its current HEAD before doing its own work. Used by
- * the three "next agents" that fan in parallel work — Router Mode B at step 6
- * (after Consistency + UI reviewers), Router Mode B at step 10 (after
+ * the three "next agents" that fan in parallel work — Router Mode A at step 4
+ * (after Consistency + UI reviewers), Router Mode A at step 8 (after
  * deep-review angles), and Shallow Review post-DONE (after a parallel Task
  * agent batch).
  *

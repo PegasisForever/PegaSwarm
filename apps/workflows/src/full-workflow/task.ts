@@ -96,7 +96,7 @@ ${hasOutstandingReview ? "1. Outstanding review findings from the previous itera
 - **Cycle detection.** Verify the \`blocked_by\` graph in \`${tasksPath}\` has no cycles BEFORE picking work. If a cycle exists, do NOT modify code; write a task flag (template below) and return \`BLOCKED\` with \`reason: "blocked_by-cycle"\` and \`taskFlagPath\`.
 - **No-progress detection.** If every pending task is blocked but no cycle is present, write a task flag and return \`BLOCKED\` with \`reason: "all-tasks-blocked-no-progress"\`.`
 
-  return `You are the **Step 8a Task agent** for ticket ${ticketLabel} (implementation iteration ${iteration}).
+  return `You are the **Step 6a Task agent** for ticket ${ticketLabel} (implementation iteration ${iteration}).
 
 # What you read
 - \`${tasksPath}\`
@@ -126,7 +126,7 @@ If you discover that the task's premise contradicts the PRD / UI design / tech p
 - For UI verification while implementing or extending components (including viewport coverage), drive the browser via the chrome-devtools MCP.
 - For library API lookups, query the context7 MCP.
 - Fall back to the computer-use MCP only when the target cannot be rendered in a browser.
-- Do NOT write to Linear (no question threads, no comments). Ambiguities surface as \`BLOCKED\` with a task flag; routing happens via step 8b.
+- Do NOT write to Linear (no question threads, no comments). Ambiguities surface as \`BLOCKED\` with a task flag; routing happens via step 6b.
 
 # Output
 - Implement one task (or address outstanding review findings) end-to-end. Mark the task \`done\` in \`${tasksPath}\` BEFORE committing.
@@ -157,7 +157,7 @@ ${TOOL_NAMING_NOTE}
 
 ${STATUS_RULES}
 
-${agentExecutionLogRules({ ticketLabel, seq, agentName: assignedTaskId ? `step-8a-task-iter-${iteration}-${assignedTaskId}` : `step-8a-task-iter-${iteration}` })}
+${agentExecutionLogRules({ ticketLabel, seq, agentName: assignedTaskId ? `step-6a-task-iter-${iteration}-${assignedTaskId}` : `step-6a-task-iter-${iteration}` })}
 `
 }
 
@@ -178,8 +178,8 @@ export async function runTaskAgent(args: {
     initBranch: ctx.initBranch,
     linearChannelId: ctx.linearChannelId,
     name: assignedTaskId
-      ? `Step 8a Task (iter ${iteration}, ${assignedTaskId})`
-      : `Step 8a Task (iter ${iteration})`,
+      ? `Step 6a Task (iter ${iteration}, ${assignedTaskId})`
+      : `Step 6a Task (iter ${iteration})`,
     hookKey: ctx.hookKey,
     prompt: buildTaskAgentPrompt({
       ticketLabel: ctx.ticketLabel,

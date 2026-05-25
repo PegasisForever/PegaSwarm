@@ -75,7 +75,7 @@ ${initialContext}
 - Component source files + \`*.stories.tsx\` for whatever UI the design demands.
 - A long-living Storybook deploy — URL saved into \`${uiDesignPath}\`.
 
-Downstream reviewers (Consistency at step 4, UI at step 5) and the Router approval gate (step 6) read these files independently. You are the single author for all of them, which means **cross-artifact terminology must agree exactly** — locale IDs, component names, affected-file lists. That is your responsibility within a single session, not the Consistency reviewer's job to chase you over multiple iterations.
+Downstream reviewers (Consistency at step 2, UI at step 3) and the Router approval gate (step 4) read these files independently. You are the single author for all of them, which means **cross-artifact terminology must agree exactly** — locale IDs, component names, affected-file lists. That is your responsibility within a single session, not the Consistency reviewer's job to chase you over multiple iterations.
 
 **Do NOT split the PRD (or any other artifact) into "Prototype" vs "Integration" phase sections by default.** Write a single set of acceptance criteria covering the whole feature. Phase-tag splits exist only for tickets where part of the work is genuinely deferred to a separate downstream pass (e.g., a backend rollout that lands later than the UI). If that's the case, say so inline next to the affected criterion — e.g., "(deferred to integration: ships after the Saleor schema lands the bulk endpoint)" — not as a top-level section heading. Subsetting acceptance criteria into phase columns is a known iteration-cost trap; don't do it preemptively.
 
@@ -108,7 +108,7 @@ Read existing \`${prdPath}\` (if present). Write / update it per the template. A
   - Look up component-library / framework APIs via the context7 MCP.
   - Fall back to the computer-use MCP only when the target cannot be rendered in a browser.
 
-  b. **Publish a long-living deploy.** The Step 5 UI Reviewer and the step 6 Router approval gate need a URL that survives this agentRun's sandbox shutdown — \`localhost:6006\` would die with you.
+  b. **Publish a long-living deploy.** The Step 3 UI Reviewer and the step 4 Router approval gate need a URL that survives this agentRun's sandbox shutdown — \`localhost:6006\` would die with you.
   - Allocate a stable subpath via the local-deploy MCP (e.g., \`storybook/${ticketLabel}-iter-${iteration}\`).
   - Build the static bundle (\`build-storybook\` or equivalent). Default output is typically \`./storybook-static/\` — confirm in the script output.
   - Upload to the allocated subpath. The returned URL is of the form \`http://localhost:11000/<uuid>\`. **Save it verbatim into the \`## Storybook URL\` section of \`${uiDesignPath}\`** — \`localhost:11000\` is the public address for the human reviewer; do not edit it. If you sanity-check the upload from inside this sandbox (curl, fetch, chrome-devtools), rewrite the host to \`local-deploy:11000\` first (see the host-rewrite note below).

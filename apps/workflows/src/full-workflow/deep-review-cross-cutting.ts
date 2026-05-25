@@ -68,7 +68,7 @@ export function buildDeepReviewCrossCuttingPrompt(args: {
     checkName,
   )
 
-  return `You are a **Step 9 Cross-cutting Review agent** for ticket ${ticketLabel} (deep-review pass ${pass}).
+  return `You are a **Step 7 Cross-cutting Review agent** for ticket ${ticketLabel} (deep-review pass ${pass}).
 
 Check: **${checkName}**
 
@@ -90,7 +90,7 @@ Cross-cutting reviewers rely on file reads + shell tooling; they do not call the
 - \`pass\` — no BLOCKER findings.
 - \`fail\` — at least one BLOCKER finding.
 
-(The Router at step 10 — not you — decides routing.)
+(The Router at step 8 — not you — decides routing.)
 
 ${PURE_REVIEWER_DISCIPLINE}
 
@@ -104,7 +104,7 @@ ${TOOL_NAMING_NOTE}
 
 ${STATUS_RULES}
 
-${agentExecutionLogRules({ ticketLabel, seq, agentName: `step-9-cross-${checkName}-pass-${pass}` })}
+${agentExecutionLogRules({ ticketLabel, seq, agentName: `step-7-cross-${checkName}-pass-${pass}` })}
 `
 }
 
@@ -124,7 +124,7 @@ export async function runDeepReviewCrossCuttingAgent(args: {
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
     linearChannelId: ctx.linearChannelId,
-    name: `Step 9 Cross-cutting ${checkName} (pass ${pass})`,
+    name: `Step 7 Cross-cutting ${checkName} (pass ${pass})`,
     hookKey: ctx.hookKey,
     prompt: buildDeepReviewCrossCuttingPrompt({
       ticketLabel: ctx.ticketLabel,

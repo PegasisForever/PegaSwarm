@@ -64,7 +64,7 @@ export function buildTaskCreationPrompt(args: {
   const { ticketLabel, isLoopBack, seq } = args
   const tasksPath = FILES.tasks.path(ticketLabel)
 
-  return `You are the **Step 7 Task Creation agent** for ticket ${ticketLabel}.
+  return `You are the **Step 5 Task Creation agent** for ticket ${ticketLabel}.
 
 # Context
 ${isLoopBack ? "This is a re-entry after loop-back. Read the existing tasks.md and update it — preserve completed tasks, transition obsolete ones to `cancelled`, append newly-needed tasks." : "This is the initial run. Write a fresh tasks.md."}
@@ -105,7 +105,7 @@ ${TOOL_NAMING_NOTE}
 
 ${STATUS_RULES}
 
-${agentExecutionLogRules({ ticketLabel, seq, agentName: "step-7-task-creation" })}
+${agentExecutionLogRules({ ticketLabel, seq, agentName: "step-5-task-creation" })}
 `
 }
 
@@ -123,7 +123,7 @@ export async function runTaskCreationAgent(args: {
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
     linearChannelId: ctx.linearChannelId,
-    name: `Step 7 Task Creation`,
+    name: `Step 5 Task Creation`,
     hookKey: ctx.hookKey,
     prompt: buildTaskCreationPrompt({
       ticketLabel: ctx.ticketLabel,

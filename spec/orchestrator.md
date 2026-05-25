@@ -32,12 +32,12 @@ Every **pure-reviewer** agentRun follows a strict independence rule: it reads **
 
 The reviewer drafts and commits its findings file based purely on this independent assessment. No phase-2 oscillation check, no cross-reviewer reconciliation.
 
-**Applies to:** step 4 Consistency Reviewer, step 5 UI Reviewer, every step 9 Deep Review reviewer (angle × area and cross-cutting), and the step 9 coordinator.
+**Applies to:** step 2 Consistency Reviewer, step 3 UI Reviewer, every step 7 Deep Review reviewer (angle × area and cross-cutting), and the step 7 coordinator.
 
 **Does not apply to** (these are routing authorities, not pure reviewers — they must read whatever they need to route):
-- **Router** (steps 6 and 10, all modes)
-- **Shallow Review** (step 8b — it is the routing authority for the implementation loop)
-- **PR agent** (step 11)
+- **Router** (steps 4 and 8, all modes)
+- **Shallow Review** (step 6b — it is the routing authority for the implementation loop)
+- **PR agent** (step 9)
 
 ### Oscillation detection lives in the routing authorities
 
@@ -45,9 +45,9 @@ Oscillation — where a position flips BLOCKER↔pass across iterations as a rev
 
 | Routing authority | What prior findings it reads for oscillation detection |
 |---|---|
-| Router at step 6 | `findings/prototype/iteration-<1..N-1>/consistency.md` and `.../ui-review.md` |
-| Router at step 10 | `findings/deep-review/pass-<1..K-1>/*.md` for each `(angle × area)` and cross-cutting check |
-| Shallow Review at step 8b | `findings/implementation/iteration-<1..M-1>/shallow-review.md` |
+| Router at step 4 | `findings/prototype/iteration-<1..N-1>/consistency.md` and `.../ui-review.md` |
+| Router at step 8 | `findings/deep-review/pass-<1..K-1>/*.md` for each `(angle × area)` and cross-cutting check |
+| Shallow Review at step 6b | `findings/implementation/iteration-<1..M-1>/shallow-review.md` |
 
 When a routing authority detects a position reversal on the same point across iterations (e.g., a `BLOCKER` from iteration N-1 that is silently passed in iteration N, or a passed item that is now flagged), it must document the reversal in its own report under `## Position changes vs. prior iterations`. The router uses this both to surface oscillations to the human (when escalating) and to refine its routing decision (e.g., recognizing that loop-back to the same layer for the third time is unlikely to converge).
 
@@ -57,31 +57,31 @@ When a routing authority detects a position reversal on the same point across it
 
 ## Prototype Loop
 
-Sequential except for steps 4 and 5, which run in parallel.
+Sequential except for steps 2 and 3, which run in parallel.
 
-The Planning agent at step 1 produces all the prototype planning artifacts (`prd.md`, `ui-design.md`, `tech-plan.md`, and `project-context.md` on a fresh project) in one session and publishes a long-living Storybook deploy. When it hits a choice where the [[decision threshold]] favors asking, it posts the question to Linear via the ask-question MCP, blocks on the reply, and incorporates the answer inline before continuing. There is no `open-questions.md` intermediary and no Router Mode A consolidation step.
+The Planning agent at step 1 produces all the prototype planning artifacts (`prd.md`, `ui-design.md`, `tech-plan.md`, and `project-context.md` on a fresh project) in one session and publishes a long-living Storybook deploy. When it hits a choice where the [[decision threshold]] favors asking, it posts the question to Linear via the ask-question MCP, blocks on the reply, and incorporates the answer inline before continuing. There is no `open-questions.md` intermediary and no separate Router-driven open-questions consolidation step (the former Mode A has been removed).
 
 ### 1. Planning agentRun
 Writes / updates `prd.md`, `ui-design.md`, and `tech-plan.md` in one session. On a fresh project, also performs codebase discovery and writes `project-context.md`. Iterates Storybook in the sandbox using real component code, then publishes a long-living deploy via the local-deploy MCP. Returns `NO_OP` for backend-only features that have no UI surface, or `BLOCKED` if the project requires UI but lacks Storybook. Asks the human directly via the ask-question MCP for any uncertainty that survives the decision threshold. See [agent-description.md § Step 1](agent-description.md).
 
-### 4 & 5. Reviewers (run in parallel)
-- **Step 4 Consistency Reviewer** checks artifact contradictions, PRD-simplification opportunities, and runs **pre-implementation architecture review** of the tech plan (Security, API surface, Migration safety, Performance posture, Constitution compliance). Writes `findings/prototype/iteration-<N>/consistency.md`.
-- **Step 5 UI Reviewer** runs mechanical UI checks (anti-pattern detector, contrast, token purity, state coverage, cognitive load) plus an isolated LLM Nielsen-heuristics track. Writes `findings/prototype/iteration-<N>/ui-review.md`.
+### 2 & 3. Reviewers (run in parallel)
+- **Step 2 Consistency Reviewer** checks artifact contradictions, PRD-simplification opportunities, and runs **pre-implementation architecture review** of the tech plan (Security, API surface, Migration safety, Performance posture, Constitution compliance). Writes `findings/prototype/iteration-<N>/consistency.md`.
+- **Step 3 UI Reviewer** runs mechanical UI checks (anti-pattern detector, contrast, token purity, state coverage, cognitive load) plus an isolated LLM Nielsen-heuristics track. Writes `findings/prototype/iteration-<N>/ui-review.md`.
 
-Both follow the [review agent discipline](#review-agent-discipline-anti-bias-anti-oscillation). See [agent-description.md § Steps 4 and 5](agent-description.md).
+Both follow the [review agent discipline](#review-agent-discipline-anti-bias-anti-oscillation). See [agent-description.md § Steps 2 and 3](agent-description.md).
 
-### 6. Router agentRun
-Qualitative routing authority for the prototype loop **and** for the post-deep-review decision (step 10 is a second invocation of this same agent). Operates in two modes:
+### 4. Router agentRun
+Qualitative routing authority for the prototype loop **and** for the post-deep-review decision (step 8 is a second invocation of this same agent). Operates in two modes:
 
-- **Mode B — Reviewer-finding routing** (triggered after steps 4+5 or after step 9). Aggregation rule: any BLOCKER forces `loop-back`. On the prototype invocation `proceed` runs the human-approval gate inline — publishes the current PRD, Tech Plan, and Storybook as three separate browseable surfaces (full PRD and Tech Plan via comment-md MCP; Storybook URL re-used verbatim from `ui-design.md`), posts one Linear question linking to the three, blocks on the human reply, and only returns the final verdict once approved (or `loop-back` if change-requested). May skip the gate when it judges the change small enough (copy fix, isolated typo, etc.) — in that case posts a Linear FYI via the Linear MCP instead and returns `proceed` immediately.
-- **Mode C — Error escalation** (triggered by orchestrator on iteration cap, non-Router `BLOCKED`, invariant violations). Asks the human on Linear what to do.
+- **Mode A — Reviewer-finding routing** (triggered after steps 2+3 or after step 7). Aggregation rule: any BLOCKER forces `loop-back`. On the prototype invocation `proceed` runs the human-approval gate inline — publishes the current PRD, Tech Plan, and Storybook as three separate browseable surfaces (full PRD and Tech Plan via comment-md MCP; Storybook URL re-used verbatim from `ui-design.md`), posts one Linear question linking to the three, blocks on the human reply, and only returns the final verdict once approved (or `loop-back` if change-requested). May skip the gate when it judges the change small enough (copy fix, isolated typo, etc.) — in that case posts a Linear FYI via the Linear MCP instead and returns `proceed` immediately.
+- **Mode B — Error escalation** (triggered by orchestrator on iteration cap, non-Router `BLOCKED`, invariant violations). Asks the human on Linear what to do.
 
-(There is no longer a Mode A — open-questions are asked directly by the Planning agent at step 1, not consolidated by the Router on a separate step.)
+(The former Mode A — open-questions handling — has been removed; open questions are asked directly by the Planning agent at step 1, not consolidated by the Router on a separate step. What used to be Mode B is now Mode A, and what used to be Mode C is now Mode B.)
 
-See [agent-description.md § Steps 6 and 10](agent-description.md).
+See [agent-description.md § Steps 4 and 8](agent-description.md).
 
-### 6.5. Human Gate
-Handled inline by the Router (step 6, Mode B prototype invocation) — no longer a standalone orchestrator step. When the Router decides approval is required, it publishes three browseable surfaces — the full PRD and the full Tech Plan as separate comment-md notes, plus the existing long-living Storybook URL — and posts one Linear question linking to all three via the ask-question MCP. It blocks on the same MCP's wait-for-reply tool until the human replies. An approval keyword (`approve` / `ok` / `lgtm` / `ship`) resolves the thread and produces `verdict: proceed`; a change request produces `verdict: loop-back` (the only loop-back target out of the prototype loop is the Planning agent, which re-runs the whole bundle). See [agent-description.md § Steps 6 and 10 — Mode B](agent-description.md).
+### 4.5. Human Gate
+Handled inline by the Router (step 4, Mode A prototype invocation) — no longer a standalone orchestrator step. When the Router decides approval is required, it publishes three browseable surfaces — the full PRD and the full Tech Plan as separate comment-md notes, plus the existing long-living Storybook URL — and posts one Linear question linking to all three via the ask-question MCP. It blocks on the same MCP's wait-for-reply tool until the human replies. An approval keyword (`approve` / `ok` / `lgtm` / `ship`) resolves the thread and produces `verdict: proceed`; a change request produces `verdict: loop-back` (the only loop-back target out of the prototype loop is the Planning agent, which re-runs the whole bundle). See [agent-description.md § Steps 4 and 8 — Mode A](agent-description.md).
 
 Skipped when the Router judges the change small enough (copy fix, isolated typo, etc.) — in that case the Router posts a Linear FYI via the Linear MCP and returns `proceed` immediately.
 
@@ -98,8 +98,8 @@ Sequential. Single working branch. No parallel fan-out. UI code is already commi
 
 When a task agent encounters a change that is not allowed inside implementation, it must commit a flag and return `BLOCKED` with `reason: "ui-delta-out-of-scope"` so the Shallow Review can loop back to `ui-design`.
 
-### 7. Task Creation agentRun
-Reads planning artifacts and produces `tasks.md`. Each task entry has: `id`, `status`, `priority`, `description`, `blocked_by`, optional `discovered_from` / `supersedes`, pre-cited `context` excerpts (with `[Source: ...]` citations — bare pointers not acceptable), and mechanically-checkable `acceptance` criteria. See [agent-description.md § Step 7](agent-description.md).
+### 5. Task Creation agentRun
+Reads planning artifacts and produces `tasks.md`. Each task entry has: `id`, `status`, `priority`, `description`, `blocked_by`, optional `discovered_from` / `supersedes`, pre-cited `context` excerpts (with `[Source: ...]` citations — bare pointers not acceptable), and mechanically-checkable `acceptance` criteria. See [agent-description.md § Step 5](agent-description.md).
 
 **Task entry example:**
 
@@ -125,24 +125,24 @@ Reads planning artifacts and produces `tasks.md`. Each task entry has: `id`, `st
 - [ ] Integration test in `tests/users.test.ts` covers both paths
 ```
 
-### 8a. Task agentRun
-Picks the next item — outstanding review findings first, then unblocked pending tasks by priority. Verifies `blocked_by` is acyclic; cycles return `BLOCKED`. Returns `DONE` when work is committed, `NO_OP` when task list is exhausted, `BLOCKED` on irrecoverable issues (cycle, no-progress, UI-delta-out-of-scope, plan contradiction). See [agent-description.md § Step 8a](agent-description.md).
+### 6a. Task agentRun
+Picks the next item — outstanding review findings first, then unblocked pending tasks by priority. Verifies `blocked_by` is acyclic; cycles return `BLOCKED`. Returns `DONE` when work is committed, `NO_OP` when task list is exhausted, `BLOCKED` on irrecoverable issues (cycle, no-progress, UI-delta-out-of-scope, plan contradiction). See [agent-description.md § Step 6a](agent-description.md).
 
-### 8b. Shallow Review agentRun
+### 6b. Shallow Review agentRun
 Sole routing authority for the implementation loop. Two modes:
 
 - **Post-`DONE` mode** — runs mechanical checks (build, type-check, lint, full unit suite, diff scope, acceptance→test mapping, secrets scan, dependency manifest diff) and adversarial qualitative review. Verdicts: `pass` → next iteration; `continue-with-fix` → next iteration handles findings; `loop-back` → restart at planning step.
 - **Post-`BLOCKED` mode** — skips mechanical checks (no real diff); reads task-flag's `reason`; always emits `loop-back` with `jumpTo` derived from reason.
 
-See [agent-description.md § Step 8b](agent-description.md).
+See [agent-description.md § Step 6b](agent-description.md).
 
 ---
 
 ## Deep Review
 
-Reached when step 8a returns `NO_OP`.
+Reached when step 6a returns `NO_OP`.
 
-### 9. Deep Review (parallel)
+### 7. Deep Review (parallel)
 
 A **coordinator agentRun** reads the cumulative changes and identifies distinct feature areas. The orchestrator then spawns:
 - One reviewer per `(predefined-angle × identified-area)` combination
@@ -150,7 +150,7 @@ A **coordinator agentRun** reads the cumulative changes and identifies distinct 
 
 All running in parallel.
 
-**Predefined angles:** `desktop-ux`, `mobile-ux`, `security`, `performance`, `correctness`, `simplify`. Each carries angle-specific mechanical checks (UI clicking, axe-core, Lighthouse, audit tools, contract tests, etc.) — see [agent-description.md § Step 9](agent-description.md).
+**Predefined angles:** `desktop-ux`, `mobile-ux`, `security`, `performance`, `correctness`, `simplify`. Each carries angle-specific mechanical checks (UI clicking, axe-core, Lighthouse, audit tools, contract tests, etc.) — see [agent-description.md § Step 7](agent-description.md).
 
 > Accessibility used to be its own angle; it now lives inside `desktop-ux` and `mobile-ux` because a11y is part of UX, not separate from it. Each UX angle also verifies the rendered UI against PRD acceptance criteria. `correctness` likewise absorbs the former `constitution-compliance` cross-cutting check and adds PRD-conformance + test-coverage gap checks. The `simplify` angle covers abstraction / readability / reuse / library-substitution opportunities.
 
@@ -158,28 +158,28 @@ All running in parallel.
 
 Every reviewer follows the [review agent discipline](#review-agent-discipline-anti-bias-anti-oscillation).
 
-After all parallel reviewers complete, the **next agent** (Router Mode B at step 10, or Router Mode B at step 6 for the prototype loop, or Shallow Review post-DONE in the implementation loop's parallel-batch case) does the fan-in merge itself as its first step (`git merge --no-ff` each reviewer's branch). Union conflict policy for the routing authorities (findings files write to disjoint paths so true conflicts are rare); abort-on-conflict for Shallow Review post-DONE (source-code merges where union-concatenation would break syntax). See [agent-description.md § Step 6 / § Step 8b / § Step 10](agent-description.md) for the per-agent step-0 fan-in instructions.
+After all parallel reviewers complete, the **next agent** (Router Mode A at step 8, or Router Mode A at step 4 for the prototype loop, or Shallow Review post-DONE in the implementation loop's parallel-batch case) does the fan-in merge itself as its first step (`git merge --no-ff` each reviewer's branch). Union conflict policy for the routing authorities (findings files write to disjoint paths so true conflicts are rare); abort-on-conflict for Shallow Review post-DONE (source-code merges where union-concatenation would break syntax). See [agent-description.md § Step 4 / § Step 6b / § Step 8](agent-description.md) for the per-agent step-0 fan-in instructions.
 
-### 10. Router (post-deep-review invocation)
-Same agentRun as step 6 — Router — invoked here with Mode B over the deep-review findings. Aggregation rule: any `BLOCKER` finding forces `loop-back`. Routes back to `prd | ui-design | tech-plan | task-creation` or proceeds to step 11.
+### 8. Router (post-deep-review invocation)
+Same agentRun as step 4 — Router — invoked here with Mode A over the deep-review findings. Aggregation rule: any `BLOCKER` finding forces `loop-back`. Routes back to `prd | ui-design | tech-plan | task-creation` or proceeds to step 9.
 
-This invocation does **not** run the human-approval gate — it was already passed during the prototype invocation (step 6). Only loop-backs into the prototype loop re-encounter the gate (and per the Router's own small-change skip logic, may bypass it).
+This invocation does **not** run the human-approval gate — it was already passed during the prototype invocation (step 4). Only loop-backs into the prototype loop re-encounter the gate (and per the Router's own small-change skip logic, may bypass it).
 
-See [agent-description.md § Steps 6 and 10](agent-description.md).
+See [agent-description.md § Steps 4 and 8](agent-description.md).
 
 ---
 
 ## Finalize
 
-### 11. PR agentRun (long-lived)
+### 9. PR agentRun (long-lived)
 Opens a PR against the original base branch and **keeps running until the PR is merged or closed**. Monitors PR state. For each PR event (comment, requested change, CI failure), classifies the required work as either:
 
 - **Small** — commits the fix directly to the PR branch (with local sanity checks), no pipeline restart.
 - **Substantive** — returns `verdict: loop-back` + `jumpTo`, restarting the pipeline at the appropriate step. Re-invoked once the change is pushed; resumes monitoring.
 
-When uncertain about the classification, defaults to substantive. May post Linear questions to clarify ambiguous PR feedback. See [agent-description.md § Step 11](agent-description.md) for the small/substantive decision criteria and the direct-fix workflow.
+When uncertain about the classification, defaults to substantive. May post Linear questions to clarify ambiguous PR feedback. See [agent-description.md § Step 9](agent-description.md) for the small/substantive decision criteria and the direct-fix workflow.
 
-Terminal outcomes: `DONE` (merged), `BLOCKED` (non-retryable infra; escalates via Router Mode C), `FAILED` (retryable).
+Terminal outcomes: `DONE` (merged), `BLOCKED` (non-retryable infra; escalates via Router Mode B), `FAILED` (retryable).
 
 Because the PR agent can route back into the pipeline based on human feedback, it is also a routing-authority agent.
 
@@ -189,23 +189,23 @@ Because the PR agent can route back into the pipeline based on human feedback, i
 
 | From | Trigger | Lands at |
 |---|---|---|
-| Step 1 Planning | `DONE` | 4 + 5 (parallel) |
-| Step 1 Planning | `BLOCKED` (e.g., missing-prerequisite: storybook) | Router Mode C |
-| Step 6 Router (Mode B) | `verdict: loop-back` (reviewer findings or human change-request from inline gate) | 1 (Planning) |
-| Step 6 Router (Mode B) | `verdict: proceed` (human-approval gate, if any, already handled inline by Router) | 7 |
-| Step 8a Task agent | `BLOCKED` | 8b |
-| Step 8a Task agent | `FAILED` | retry 8a (same args) |
-| Step 8b Shallow Review | `pass` or `continue-with-fix` | 8a (next iteration) |
-| Step 8b Shallow Review | `jumpTo: planning` | 1 (full re-validation through 6) |
-| Step 8b Shallow Review | `jumpTo: task-creation` | 7 |
-| Step 8a Task agent | `NO_OP` | 9 (Deep Review) |
-| Step 10 Router | `jumpTo: planning` | 1 (full re-validation through 6) |
-| Step 10 Router | `jumpTo: task-creation` | 7 |
-| Step 10 Router | `proceed` | 11 (PR) |
-| Step 11 PR agent | human requests changes | 1 / 7 (per Router-style routing) |
-| Step 11 PR agent | PR merged | end (success) |
-| Step 11 PR agent | `BLOCKED` | human escalation |
-| Global | Iteration cap exceeded | invoke Router Mode C → human escalation (preserve work) |
+| Step 1 Planning | `DONE` | 2 + 3 (parallel) |
+| Step 1 Planning | `BLOCKED` (e.g., missing-prerequisite: storybook) | Router Mode B |
+| Step 4 Router (Mode A) | `verdict: loop-back` (reviewer findings or human change-request from inline gate) | 1 (Planning) |
+| Step 4 Router (Mode A) | `verdict: proceed` (human-approval gate, if any, already handled inline by Router) | 5 |
+| Step 6a Task agent | `BLOCKED` | 6b |
+| Step 6a Task agent | `FAILED` | retry 6a (same args) |
+| Step 6b Shallow Review | `pass` or `continue-with-fix` | 6a (next iteration) |
+| Step 6b Shallow Review | `jumpTo: planning` | 1 (full re-validation through 4) |
+| Step 6b Shallow Review | `jumpTo: task-creation` | 5 |
+| Step 6a Task agent | `NO_OP` | 7 (Deep Review) |
+| Step 8 Router | `jumpTo: planning` | 1 (full re-validation through 4) |
+| Step 8 Router | `jumpTo: task-creation` | 5 |
+| Step 8 Router | `proceed` | 9 (PR) |
+| Step 9 PR agent | human requests changes | 1 / 5 (per Router-style routing) |
+| Step 9 PR agent | PR merged | end (success) |
+| Step 9 PR agent | `BLOCKED` | human escalation |
+| Global | Iteration cap exceeded | invoke Router Mode B → human escalation (preserve work) |
 
 ---
 
@@ -214,16 +214,16 @@ Because the PR agent can route back into the pipeline based on human feedback, i
 - All state lives as files committed to the single working branch. The orchestrator itself is stateless.
 - `FAILED` is side-effect-free; orchestrator retries with identical arguments.
 - `BLOCKED` is never retried; the nearest routing authority (Shallow Review, Router, or PR agent) decides routing.
-- **Qualitative routing authority** is concentrated in three agent roles: **Router** (invoked twice — after prototype reviewers at step 6, and after deep review at step 10; the prototype invocation also owns the inline human-approval gate that was formerly step 6.5), **Shallow Review** (implementation loop), and **PR agent** (post-PR human feedback routing). The **`NO_OP` transition** out of step 8a is also an implicit router but is deterministic and has only one valid next-step. All other agents emit findings only.
-- Any loop-back into the Prototype Loop re-runs through the Router before returning downstream. The Router's inline human-approval gate runs on every prototype invocation unless it judges the change small enough to skip. **Steps 4, 5, and 6 always run on loop-back regardless of whether upstream steps (1, 2, 3) returned `NO_OP`** — the reviewers must re-validate the artifacts even when no edits were needed at a given layer.
-- **Branch chaining:** sequential agentRuns chain — each one's input branch is the previous agentRun's output branch. For steps with parallel fan-out (4+5, deep-review angles, parallel Task agent batches in the impl loop), each upstream agent branches from the same input branch and pushes its own branch. The **next agent** consumes the list of parallel branches and merges them in as its own step 0 (`git merge --no-ff` each branch, union conflict policy for findings, abort-on-conflict for source-code branches). Findings file naming conventions prevent merge conflicts on the routing-authority side; the source-code merges in the impl loop can conflict, which surfaces as `FAILED` and routes via loop-back.
+- **Qualitative routing authority** is concentrated in three agent roles: **Router** (invoked twice — after prototype reviewers at step 4, and after deep review at step 8; the prototype invocation also owns the inline human-approval gate that was formerly step 4.5), **Shallow Review** (implementation loop), and **PR agent** (post-PR human feedback routing). The **`NO_OP` transition** out of step 6a is also an implicit router but is deterministic and has only one valid next-step. All other agents emit findings only.
+- Any loop-back into the Prototype Loop re-runs through the Router before returning downstream. The Router's inline human-approval gate runs on every prototype invocation unless it judges the change small enough to skip. **Steps 2, 3, and 4 always run on loop-back regardless of whether step 1 returned `NO_OP`** — the reviewers must re-validate the artifacts even when no Planning edits were needed.
+- **Branch chaining:** sequential agentRuns chain — each one's input branch is the previous agentRun's output branch. For steps with parallel fan-out (2+3, deep-review angles, parallel Task agent batches in the impl loop), each upstream agent branches from the same input branch and pushes its own branch. The **next agent** consumes the list of parallel branches and merges them in as its own step 0 (`git merge --no-ff` each branch, union conflict policy for findings, abort-on-conflict for source-code branches). Findings file naming conventions prevent merge conflicts on the routing-authority side; the source-code merges in the impl loop can conflict, which surfaces as `FAILED` and routes via loop-back.
 - **Routing-authority agents returning `BLOCKED` or `FAILED`:** Router, Shallow Review, and PR agent are themselves agentRuns and can return these statuses. `FAILED` retries normally. `BLOCKED` escalates directly to a human on Linear with the failure reason and the current branch — there is no further routing authority above them.
-- **Routing-authority status convention.** When a routing-authority agent's output schema carries both a top-level `status` and a sub-field like `verdict` (Router, Shallow Review, PR agent) or `action` (Router Mode C), the convention is: **`status: DONE` for every successful routing decision regardless of `verdict` / `action` value**; `status: BLOCKED` is reserved for the case where the agent cannot even reach a decision (e.g., Linear posting fails irrecoverably). The `verdict` / `action` field carries the routing outcome (`proceed` / `loop-back` / `pass` / `continue-with-fix` / `raise-cap` / `abort` / `merged` / etc.).
-- **The Planning agent (step 1), Router, and PR agent are the agents allowed to post to Linear.** The Planning agent uses the ask-question MCP directly for genuinely uncertain choices that survive the decision threshold; the Router runs the inline approval gate and error escalations; the PR agent handles post-merge follow-ups. The Task agent never posts — ambiguities surface as `BLOCKED` with a task flag and route via Shallow Review (step 8b).
+- **Routing-authority status convention.** When a routing-authority agent's output schema carries both a top-level `status` and a sub-field like `verdict` (Router, Shallow Review, PR agent) or `action` (Router Mode B), the convention is: **`status: DONE` for every successful routing decision regardless of `verdict` / `action` value**; `status: BLOCKED` is reserved for the case where the agent cannot even reach a decision (e.g., Linear posting fails irrecoverably). The `verdict` / `action` field carries the routing outcome (`proceed` / `loop-back` / `pass` / `continue-with-fix` / `raise-cap` / `abort` / `merged` / etc.).
+- **The Planning agent (step 1), Router, and PR agent are the agents allowed to post to Linear.** The Planning agent uses the ask-question MCP directly for genuinely uncertain choices that survive the decision threshold; the Router runs the inline approval gate and error escalations; the PR agent handles post-merge follow-ups. The Task agent never posts — ambiguities surface as `BLOCKED` with a task flag and route via Shallow Review (step 6b).
 - **Questions asked → answered → incorporated all happen inside one Planning agentRun.** The Planning agent at step 1 posts to Linear via the ask-question MCP, blocks on the reply, and folds the answer into the artifact it's writing — all in the same session. Reviewers (steps 4, 5, 9) therefore see only finished artifacts; there is no `open-questions.md` intermediary they could read.
 - **Every agentRun writes a log file.** Path `logs/<seq>-<agent-name>.md`; sequence is a global pipeline-run counter assigned at spawn time. Logs capture the agent's process (decisions, ambiguities, concerns); they are distinct from findings (which document what was wrong in the artifact under review). See [§ Agent execution logs](#agent-execution-logs). Pure reviewers may not read any logs; routing authorities (Router, Shallow Review, PR agent) and source agents (their own prior logs) may.
 - **Human-input blocking is unbounded.** Linear questions (posted only by Router/PR agent, including the Router's inline approval gate) wait indefinitely; the global iteration counter only advances on completed agentRuns, so a pending question does not push the run toward the iteration cap. Operators are expected to monitor Linear and act; there is no automatic timeout.
-- **Iteration cap behavior.** Global iteration counter spans the whole pipeline run. When the cap is hit, the orchestrator invokes the Router in Mode C (error escalation). The Router posts a progress summary and the decision to Linear; the human decides: raise the cap and continue, abort the run, or take manual control. **The run is not auto-failed.** All committed work is preserved.
+- **Iteration cap behavior.** Global iteration counter spans the whole pipeline run. When the cap is hit, the orchestrator invokes the Router in Mode B (error escalation). The Router posts a progress summary and the decision to Linear; the human decides: raise the cap and continue, abort the run, or take manual control. **The run is not auto-failed.** All committed work is preserved.
 
 ---
 
@@ -318,7 +318,7 @@ Findings IDs are stable per file (`F-001`, `F-002`). They are referenced from do
 
 ### Additional section for routing-authority reports
 
-Reports produced by the Router (steps 6 and 10) and Shallow Review (step 8b) may include one further section, when applicable:
+Reports produced by the Router (steps 4 and 8) and Shallow Review (step 6b) may include one further section, when applicable:
 
 ```markdown
 ## Position changes vs. prior iterations
@@ -346,7 +346,7 @@ These represent the *current state* of the design. Latest version is what matter
 | `prd.md` | Planning agent (step 1) | |
 | `ui-design.md` | Planning agent (step 1) | Notes only — actual UI lives in component source |
 | `tech-plan.md` | Planning agent (step 1) | |
-| `tasks.md` | Task Creation (step 7); Task agents (step 8a append discoveries, mark done) | Living task list |
+| `tasks.md` | Task Creation (step 5); Task agents (step 6a append discoveries, mark done) | Living task list |
 | Component source + `*.stories.tsx` | Planning agent (step 1); Task agents may extend per minor-UI-delta allowance | Real production code |
 
 ### Category B: Diagnostic artifacts (per-iteration / per-invocation paths, never overwritten)
@@ -355,15 +355,15 @@ These are *evidence frozen at a point in time*. An iteration's findings stay val
 
 | Path pattern | Source | Lifecycle |
 |---|---|---|
-| `findings/prototype/iteration-<N>/consistency.md` | Step 4 Consistency Reviewer | One per prototype-loop iteration |
-| `findings/prototype/iteration-<N>/ui-review.md` | Step 5 UI Reviewer | One per prototype-loop iteration |
-| `findings/prototype/iteration-<N>/router.md` | Step 6 Router | One per prototype-loop iteration |
-| `findings/implementation/iteration-<M>/shallow-review.md` | Step 8b Shallow Review | One per implementation-loop iteration |
+| `findings/prototype/iteration-<N>/consistency.md` | Step 2 Consistency Reviewer | One per prototype-loop iteration |
+| `findings/prototype/iteration-<N>/ui-review.md` | Step 3 UI Reviewer | One per prototype-loop iteration |
+| `findings/prototype/iteration-<N>/router.md` | Step 4 Router | One per prototype-loop iteration |
+| `findings/implementation/iteration-<M>/shallow-review.md` | Step 6b Shallow Review | One per implementation-loop iteration |
 | `findings/implementation/iteration-<M>/task-flag.md` | Task agent on `BLOCKED` | Only when the task agent commits a flag |
-| `findings/deep-review/pass-<K>/<angle>-<area>.md` | Step 9 Deep Review per `(angle × area)` | One per reviewer per deep-review pass |
-| `findings/deep-review/pass-<K>/cross-cutting-<name>.md` | Step 9 cross-cutting reviewers | One per cross-cutting reviewer per deep-review pass |
-| `findings/deep-review/pass-<K>/router.md` | Step 10 Router (post-deep-review invocation) | One per deep-review pass |
-| `findings/escalations/<ISO-timestamp>.md` | Router Mode C | One per error escalation |
+| `findings/deep-review/pass-<K>/<angle>-<area>.md` | Step 7 Deep Review per `(angle × area)` | One per reviewer per deep-review pass |
+| `findings/deep-review/pass-<K>/cross-cutting-<name>.md` | Step 7 cross-cutting reviewers | One per cross-cutting reviewer per deep-review pass |
+| `findings/deep-review/pass-<K>/router.md` | Step 8 Router (post-deep-review invocation) | One per deep-review pass |
+| `findings/escalations/<ISO-timestamp>.md` | Router Mode B | One per error escalation |
 | `findings/pr/<ISO-timestamp>.md` | PR agent on each human-feedback event | One per PR feedback round |
 | `logs/<seq>-<agent-name>.md` | Every agentRun on completion | One per agentRun invocation; globally numbered |
 
@@ -372,7 +372,7 @@ These are *evidence frozen at a point in time*. An iteration's findings stay val
 Counter conventions, all monotonic for the lifetime of a pipeline run:
 - `N` — prototype validation attempt; advances **whenever the pipeline (re-)enters the Planning agent at step 1** (initial run, or loop-back from any downstream routing authority targeting `planning`). Every such attempt gets a fresh `findings/prototype/iteration-<N>/` directory.
 - `M` — implementation-loop iteration; advances on every iteration of the 8a/8b cycle.
-- `K` — deep-review pass; advances each time step 9 runs (typically once unless step 10 loops back and the implementation loop re-exits with `NO_OP`).
+- `K` — deep-review pass; advances each time step 7 runs (typically once unless step 8 loops back and the implementation loop re-exits with `NO_OP`).
 
 ### Why the split
 

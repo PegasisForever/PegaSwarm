@@ -15,7 +15,7 @@ All agentRuns share the four-value status model from [agent-primitive.md](agent-
 
 These rules apply across multiple agents and are documented once in `orchestrator.md`:
 
-- **Review agent discipline** (anti-bias): pure reviewers (steps 4, 5, and all step 9 reviewers) never read prior findings or other reviewers' work — and never read any agent execution logs either. Oscillation detection lives in the routing authorities (Router at steps 6 and 10, Shallow Review at step 8b). See [orchestrator.md § Review agent discipline](orchestrator.md).
+- **Review agent discipline** (anti-bias): pure reviewers (steps 2, 3, and all step 7 reviewers) never read prior findings or other reviewers' work — and never read any agent execution logs either. Oscillation detection lives in the routing authorities (Router at steps 4 and 8, Shallow Review at step 6b). See [orchestrator.md § Review agent discipline](orchestrator.md).
 - **Findings file schema**: every reviewer and routing-authority agent. See [orchestrator.md § Findings file schema](orchestrator.md).
 - **Agent execution logs**: every agentRun writes one `logs/<seq>-<agent-name>.md` on completion, capturing its process (decisions, ambiguities, concerns). Pure reviewers may not read any logs; routing authorities may read all logs; source agents may read their own prior logs. See [orchestrator.md § Agent execution logs](orchestrator.md).
 - **File lifecycle**: live-in-place vs per-iteration paths. See [orchestrator.md § File lifecycle and persistence](orchestrator.md).
@@ -60,12 +60,12 @@ The Planning agent produces all the prototype planning artifacts (`prd.md`, `ui-
 
 **Orchestrator response**
 - `DONE` / `NO_OP` → proceed to steps 4 + 5 (parallel reviewers).
-- `BLOCKED` → invoke Router (Mode C) for human escalation.
+- `BLOCKED` → invoke Router (Mode B) for human escalation.
 - `FAILED` → retry with identical arguments.
 
 ---
 
-## Step 4 — Consistency Reviewer agentRun
+## Step 2 — Consistency Reviewer agentRun
 
 **Input**
 - Initial prompt: pointer to read `prd.md`, `ui-design.md` + Storybook, `tech-plan.md`, `project-context.md`.
@@ -87,16 +87,16 @@ The Planning agent produces all the prototype planning artifacts (`prd.md`, `ui-
   - PRD-simplification opportunities (can simplifying the PRD simplify UI or plan while still meeting intent?)
   - **Pre-implementation architecture review** of the tech plan: Security, API surface, Migration safety, Performance posture, Constitution / `project-context.md` compliance
 - BLOCKER / WARNING classification; zero findings requires explicit justification.
-- **No oscillation check** — that responsibility is now in the Router (step 6). The reviewer commits its findings and exits.
+- **No oscillation check** — that responsibility is now in the Router (step 4). The reviewer commits its findings and exits.
 - **Tools.** Drives Storybook via the chrome-devtools MCP when needed to verify claims in `ui-design.md` against the rendered components. May use the context7 MCP to verify external API / library assumptions in `tech-plan.md`. Per [review agent discipline](orchestrator.md#review-agent-discipline-anti-bias): does NOT use the Linear or ask-question MCPs, and does not read any other agent's logs / findings.
 
 **Orchestrator response**
-- Findings consumed by Router (Mode B) in step 6.
+- Findings consumed by Router (Mode A) in step 4.
 - `FAILED` → retry.
 
 ---
 
-## Step 5 — UI Reviewer agentRun
+## Step 3 — UI Reviewer agentRun
 
 **Input**
 - Initial prompt: pointer to read `ui-design.md`, component source, Storybook (long-living deploy — URL read from the `## Storybook URL` section of `ui-design.md`; the UI Design agent published it via the local-deploy MCP, so this URL is not localhost).
@@ -125,20 +125,20 @@ The Planning agent produces all the prototype planning artifacts (`prd.md`, `ui-
 - **LLM critique track** (Nielsen-style heuristics, 0–4 scoring) — kept isolated from detector results until final synthesis inside this agentRun. Driven from screenshots / snapshots taken via the chrome-devtools MCP over the same Storybook session.
 - Optional: persona walkthroughs (5 fixed archetypes) as scripted browser sessions driven via the chrome-devtools MCP.
 - Zero findings requires explicit justification.
-- **No oscillation check** — that responsibility is now in the Router (step 6). The reviewer commits its findings and exits.
+- **No oscillation check** — that responsibility is now in the Router (step 4). The reviewer commits its findings and exits.
 - Per [review agent discipline](orchestrator.md#review-agent-discipline-anti-bias): does NOT use the Linear or ask-question MCPs, and does not read any other agent's logs / findings.
 
 **Orchestrator response**
-- Findings consumed by Router (Mode B) in step 6.
+- Findings consumed by Router (Mode A) in step 4.
 - `FAILED` → retry.
 
 ---
 
-## Steps 6 and 10 — Router agentRun (multi-mode)
+## Steps 4 and 8 — Router agentRun (multi-mode)
 
 The Router is the qualitative routing authority for the prototype loop and post-deep-review decisions. It is invoked at multiple points in the pipeline; the input determines the mode. It is one of three agents (alongside the Planning agent and PR agent) allowed to post Linear questions, and it is the orchestrator's error-escalation handler.
 
-(There is no longer a Mode A — open questions are asked directly by the Planning agent at step 1, not consolidated by the Router on a separate step. The Router operates in Mode B and Mode C only.)
+(The former Mode A — open-questions handling — has been removed; open questions are asked directly by the Planning agent at step 1, not consolidated by the Router on a separate step. What used to be Mode B is now Mode A, and what used to be Mode C is now Mode B. The Router operates in Mode A and Mode B only.)
 
 **Output (all modes)**
 | Field | Values |
@@ -149,16 +149,16 @@ The Router is the qualitative routing authority for the prototype loop and post-
 | `result.findingsPath` | Path to router report |
 | `result.reason` | Set when `BLOCKED` |
 
-### Mode B — Reviewer-finding routing
+### Mode A — Reviewer-finding routing
 
-Triggered after the parallel reviewers run (step 6) or after deep review (step 10).
+Triggered after the parallel reviewers run (step 4) or after deep review (step 8).
 
 **Input**
-- Step 6 invocation: pointer to read
+- Step 4 invocation: pointer to read
   - Current iteration findings: `findings/prototype/iteration-<N>/consistency.md` and `.../ui-review.md`
   - **All prior iteration findings**: `findings/prototype/iteration-<1..N-1>/consistency.md` and `.../ui-review.md` — needed for oscillation detection
   - Plus planning artifacts
-- Step 10 invocation: pointer to read
+- Step 8 invocation: pointer to read
   - Current pass findings: every file under `findings/deep-review/pass-<K>/`
   - **All prior pass findings**: every file under `findings/deep-review/pass-<1..K-1>/` — needed for oscillation detection
   - Plus planning artifacts
@@ -167,17 +167,18 @@ Triggered after the parallel reviewers run (step 6) or after deep review (step 1
 
 **Order of operations.** Step 1 runs unconditionally. If it produces `verdict: loop-back`, the Router emits the loop-back immediately and SKIPS steps 2 (oscillation), 3 (approval-required decision), and 4 (the inline gate). Steps 2-4 only apply when step 1 yields `verdict: proceed`.
 
-1. **Routing decision.** Aggregation rule (hard): any `BLOCKER` finding forces `verdict: loop-back`. Only `WARNING`-only (or zero-finding) reviews allow `verdict: proceed`. Mechanical — no judgment. The only loop-back target out of the prototype loop is `planning` (the Planning agent owns prd / ui-design / tech-plan as a single bundle); from step 10 the Router may additionally target `task-creation`.
+1. **Routing decision.** Aggregation rule (hard): any `BLOCKER` finding forces `verdict: loop-back`. Only `WARNING`-only (or zero-finding) reviews allow `verdict: proceed`. Mechanical — no judgment. The only loop-back target out of the prototype loop is `planning` (the Planning agent owns prd / ui-design / tech-plan as a single bundle); from step 8 the Router may additionally target `task-creation`.
 2. **Oscillation detection.** Compares each finding in the current iteration to the same point across prior iterations. On iteration 1 there are no priors — skip this step. On iteration 2+, a position reversal is any of:
    - A `BLOCKER` in iteration N-1 that is silently absent (or now `pass`) in iteration N
    - A passed item in iteration N-1 that is newly flagged `BLOCKER` in iteration N
    - The same finding cycling between `BLOCKER` and `WARNING` across iterations
    - Repeated loop-back to the same layer for the same root cause (≥3 iterations)
 
-   When any reversal is detected, the Router writes a `## Position changes vs. prior iterations` section in its report (see [orchestrator.md § Findings file schema](orchestrator.md)) and uses this evidence to refine the routing decision. Persistent oscillation (≥3 reversals on the same point, or ≥3 loop-backs to the same layer for the same root cause) should bias the Router toward returning `status: BLOCKED` so the orchestrator escalates via Mode C rather than continuing the loop.
+   When any reversal is detected, the Router writes a `## Position changes vs. prior iterations` section in its report (see [orchestrator.md § Findings file schema](orchestrator.md)) and uses this evidence to refine the routing decision. Persistent oscillation (≥3 reversals on the same point, or ≥3 loop-backs to the same layer for the same root cause) should bias the Router toward returning `status: BLOCKED` so the orchestrator escalates via Mode B rather than continuing the loop.
 3. For prototype invocation on `proceed`: decides whether human approval is required.
    - **Approval required** (default for material changes) → runs the inline human-approval gate (next step) before returning the verdict.
    - **Skip approval** (only for small changes — copy fixes, isolated typo corrections, minor wording shifts that don't change scope) → skips the gate; justification recorded in `router.md`; posts a Linear FYI via the Linear MCP and returns `proceed` immediately.
+
 4. **Inline human-approval gate** (only when approval is required; prototype invocation only). Runs before returning the final verdict:
    a. Publishes three browseable surfaces for the human to review:
       - **Full PRD** — push the current `prd.md` content into a comment-md note (no Router commentary, no summarization). Capture the URL.
@@ -190,13 +191,13 @@ Triggered after the parallel reviewers run (step 6) or after deep review (step 1
    d. **Approval path.** If the reply contains an approval keyword, the Router resolves any open inline threads on the PRD and Tech Plan notes via the comment-md MCP, resolves the Linear question via the ask-question MCP with a decision summary, and returns `verdict: proceed`.
    e. **Change-request path.** If the reply requests changes, the Router emits `verdict: loop-back` (the change-request text becomes the Planning agent's loop-back reason on re-run). Resolves the Linear question with a decision summary; leaves the comment-md notes in place for the next iteration to reuse or supersede.
    f. **Inline note comments.** While the Linear question is open, the human may leave inline comments on either the PRD note or the Tech Plan note. The Router reads / replies on both via the comment-md MCP for clarification, folds them into routing context, and resolves any threads addressed by the eventual decision before returning. The Storybook is a static deploy and has no comment surface.
-5. **Tools.** Step 6 Mode B without the gate, and step 10 Mode B, are primarily reasoning steps over committed files — the Router reads findings files, planning artifacts, and (per routing-authority privilege) all `logs/` entries directly from the branch, with no external integrations. The inline gate at step 4 above (step 6 only, when approval is required) additionally uses the comment-md MCP, the ask-question MCP, and (on the small-change skip path) the Linear MCP. May attach supporting screenshots / static-site exports via the s3-upload or local-deploy MCP and link them from the note body.
+5. **Tools.** Step 4 Mode A without the gate, and step 8 Mode A, are primarily reasoning steps over committed files — the Router reads findings files, planning artifacts, and (per routing-authority privilege) all `logs/` entries directly from the branch, with no external integrations. The inline gate at sub-step 4 above (pipeline step 4 only, when approval is required) additionally uses the comment-md MCP, the ask-question MCP, and (on the small-change skip path) the Linear MCP. May attach supporting screenshots / static-site exports via the s3-upload or local-deploy MCP and link them from the note body.
 
 **Files written**
-- `findings/prototype/iteration-<N>/router.md` (step 6)
-- `findings/deep-review/pass-<K>/router.md` (step 10)
+- `findings/prototype/iteration-<N>/router.md` (step 4)
+- `findings/deep-review/pass-<K>/router.md` (step 8)
 
-### Mode C — Error escalation
+### Mode B — Error escalation
 
 Triggered by the orchestrator on error conditions: iteration cap exceeded, non-Router routing-authority returns `BLOCKED`, invariant violations.
 
@@ -214,29 +215,29 @@ Triggered by the orchestrator on error conditions: iteration cap exceeded, non-R
 | `abort` | Orchestrator throws `FatalError`. All committed work is preserved on the working branch. | — | Human will take manual control. |
 | `loop-back` | Orchestrator restarts at `jumpTo`. | `jumpTo` ∈ `prd` \| `ui-design` \| `tech-plan` \| `task-creation` | Routes back into the pipeline at a specific layer. |
 
-`status: BLOCKED` is reserved for the unusual case where Mode C itself cannot complete (e.g., Linear posting fails irrecoverably).
+`status: BLOCKED` is reserved for the unusual case where Mode B itself cannot complete (e.g., Linear posting fails irrecoverably).
 
 **Files written**
 - `findings/escalations/<ISO-timestamp>.md`
 
 **Orchestrator response (all modes)**
-- Mode B (step 6): `proceed` → step 7 (the human-approval gate, if any, has already been handled inline by the Router). `loop-back` → restart at the Planning agent (the only loop-back target out of the prototype loop; may originate from reviewer findings or from a human change-request during the inline gate). `N` advances on the re-entry.
-- Mode B (step 10): `proceed` → step 11. `loop-back` → restart at `jumpTo` (∈ `planning | task-creation`).
-- Mode C: act on the human's decision (typically restart at chosen `jumpTo`).
+- Mode A (step 4): `proceed` → step 5 (the human-approval gate, if any, has already been handled inline by the Router). `loop-back` → restart at the Planning agent (the only loop-back target out of the prototype loop; may originate from reviewer findings or from a human change-request during the inline gate). `N` advances on the re-entry.
+- Mode A (step 8): `proceed` → step 9. `loop-back` → restart at `jumpTo` (∈ `planning | task-creation`).
+- Mode B: act on the human's decision (typically restart at chosen `jumpTo`).
 - Router itself returns `BLOCKED` → human escalation (no further routing authority above).
 - `FAILED` → retry.
 
 ---
 
-## Step 6.5 — Human Gate (handled inline by Router)
+## Step 4.5 — Human Gate (handled inline by Router)
 
-No longer a standalone orchestrator step. The Router (step 6, Mode B prototype invocation) runs the gate inline whenever it decides approval is required — creating a markdown note via the comment-md MCP carrying the PRD + Storybook URL + tech plan + Router report, posting a Linear question via the ask-question MCP linking to the note, and blocking on its wait-for-reply tool until the human replies. An approval keyword in the reply resolves the thread and emits `verdict: proceed`; a change request emits `verdict: loop-back` with `jumpTo` derived from the human's feedback (default: step 1). See [Steps 6 and 10 § Mode B — Inline human-approval gate](#mode-b---reviewer-finding-routing).
+No longer a standalone orchestrator step. The Router (step 4, Mode A prototype invocation) runs the gate inline whenever it decides approval is required — creating a markdown note via the comment-md MCP carrying the PRD + Storybook URL + tech plan + Router report, posting a Linear question via the ask-question MCP linking to the note, and blocking on its wait-for-reply tool until the human replies. An approval keyword in the reply resolves the thread and emits `verdict: proceed`; a change request emits `verdict: loop-back` with `jumpTo` derived from the human's feedback (default: step 1). See [Steps 4 and 8 § Mode A — Inline human-approval gate](#mode-a---reviewer-finding-routing).
 
-Skipped when the Router (Mode B) judges the change small enough to skip approval — in that case the Router posts a Linear FYI via the Linear MCP and returns `proceed` immediately.
+Skipped when the Router (Mode A) judges the change small enough to skip approval — in that case the Router posts a Linear FYI via the Linear MCP and returns `proceed` immediately.
 
 ---
 
-## Step 7 — Task Creation agentRun
+## Step 5 — Task Creation agentRun
 
 **Input**
 - Initial prompt: pointer to read `prd.md`, `ui-design.md`, `tech-plan.md`, `project-context.md`, and prior `tasks.md` (if loop-back).
@@ -256,12 +257,12 @@ Skipped when the Router (Mode B) judges the change small enough to skip approval
 - **Tools.** May consult the context7 MCP when drafting `context` excerpts that depend on external library APIs. Does not use the chrome-devtools, ask-question, or Linear MCPs — this agent only reads existing artifacts and writes `tasks.md`.
 
 **Orchestrator response**
-- `DONE` / `NO_OP` → enter implementation loop (step 8a).
+- `DONE` / `NO_OP` → enter implementation loop (step 6a).
 - `FAILED` → retry.
 
 ---
 
-## Step 8a — Task agentRun
+## Step 6a — Task agentRun
 
 **Input**
 - Initial prompt: pointer to read `tasks.md`, the most recent shallow review findings (if any), planning artifacts. Selection rule explicit in prompt.
@@ -287,18 +288,18 @@ Skipped when the Router (Mode B) judges the change small enough to skip approval
 - **No-progress detection:** if every pending task is blocked but no cycle is present → `BLOCKED` with `reason: "all-tasks-blocked-no-progress"`.
 - **Minor UI delta allowance:** may make small mechanical UI changes (adding states to existing components, copy fixes, props for new data shapes) without loop-back. May NOT create new components, change layouts, or modify design tokens — those return `BLOCKED` with `reason: "ui-delta-out-of-scope"`.
 - Returns `NO_OP` only if `tasks.md` has no `pending` items AND no outstanding review findings (both conditions explicitly verified).
-- **Does not post Linear questions.** Ambiguities surface as `BLOCKED` with a reason; routing happens via step 8b. Does not use the ask-question or Linear MCPs.
+- **Does not post Linear questions.** Ambiguities surface as `BLOCKED` with a reason; routing happens via step 6b. Does not use the ask-question or Linear MCPs.
 - **Tools.** For UI verification while implementing or extending components, drives Storybook / the dev server via the chrome-devtools MCP (navigation, snapshots, interaction, viewport emulation). For library API lookups, may use the context7 MCP. Falls back to the computer-use MCP only when the target cannot be rendered in a browser.
 
 **Orchestrator response**
-- `DONE` → invoke step 8b in post-DONE mode.
-- `NO_OP` → exit implementation loop; proceed to step 9.
-- `BLOCKED` → invoke step 8b in post-BLOCKED mode. Do NOT retry.
+- `DONE` → invoke step 6b in post-DONE mode.
+- `NO_OP` → exit implementation loop; proceed to step 7.
+- `BLOCKED` → invoke step 6b in post-BLOCKED mode. Do NOT retry.
 - `FAILED` → retry with identical arguments.
 
 ---
 
-## Step 8b — Shallow Review agentRun (multi-mode)
+## Step 6b — Shallow Review agentRun (multi-mode)
 
 Sole routing authority for the implementation loop.
 
@@ -316,7 +317,7 @@ Sole routing authority for the implementation loop.
 
 ### Mode: post-DONE
 
-Shallow Review in this mode is a hybrid: it both reviews the diff (a reviewer task) AND routes (a routing-authority task). As the **routing authority for the implementation loop**, it is exempt from the pure-reviewer independence rule — it reads prior iteration findings to detect oscillation, mirroring the Router's responsibilities at steps 6 and 10.
+Shallow Review in this mode is a hybrid: it both reviews the diff (a reviewer task) AND routes (a routing-authority task). As the **routing authority for the implementation loop**, it is exempt from the pure-reviewer independence rule — it reads prior iteration findings to detect oscillation, mirroring the Router's responsibilities at steps 4 and 8.
 
 **Input**
 - Initial prompt:
@@ -337,7 +338,7 @@ Shallow Review in this mode is a hybrid: it both reviews the diff (a reviewer ta
      - Dependency manifest diff (new deps surfaced for reviewer judgment)
    - **Tools.** All mechanical checks execute through the shell (the project's `yarn` / `pnpm` / `cargo` scripts, `gitleaks` or equivalent, manifest diff via `git diff`). UI smoke checks of the new diff, when the diff touches rendered UI, drive the running app via the chrome-devtools MCP. Does not use the ask-question or Linear MCPs.
    - **Adversarial qualitative review:** BLOCKER/WARNING classification; zero findings requires justification.
-2. **Oscillation detection (routing work).** Compares current findings to prior implementation-loop iterations. Position reversals (`BLOCKER`↔`pass` on the same point, repeated loop-backs to the same layer ≥3 times) are documented in a `## Position changes vs. prior iterations` section. Persistent oscillation biases toward escalating via Router Mode C rather than continuing the loop.
+2. **Oscillation detection (routing work).** Compares current findings to prior implementation-loop iterations. Position reversals (`BLOCKER`↔`pass` on the same point, repeated loop-backs to the same layer ≥3 times) are documented in a `## Position changes vs. prior iterations` section. Persistent oscillation biases toward escalating via Router Mode B rather than continuing the loop.
 3. **Routing decision** based on findings + oscillation evidence.
 
 ### Mode: post-BLOCKED
@@ -356,19 +357,19 @@ Shallow Review in this mode is a hybrid: it both reviews the diff (a reviewer ta
 - **Never returns `pass` or `continue-with-fix`.**
 
 **Orchestrator response**
-- `verdict: pass` → return to step 8a (next iteration).
-- `verdict: continue-with-fix` → return to step 8a (next iteration; agent picks up findings as top-priority work).
+- `verdict: pass` → return to step 6a (next iteration).
+- `verdict: continue-with-fix` → return to step 6a (next iteration; agent picks up findings as top-priority work).
 - `verdict: loop-back` + `jumpTo: prd / ui-design / tech-plan` → restart Prototype Loop at that step. After full re-validation, return to implementation loop.
-- `verdict: loop-back` + `jumpTo: task-creation` → restart at step 7.
+- `verdict: loop-back` + `jumpTo: task-creation` → restart at step 5.
 - `FAILED` → retry.
 
 ---
 
-## Step 9 — Deep Review (parallel)
+## Step 7 — Deep Review (parallel)
 
-Step 9 spawns multiple agentRuns: one coordinator + one per `(angle × area)` combination + one per cross-cutting check, all running in parallel.
+Step 7 spawns multiple agentRuns: one coordinator + one per `(angle × area)` combination + one per cross-cutting check, all running in parallel.
 
-### 9-coord — Feature Area Coordinator agentRun
+### 7-coord — Feature Area Coordinator agentRun
 
 **Input**
 - Initial prompt: pointer to read the cumulative diff since the base branch, plus planning artifacts.
@@ -388,7 +389,7 @@ Step 9 spawns multiple agentRuns: one coordinator + one per `(angle × area)` co
 - Empty `areas` → only cross-cutting reviewers run.
 - `FAILED` → retry.
 
-### 9-angle — Deep Review agentRun (per angle × area)
+### 7-angle — Deep Review agentRun (per angle × area)
 
 **Input**
 - Initial prompt: the angle name (e.g., `desktop-ux`), the area name (e.g., `checkout-flow`), pointer to read the diff scoped to the area + planning artifacts, angle-specific mechanical check list, adversarial framing.
@@ -415,11 +416,11 @@ Step 9 spawns multiple agentRuns: one coordinator + one per `(angle × area)` co
 | `correctness` | E2E / integration tests via shell. API contract tests vs tech-plan spec via shell. When contract tests exercise an HTTP surface in-browser, may drive the chrome-devtools MCP. Also owns: PRD-conformance (every acceptance criterion traceable to code), constitution compliance vs `project-context.md`, and test-coverage gaps (every acceptance criterion AND obvious edge case has a test). |
 | `simplify` | Read-only review of the diff for unjustified complexity. Mostly source grep + the context7 MCP for library lookups. Surfaces abstraction opportunities (near-duplicate code paths), readability problems (long bodies / poor names / restating-the-obvious comments), reuse gaps (hand-rolled code that the rest of the repo already implements), and library-substitution candidates (hand-rolled standard utilities). Findings are typically WARNING — style preferences alone don't BLOCK. |
 
-Plus angle-specific qualitative review. Zero findings requires explicit justification. **No oscillation check** — Router (step 10) handles cross-pass oscillation detection for deep review. Per [review agent discipline](orchestrator.md#review-agent-discipline-anti-bias): does NOT use the Linear or ask-question MCPs, and does not read any other agent's logs / findings.
+Plus angle-specific qualitative review. Zero findings requires explicit justification. **No oscillation check** — Router (step 8) handles cross-pass oscillation detection for deep review. Per [review agent discipline](orchestrator.md#review-agent-discipline-anti-bias): does NOT use the Linear or ask-question MCPs, and does not read any other agent's logs / findings.
 
 **The per-angle check lists above are a baseline, not a ceiling.** They name the mandatory floor of mechanical work each angle owes. If the reviewer notices something the listed checks don't cover but that clearly belongs to its angle — a perf concern on a code path the listed checks didn't sample, a UX failure mode the listed checks would have missed, an a11y regression specific to this feature, an unusual data-flow gap — it must flag a finding under the adversarial rules and MAY append a new entry to `mechanicalChecks` with a descriptive name (e.g., `form-resubmission-race`, `session-fixation`, `memo-cache-eviction`). The mandate is to find what's wrong with the diff from the angle's perspective; the listed checks exist so reviewers don't miss the obvious, not to bound the search.
 
-### 9-cross — Cross-cutting Review agentRun
+### 7-cross — Cross-cutting Review agentRun
 
 **Input**
 - Initial prompt: the check name, pointer to read the cumulative diff + planning artifacts, check-specific instructions.
@@ -442,28 +443,28 @@ Constitution compliance is no longer a cross-cutting check — it now lives insi
 
 Cross-cutting reviewers rely on file reads + shell tooling; they do not use the chrome-devtools, Linear, ask-question, or other external MCPs. Per [review agent discipline](orchestrator.md#review-agent-discipline-anti-bias): does not read any other agent's logs / findings.
 
-**Orchestrator response (all step 9 reviewers)**
-- After all parallel reviewers complete: pass the list of reviewer branches to Router (step 10, Mode B). The Router merges them as its own step 0 — there is no longer a dedicated Merge Findings helper.
+**Orchestrator response (all step 7 reviewers)**
+- After all parallel reviewers complete: pass the list of reviewer branches to Router (step 8, Mode A). The Router merges them as its own step 0 — there is no longer a dedicated Merge Findings helper.
 - Individual reviewer `FAILED` → retry that reviewer.
 
 ### Fan-in: merging parallel branches
 
 Several pipeline steps run multiple agentRuns in parallel from the same input branch, each pushing its own branch:
-- Steps 4 + 5 (Consistency + UI reviewers) in the prototype loop.
-- Step 9 deep-review angles + cross-cutting reviewers.
+- Steps 2 + 3 (Consistency + UI reviewers) in the prototype loop.
+- Step 7 deep-review angles + cross-cutting reviewers.
 - Parallel Task agent batches in the implementation loop.
 
 **The next sequential agent owns the fan-in merge** as its own step 0, before doing its normal work — there is no separate Merge Findings helper agentRun. Concretely:
 
-- **Router Mode B at step 6** merges the parallel reviewer branches (union conflict policy — findings files write to disjoint paths).
-- **Router Mode B at step 10** merges the parallel deep-review branches (union conflict policy).
-- **Shallow Review post-DONE at step 8b** merges the parallel Task agent branches (**abort on conflict** — source-code union-concatenation would break syntax; on any conflict the agent returns `FAILED` and the orchestrator routes via loop-back).
+- **Router Mode A at step 4** merges the parallel reviewer branches (union conflict policy — findings files write to disjoint paths).
+- **Router Mode A at step 8** merges the parallel deep-review branches (union conflict policy).
+- **Shallow Review post-DONE at step 6b** merges the parallel Task agent branches (**abort on conflict** — source-code union-concatenation would break syntax; on any conflict the agent returns `FAILED` and the orchestrator routes via loop-back).
 
 Each of these agents receives a `parallelBranches` parameter in its runner signature; the prompt builder emits a Step 0 fan-in block (via the shared `buildFanInMergeStep` helper) that instructs `git fetch origin <branches…>` + `git merge --no-ff --no-edit origin/<branch>` per branch + `git push origin HEAD`. The block is omitted entirely when `parallelBranches` is empty (single-agent path).
 
 ---
 
-## Step 11 — PR agentRun (long-lived)
+## Step 9 — PR agentRun (long-lived)
 
 The PR agentRun opens the PR and **keeps running until merged or closed**. It is a routing-authority agent (can route back into the pipeline on human PR feedback) and is one of two agents allowed to post Linear questions.
 
@@ -526,7 +527,7 @@ For every PR event (comment, requested change, CI failure), the PR agent classif
 **Orchestrator response**
 - `status: DONE` + `verdict: merged` → pipeline complete; return `prUrl` to user.
 - `verdict: loop-back` → restart at `jumpTo`. Re-invoke this agentRun after changes push.
-- `BLOCKED` → invoke Router (Mode C) for human escalation.
+- `BLOCKED` → invoke Router (Mode B) for human escalation.
 - `FAILED` → retry.
 
 ---
@@ -535,7 +536,7 @@ For every PR event (comment, requested change, CI failure), the PR agent classif
 
 Three monotonic counters for the lifetime of a pipeline run:
 - **`N`** — prototype validation attempt; advances whenever the pipeline (re-)enters the Planning agent at step 1 (initial run, or any downstream loop-back targeting `planning`). Every fresh attempt writes to a new `findings/prototype/iteration-<N>/` directory.
-- **`M`** — implementation-loop iteration; advances on every iteration of the 8a/8b cycle.
-- **`K`** — deep-review pass; advances each time step 9 runs.
+- **`M`** — implementation-loop iteration; advances on every iteration of the 6a/6b cycle.
+- **`K`** — deep-review pass; advances each time step 7 runs.
 
-Plus a global iteration counter across all agentRun invocations. On cap-exceeded, the orchestrator invokes Router (Mode C) for human escalation. The run is **not** auto-failed; all committed work is preserved.
+Plus a global iteration counter across all agentRun invocations. On cap-exceeded, the orchestrator invokes Router (Mode B) for human escalation. The run is **not** auto-failed; all committed work is preserved.

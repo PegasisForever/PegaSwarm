@@ -86,7 +86,7 @@ Arm three persistent Monitors at the start of the run:
 
 - **Heartbeat** — emits every 10 min so you do a periodic progress sweep even when the pipeline is quiet.
 - **Pipeline events** — emits on every interesting log line (new agentRun, run failed, hook resume with error, Workflow Error, comment-md / local-deploy URL posted, BLOCKER, verdict, PR open).
-- **Linear-question events** — emits when the ask-question MCP server creates a new Linear thread on behalf of the Router (Mode A questions, Mode B approval gates, Mode C error escalations). This is the highest-priority wake — the Router is now blocking on a reply, so latency to your answer directly extends the run. Grep `backend.log` for `[MCP] createQuestionThread ->` (the `->` form confirms the Linear post succeeded; see [`apps/backend/src/opencode/mcp-server.ts`](../../apps/backend/src/opencode/mcp-server.ts) for all MCP log shapes if you want to extend the grep).
+- **Linear-question events** — emits when the ask-question MCP server creates a new Linear thread on behalf of the Planning agent (direct human questions at step 1), the Router (Mode A approval gates, Mode B error escalations), or the PR agent. This is the highest-priority wake — the agent is now blocking on a reply, so latency to your answer directly extends the run. Grep `backend.log` for `[MCP] createQuestionThread ->` (the `->` form confirms the Linear post succeeded; see [`apps/backend/src/opencode/mcp-server.ts`](../../apps/backend/src/opencode/mcp-server.ts) for all MCP log shapes if you want to extend the grep).
 
 Stop all three with `TaskStop` when the PR opens or the run aborts.
 
@@ -126,11 +126,14 @@ For a browser on the host (the user's screen), the published `localhost:<port>` 
 
 ---
 
-## 8. Answer Router questions
+## 8. Answer Router / Planning / PR questions
 
-The Router posts to Linear when it needs a human: Mode A escalations (codebase couldn't resolve a question), Mode B inline approval gate at step 6, Mode C error escalations (iteration cap, BLOCKED, harness failure).
+Three agents post to Linear when they need a human:
+- **Planning agent** (step 1) — direct human questions for uncertainty that survives the decision threshold.
+- **Router** — Mode A inline approval gate at step 4, Mode B error escalations (iteration cap, BLOCKED, harness failure).
+- **PR agent** (step 9) — post-merge clarifications.
 
-Spot new comments via Linear MCP; open `comment-md` URLs with chrome-devtools MCP after § 7 rewriting (the structured a11y snapshot is usually higher-signal than the screenshot); reply via Linear MCP. For approval gates, reply with `approve` / `ok` / `lgtm` / `ship` in a thread reply on the Router's comment. For Mode A info questions, answer plainly. For Mode C, the Router's prompt lists the schema (`raise-cap` / `abort` / `loop-back`).
+Spot new comments via Linear MCP; open `comment-md` URLs with chrome-devtools MCP after § 7 rewriting (the structured a11y snapshot is usually higher-signal than the screenshot); reply via Linear MCP. For approval gates, reply with `approve` / `ok` / `lgtm` / `ship` in a thread reply on the Router's comment. For direct Planning info questions, answer plainly. For Mode B error escalations, the Router's prompt lists the schema (`raise-cap` / `abort` / `loop-back`).
 
 The events monitor will fire when the workflow resumes.
 
@@ -214,7 +217,7 @@ Flag these if you see them. None of them block the run from completing — they'
 - **UI Reviewer / Consistency Reviewer can't reach published Storybook** — the URL recorded in `ui-design.md` is `localhost:11000/...`; reviewers must rewrite to `local-deploy:11000` before navigating. Watch for `ERR_CONNECTION_REFUSED` in findings.
 - **`pegaswarm-worker` ↔ host `cursor-sdk-server` version skew** — bumping the host SDK without rebuilding the worker image produces silent failures like `Cannot read properties of undefined (reading 'trim')`. Check the version pin in [`worker/Dockerfile`](../../worker/Dockerfile) against the host's `node_modules/cursor-sdk-server/package.json`.
 - **2 concurrent agentRuns max** — backend caps and FIFO-queues anything beyond. Steps 4+5 (parallel reviewers) fit exactly; deep-review fan-out gets queued. By design.
-- **Prototype loop produces production code** — the UI Design agent often ships the production component directly to make Storybook work, leaving Step 7/8 nearly nothing to do. Not strictly broken but short-circuits task-level Shallow Review. See SLRD-001-run-2026-05-25.md Bug 2.
+- **Prototype loop produces production code** — the Planning agent often ships the production component directly to make Storybook work, leaving Step 5/6 nearly nothing to do. Not strictly broken but short-circuits task-level Shallow Review. See SLRD-001-run-2026-05-25.md Bug 2.
 
 ---
 

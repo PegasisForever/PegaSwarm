@@ -160,7 +160,7 @@ One paragraph: what user problem this solves.
     template: `# UI Design: <feature name>
 
 ## Storybook URL
-<long-living URL returned by the local-deploy MCP — the deployed static Storybook bundle. Downstream agents (UI Reviewer at step 5, Router's approval gate at step 6) read this URL from here.>
+<long-living URL returned by the local-deploy MCP — the deployed static Storybook bundle. Downstream agents (UI Reviewer at step 3, Router's approval gate at step 4) read this URL from here.>
 
 ## Screens / surfaces
 For each screen or surface touched:
@@ -311,7 +311,7 @@ One paragraph: which planning layer needs to change, or which task-graph problem
     template: FINDINGS_TEMPLATE,
   },
 
-  /** One file per Router Mode C escalation. */
+  /** One file per Router Mode B escalation. */
   escalationFindings: {
     path: (t: string, isoTs: string) =>
       `${docsRoot(t)}/findings/escalations/${isoTs}.md`,

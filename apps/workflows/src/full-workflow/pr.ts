@@ -13,7 +13,7 @@ import {
 } from "./shared-prompts.ts"
 
 // ============================================================
-// PR agent (Step 11)
+// PR agent (Step 9)
 //
 // Spec models this as "long-lived: keeps running until merged or closed".
 // We implement that as a workflow-side while-loop: each agentRun invocation
@@ -94,7 +94,7 @@ export function buildPrAgentPrompt(args: {
       : `1. The user did not configure a GitHub remote. Inspect the branch for any existing GitHub remote configuration. If none exists, return \`BLOCKED\` with \`reason: "no-remote"\` and a clear \`details\` message — DO NOT push the branch anywhere unsafe.
 2. If a GitHub remote does exist, open a PR against \`${baseBranch}\` using \`gh pr create\`.`
 
-  return `You are the **Step 11 PR agent** for ticket ${ticketLabel} (invocation ${invocationIndex}).
+  return `You are the **Step 9 PR agent** for ticket ${ticketLabel} (invocation ${invocationIndex}).
 
 # Role
 You are a routing-authority agent. You open the PR (on first invocation) or update an existing PR (on later invocations), monitor PR state, and classify each PR event as either *small* (direct fix on the PR branch) or *substantive* (return \`loop-back\` so the orchestrator restarts the pipeline). You are one of two agents allowed to post Linear questions (alongside the Router).
@@ -169,7 +169,7 @@ Write a findings file at \`${findingsPath}\` capturing every event you handled t
 # Output
 - \`{ status: "DONE", verdict: "merged", prUrl }\` — terminal, returned only when the PR is merged.
 - \`{ status: "DONE", verdict: "loop-back", prUrl, jumpTo, feedbackSummary }\` — intermediate, returned when feedback requires substantive work. Valid \`jumpTo\`: \`planning | task-creation\` (most CI failures and implementation-level requests → \`task-creation\`). Orchestrator will restart at \`jumpTo\` then re-invoke you with the same \`prUrl\` to resume monitoring.
-- \`{ status: "BLOCKED", verdict: "blocked", reason, details }\` — non-retryable infrastructure failure (e.g., \`no-remote\`, \`missing-auth\`, \`branch-protection-mismatch\`). Orchestrator escalates via Router Mode C. The \`verdict: "blocked"\` field is a schema discriminator; always include it on BLOCKED returns.
+- \`{ status: "BLOCKED", verdict: "blocked", reason, details }\` — non-retryable infrastructure failure (e.g., \`no-remote\`, \`missing-auth\`, \`branch-protection-mismatch\`). Orchestrator escalates via Router Mode B. The \`verdict: "blocked"\` field is a schema discriminator; always include it on BLOCKED returns.
 
 ${PIPELINE_OVERVIEW}
 
@@ -177,7 +177,7 @@ ${TOOL_NAMING_NOTE}
 
 ${STATUS_RULES}
 
-${agentExecutionLogRules({ ticketLabel, seq, agentName: `step-11-pr-invocation-${invocationIndex}` })}
+${agentExecutionLogRules({ ticketLabel, seq, agentName: `step-9-pr-invocation-${invocationIndex}` })}
 `
 }
 
@@ -206,7 +206,7 @@ export async function runPrAgent(args: {
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
     linearChannelId: ctx.linearChannelId,
-    name: `Step 11 PR (invocation ${invocationIndex})`,
+    name: `Step 9 PR (invocation ${invocationIndex})`,
     hookKey: ctx.hookKey,
     prompt: buildPrAgentPrompt({
       ticketLabel: ctx.ticketLabel,
