@@ -10,9 +10,9 @@
  *   - **Diagnostic artifacts** (Category B): per-iteration / per-invocation
  *     paths, never overwritten.
  *
- * For files composed of repeated entries (`open-questions.md`, `tasks.md`),
- * `template` is the per-entry template — agents APPEND new entries and
- * update existing ones in place; they do not overwrite the whole file.
+ * For files composed of repeated entries (`tasks.md`), `template` is the
+ * per-entry template — agents APPEND new entries and update existing ones in
+ * place; they do not overwrite the whole file.
  */
 
 export function docsRoot(ticketLabel: string): string {
@@ -98,7 +98,7 @@ Omit only if you genuinely had no reversals.>
 - <what failed>: <what fixed it>
 
 ## Ambiguities encountered
-- <what was unclear>: <how resolved — figured out, best-guess assumption, deferred to Q-NNN in open-questions.md, etc.>
+- <what was unclear>: <how resolved — figured out, best-guess assumption, asked the human (cite Q-NNN), etc.>
 
 ## Concerns / warnings
 - <anything that surprised you or felt off but wasn't blocking>
@@ -209,21 +209,6 @@ For each screen or surface touched:
 
 ## Risks
 - Tech risks and mitigations
-`,
-  },
-
-  /**
-   * Composed of repeated entries. Agents APPEND new \`open\` entries and
-   * mutate the \`status\` (plus optional \`**Answer:**\` block) of entries they
-   * authored. The Router (Mode A) consolidates / answers / closes.
-   */
-  openQuestions: {
-    path: (t: string) => `${docsRoot(t)}/open-questions.md`,
-    template: `## Q-NNN (source: <step + agent>) [status: open]
-**Question:** <one-sentence question for the human>
-**Context:** <why this is being asked; what the agent already knows>
-**Why it matters:** <what downstream decisions depend on the answer>
-**Options considered:** <multiple-choice if applicable, otherwise free-form>
 `,
   },
 

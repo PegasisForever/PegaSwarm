@@ -45,7 +45,7 @@ export const taskAgentResultSchema = z.discriminatedUnion("status", [
       .string()
       .describe("Path to the committed task-flag file describing the block."),
     implicatedLayer: z
-      .enum(["prd", "ui-design", "tech-plan", "task-creation"])
+      .enum(["planning", "task-creation"])
       .optional()
       .describe("Set when reason=plan-contradiction so Shallow Review can route."),
   }),
@@ -120,7 +120,7 @@ You may NOT:
 Out-of-scope UI requests must return \`BLOCKED\` with \`reason: "ui-delta-out-of-scope"\` and a task flag describing the proposed change.
 
 # Plan contradictions
-If you discover that the task's premise contradicts the PRD / UI design / tech plan, do NOT guess. Write a task flag with \`reason: "plan-contradiction"\` and the layer responsible in \`implicatedLayer\` (\`prd\` | \`ui-design\` | \`tech-plan\` | \`task-creation\`).
+If you discover that the task's premise contradicts the PRD / UI design / tech plan, do NOT guess. Write a task flag with \`reason: "plan-contradiction"\` and the layer responsible in \`implicatedLayer\` — one of \`planning\` (the Planning agent owns prd / ui-design / tech-plan as a single bundle, so any contradiction in those three artifacts routes here) or \`task-creation\`.
 
 # Tools
 - For UI verification while implementing or extending components (including viewport coverage), drive the browser via the chrome-devtools MCP.

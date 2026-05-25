@@ -45,7 +45,7 @@ export const shallowReviewResultSchema = z.discriminatedUnion("verdict", [
   z.object({
     status: z.literal("DONE"),
     verdict: z.literal("loop-back"),
-    jumpTo: z.enum(["prd", "ui-design", "tech-plan", "task-creation"]),
+    jumpTo: z.enum(["planning", "task-creation"]),
     mechanicalChecks: z
       .record(z.string(), z.enum(["pass", "fail", "skip"]))
       .optional(),
@@ -210,14 +210,15 @@ Task agent returned \`BLOCKED\` with \`reason: "${blockReason}"\`${implicatedLay
 
 # What you read
 - The task flag at \`${taskFlagPath}\`.
-- Planning artifacts (\`${FILES.prd.path(ticketLabel)}\`, \`${FILES.uiDesign.path(ticketLabel)}\`, \`${FILES.techPlan.path(ticketLabel)}\`, \`${FILES.tasks.path(ticketLabel)}\`) for context.
+- Planning artifacts: \`${FILES.prd.path(ticketLabel)}\`, \`${FILES.uiDesign.path(ticketLabel)}\`, \`${FILES.techPlan.path(ticketLabel)}\` — produced by the Planning agent at step 1.
+- Task graph: \`${FILES.tasks.path(ticketLabel)}\` — produced by Task Creation at step 7.
 
 # Behavior
 - Read the flag's \`reason\` and derive \`jumpTo\`:
   - \`blocked_by-cycle\` → \`jumpTo: "task-creation"\`
   - \`all-tasks-blocked-no-progress\` → \`jumpTo: "task-creation"\`
-  - \`ui-delta-out-of-scope\` → \`jumpTo: "ui-design"\`
-  - \`plan-contradiction\` → use \`implicatedLayer\` verbatim. \`implicatedLayer\` is already one of \`prd\` | \`ui-design\` | \`tech-plan\` | \`task-creation\` — copy it directly into \`jumpTo\` (same enum, same strings).
+  - \`ui-delta-out-of-scope\` → \`jumpTo: "planning"\` (the Planning agent owns ui-design.md).
+  - \`plan-contradiction\` → use \`implicatedLayer\` verbatim. \`implicatedLayer\` is one of \`planning\` | \`task-creation\` — copy it directly into \`jumpTo\` (same enum, same strings).
   - \`other\` → \`jumpTo: "task-creation"\` with a clear note in the findings explaining the routing choice.
 - Always return \`status: DONE\`, \`verdict: "loop-back"\`. You NEVER return \`pass\` or \`continue-with-fix\` in this mode.
 - Write findings to \`${findingsPath}\` capturing what the task flag said and why you chose the given \`jumpTo\`. The findings file is the only artifact you write; \`mechanicalChecks\` in the JSON return may be omitted (no diff exists).

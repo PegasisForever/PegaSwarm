@@ -48,7 +48,7 @@ export function buildConsistencyReviewerPrompt(args: {
 # What you review
 Read ONLY the primary artifacts:
 - \`${FILES.prd.path(ticketLabel)}\`
-- \`${FILES.uiDesign.path(ticketLabel)}\` plus the Storybook the UI Design agent produced
+- \`${FILES.uiDesign.path(ticketLabel)}\` plus the Storybook the Planning agent produced
 - \`${FILES.techPlan.path(ticketLabel)}\`
 - \`${FILES.projectContext.path(ticketLabel)}\` (if present)
 
@@ -56,27 +56,21 @@ You MAY drive Storybook via the chrome-devtools MCP when needed to verify a clai
 
 # Checks
 
-**Mechanical floor — every "Cross-artifact coherence" item below MUST pass.** Don't sample; the items are short enough to verify exhaustively. A failure on any of them is a BLOCKER finding. Apply these in addition to the qualitative checks; they are the floor, not the ceiling.
+**Severity calibration is load-bearing.** All three primary artifacts are written by the Planning agent in one session, so cross-artifact terminology drift is now a within-agent bug, not a between-agent coordination failure. Reserve BLOCKER for divergences that would actually make Step 7 task creation ship the wrong code; demote terminology-only drift (locale-ID spelling, exact heading wording, sub-section naming) to WARNING. The bar for a BLOCKER on this reviewer is: "if Task Creation read these artifacts naively, would it produce a wrong tasks.md?" If yes → BLOCKER. If a careful reader can resolve the drift in five seconds by greping → WARNING.
 
-Beyond the mechanical floor, also apply:
-- Contradictions across PRD / UI design / tech plan that the floor doesn't catch (semantic mismatch, not just phase-tag drift).
-- PRD-simplification opportunities (could simplifying the PRD also simplify UI or plan while still meeting intent?).
-- **Pre-implementation architecture review** of the tech plan: Security, API surface, Migration safety, Performance posture, and compliance with the architectural decisions / conventions documented in \`project-context.md\` (if present).
-
-**Exhaustiveness.** When you check phase tags, walk every heading. When you check the affected-components list, walk every file in the diff. Sampling is a failure mode — the only reason to sample is if a list is huge, in which case say so explicitly in the findings.
+**Exhaustiveness still applies** — walk every relevant heading or file in the diff for each check below; don't sample. The change vs. earlier versions of this prompt is severity, not coverage.
 
 **Parallel per-check investigation.** Apply the parallel investigation discipline (below) with each major check area as one "item":
 
-- \`phase-tag-coherence\` — walk every \`Prototype\` / \`Integration\` heading across PRD / UI Design / Tech Plan; return any mismatched or missing pairings.
-- \`affected-components-vs-diff\` — read \`tech-plan.md\` § Affected components, run \`git diff --name-only <base>..HEAD\`, return drift in either direction (file in plan but not changed; file changed but not in plan; \`docs/\` and the agent's own log excepted).
-- \`open-questions-incorporated\` — read \`open-questions.md\`, identify every \`answered\` / \`resolved-from-codebase\` entry, return whether each has been folded into the relevant primary artifact and transitioned to \`incorporated\`.
-- \`security\` — pattern-grep the diff for unsafe primitives (SQL string concat, \`dangerouslySetInnerHTML\`, \`eval\`, raw shell with concatenated user input, etc.); flag auth-boundary changes.
-- \`api-surface\` — list every new / modified public API entry point in \`tech-plan.md\` and the diff; return any breaking-change risk vs documented conventions.
-- \`migration-safety\` — if migrations changed, inspect reversibility / rolling-deploy compatibility / data backfill scope; return clean / unsafe with evidence.
-- \`performance-posture\` — read the planned hot paths and flag obvious concerns (N+1, full table scans on hot paths, unbounded result sets, synchronous I/O in request handlers).
-- \`project-context-conformance\` — diff the proposed work against \`project-context.md\` (if present); flag departures from documented architectural decisions / conventions that are not justified somewhere readable.
+- \`scope-coherence\` — read PRD § Scope + Acceptance criteria, UI Design § Storybook states + screens, Tech Plan § Affected components. Do they describe the same feature shape? A divergence on **what is being built** is BLOCKER; a divergence on **how it's labeled** is WARNING.
+- \`affected-components-vs-diff\` — read \`tech-plan.md\` § Affected components, run \`git diff --name-only <base>..HEAD\`. Drift where the diff touches files NOT in the plan (real or de-facto scope creep) → BLOCKER. Drift where the plan lists files NOT in the diff → WARNING (might be deferred or aspirational).
+- \`security\` — pattern-grep the diff for unsafe primitives (SQL string concat, \`dangerouslySetInnerHTML\`, \`eval\`, raw shell with concatenated user input, etc.); flag auth-boundary changes. → BLOCKER for confirmed issues.
+- \`api-surface\` — list every new / modified public API entry point in \`tech-plan.md\` and the diff; return any breaking-change risk vs documented conventions. → BLOCKER for breaks.
+- \`migration-safety\` — if migrations changed, inspect reversibility / rolling-deploy compatibility / data backfill scope. → BLOCKER for unsafe.
+- \`performance-posture\` — read the planned hot paths and flag obvious concerns (N+1, full table scans on hot paths, unbounded result sets, synchronous I/O in request handlers). → BLOCKER for confirmed hot-path issues; WARNING for "needs measurement."
+- \`project-context-conformance\` — diff the proposed work against \`project-context.md\` (if present); flag departures from documented architectural decisions / conventions. → BLOCKER if it breaks something documented; WARNING if it's a justified deviation.
 
-Each sub-agent returns structured findings for its area. YOU dedupe and consolidate into the single findings file under one finding-ID space.
+Each sub-agent returns structured findings for its area. YOU dedupe and consolidate into the single findings file under one finding-ID space. Beyond the listed checks, also apply qualitative judgment — contradictions a check didn't anticipate, PRD-simplification opportunities, etc.
 
 # Output
 Write findings to \`${findingsPath}\` using the schema below, then return JSON with \`verdict\` and \`findingsPath\`.

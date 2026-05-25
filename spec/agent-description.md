@@ -23,101 +23,45 @@ These rules apply across multiple agents and are documented once in `orchestrato
 
 ---
 
-## Step 1 — PRD agentRun
+## Step 1 — Planning agentRun
+
+The Planning agent produces all the prototype planning artifacts (`prd.md`, `ui-design.md`, `tech-plan.md`, and `project-context.md` on a fresh project) in a single session, publishes a long-living Storybook deploy, and — when uncertainty survives the decision threshold — asks the human directly via the ask-question MCP and incorporates the answer inline. There is no `open-questions.md` intermediary.
 
 **Input**
 - Initial prompt: the Linear ping (initial run) or the loop-back reason (subsequent runs).
-- Reads from branch: prior `prd.md`, `project-context.md`, `open-questions.md`.
-
-**Output**
-| Field | Values |
-|---|---|
-| `status` | `DONE` \| `NO_OP` \| `FAILED` |
-| `result.summary` | One-paragraph summary of changes (empty on `NO_OP`) |
-
-`DONE` is returned whether or not the PRD is complete — committing best-effort state and any new open-questions entries is enough.
-
-**Files written**
-- `prd.md` (in place; may be partial if questions are open)
-- `project-context.md` (only on fresh-project discovery pass; in place)
-- `open-questions.md` (append new `open` entries; transition statuses for questions it originally raised — see below)
-
-**Behavior**
-- On a fresh project (no `project-context.md` on branch): performs discovery + codebase mapping — tech stack, conventions, existing patterns, prior architectural decisions, out-of-scope notes. May use the context7 MCP to confirm framework versions / conventions, and the Linear MCP to pull upstream context referenced from the ping.
-- **Does not post Linear questions.** Records uncertainty in `open-questions.md` with `source: step 1 PRD agent` and `status: open`. Does not use the ask-question MCP or post Linear comments.
-- **Incorporation duty.** On every run, the agent scans `open-questions.md` for entries with `source: step 1 PRD agent` AND `status: answered | resolved-from-codebase`. For each such entry, the agent must:
-  1. Reflect the answer in `prd.md` (adjust requirements, scope, acceptance criteria, etc. — or explicitly note "no change needed, existing assumption confirmed").
-  2. Transition the question to `status: incorporated`.
-  - On re-run (loop-back from Router Mode A), this is the agent's primary job — even if returning `NO_OP` on the PRD content itself, the agent must still mark its answered questions `incorporated`.
-- May also transition its own questions to `superseded` (context changed; no longer meaningful) or `withdrawn` (figured it out; no longer needed) when appropriate.
-
-**Orchestrator response**
-- `DONE` / `NO_OP` → proceed to step 2.
-- `FAILED` → retry with identical arguments.
-
----
-
-## Step 2 — UI Design agentRun
-
-**Input**
-- Initial prompt: a pointer to read `prd.md`, `AGENTS.md`, design tokens, existing components, `open-questions.md`.
-- Reads from branch: above plus component source.
+- Reads from branch: prior `prd.md`, `ui-design.md`, `tech-plan.md`, `project-context.md`, component source.
 
 **Output**
 | Field | Values |
 |---|---|
 | `status` | `DONE` \| `NO_OP` \| `BLOCKED` \| `FAILED` |
-| `result.summary` | One-paragraph summary of changes |
+| `result.summary` | One-paragraph summary of changes across all three planning artifacts (DONE only) |
 | `result.reason` | Set when `BLOCKED` (e.g., `"missing-prerequisite: storybook"`) |
 
 **Files written**
-- `ui-design.md` (in place; design notes only)
+- `prd.md` (in place)
+- `ui-design.md` (in place; design notes — actual UI lives in component source)
+- `tech-plan.md` (in place)
+- `project-context.md` (only on fresh-project discovery pass; in place)
 - Component source files (new or modified, in place)
 - `*.stories.tsx` files (in place)
-- `open-questions.md` (append new `open` entries; transition statuses for own questions — see incorporation duty below)
 
 **Behavior**
-- For features with no UI surface (backend-only, infrastructure, data pipelines): returns `NO_OP` immediately.
-- Otherwise: designs in two stages — iterate locally, then publish a long-living deploy.
-  - **Iterate locally.** Boots Storybook in the sandbox (typically `yarn storybook` / `npm run storybook`; default URL `http://localhost:6006`) and drives the browser via the chrome-devtools MCP for navigation, snapshots, interaction, and viewport-emulation coverage. Looks up component-library / framework APIs via the context7 MCP. Falls back to the computer-use MCP only when the target cannot be rendered in a browser.
-  - **Publish a long-living Storybook deploy** once the design is settled. Allocate a stable subpath and upload the built static bundle (typically `yarn build-storybook` → `./storybook-static/`) via the local-deploy MCP. The returned URL outlives this agentRun's sandbox shutdown. **Save the URL to the `## Storybook URL` section of `ui-design.md`** — that's the contract the UI Reviewer (step 5) and the Router's human-approval gate (step 6) consume. If publishing fails, return `BLOCKED` rather than proceeding without a published URL.
-- **Required state stories** for every interactive component touched: `default`, `hover`, `focus`, `active`, `disabled`, `loading`, `error`, `empty`. UI Reviewer (step 5) fails the review if any are missing.
-- **Prerequisite:** Storybook (or equivalent isolated-component renderer). If absent and the feature requires UI: returns `BLOCKED` with `reason: "missing-prerequisite: storybook"`.
-- **Does not post Linear questions.** Records uncertainty in `open-questions.md` with `source: step 2 UI Design agent` and `status: open`. Does not use the ask-question MCP or post Linear comments.
-- **Incorporation duty.** For every question with `source: step 2 UI Design agent` AND `status: answered | resolved-from-codebase`, reflect the answer in `ui-design.md` and/or component code, then transition the question to `status: incorporated`. May also transition own questions to `superseded` or `withdrawn`.
+- On a fresh project (no `project-context.md` on branch): performs codebase discovery in parallel across five areas — tech stack, conventions, existing patterns, prior architectural decisions, out-of-scope notes — via sub-agent investigation. May use the context7 MCP to confirm framework versions / conventions, and the Linear MCP to pull upstream context referenced from the ping.
+- **PRD authoring.** Reads existing `prd.md` (if present); writes goal, scope, user stories, mechanically-checkable acceptance criteria.
+- **UI Design + Storybook prototype.**
+  - For features with no UI surface (backend-only, infrastructure, data pipelines): documents the `NO_OP` justification in `ui-design.md` and skips the Storybook publish step (tech plan still gets written).
+  - Otherwise: iterates Storybook in the sandbox via the chrome-devtools MCP (drives the browser; runs Lighthouse / accessibility audits as needed; uses the context7 MCP for component-library APIs; falls back to the computer-use MCP only when the target can't be rendered in a browser). Then publishes a long-living Storybook deploy via the local-deploy MCP, saves the URL verbatim to the `## Storybook URL` section of `ui-design.md`, and ships the eight required state stories (`default`, `hover`, `focus`, `active`, `disabled`, `loading`, `error`, `empty`) for every interactive component touched.
+  - If the project requires UI but Storybook is not on the branch: returns `BLOCKED` with `reason: "missing-prerequisite: storybook"`. Does not attempt to set up Storybook itself.
+- **Tech plan authoring.** Reflects what was actually committed in this session — every file in the diff, the intent of each change, integration risks.
+- **Cross-artifact self-coherence.** Because all three primary artifacts are written in one session, locale IDs / component names / scope tags must agree exactly across them — this is the agent's own responsibility, not a downstream reviewer's job. Greps its own diff before committing.
+- **Asks the human directly when needed.** For choices where the [[decision threshold]] favors asking, posts each question as its own thread via the ask-question MCP (one thread per question — bundling breaks reply correlation), blocks on the reply, incorporates the answer into the artifact being written in the same session, and closes the thread with a decision summary. Tags human-sourced decisions inline so they're traceable.
+- **No `open-questions.md`.** Uncertainty is either resolved by the agent (defensible default + inline rationale) or surfaced to the human inline. There is no deferred-question audit log.
 
 **Orchestrator response**
-- `DONE` / `NO_OP` → proceed to step 3.
+- `DONE` / `NO_OP` → proceed to steps 4 + 5 (parallel reviewers).
 - `BLOCKED` → invoke Router (Mode C) for human escalation.
-- `FAILED` → retry.
-
----
-
-## Step 3 — Tech Plan agentRun
-
-**Input**
-- Initial prompt: pointer to read `prd.md`, `ui-design.md`, component code touched in step 2, `open-questions.md`.
-
-**Output**
-| Field | Values |
-|---|---|
-| `status` | `DONE` \| `NO_OP` \| `FAILED` |
-| `result.summary` | One-paragraph summary of changes |
-
-**Files written**
-- `tech-plan.md` (in place)
-- `open-questions.md` (append new `open` entries; transition statuses for own questions — see incorporation duty below)
-
-**Behavior**
-- May consult the context7 MCP for library APIs, integration patterns, and version-specific behavior referenced in the plan.
-- **Does not post Linear questions.** Records uncertainty in `open-questions.md` with `source: step 3 Tech Plan agent` and `status: open`. Does not use the ask-question MCP or post Linear comments.
-- **Incorporation duty.** For every question with `source: step 3 Tech Plan agent` AND `status: answered | resolved-from-codebase`, reflect the answer in `tech-plan.md`, then transition the question to `status: incorporated`. May also transition own questions to `superseded` or `withdrawn`.
-
-**Orchestrator response (deterministic post-step-3 check)**
-- **If any entry has `status: open`** → skip steps 4 and 5; invoke Router in Mode A directly.
-- **Else if any entry has `status: answered` or `resolved-from-codebase`** → loop back to the earliest source step that owns such a question; that source agent must run its incorporation duty.
-- **Else** (every entry in terminal state: `incorporated` / `superseded` / `withdrawn` / `duplicate`) → proceed to steps 4 + 5 in parallel.
-- `FAILED` → retry.
+- `FAILED` → retry with identical arguments.
 
 ---
 
@@ -125,7 +69,7 @@ These rules apply across multiple agents and are documented once in `orchestrato
 
 **Input**
 - Initial prompt: pointer to read `prd.md`, `ui-design.md` + Storybook, `tech-plan.md`, `project-context.md`.
-- **Review discipline:** must NOT read any prior-iteration findings, sibling reviewers' findings, Router reports, or `open-questions.md`. Reads only primary artifacts.
+- **Review discipline:** must NOT read any prior-iteration findings, sibling reviewers' findings, or Router reports. Reads only primary artifacts.
 
 **Output**
 | Field | Values |
@@ -156,7 +100,7 @@ These rules apply across multiple agents and are documented once in `orchestrato
 
 **Input**
 - Initial prompt: pointer to read `ui-design.md`, component source, Storybook (long-living deploy — URL read from the `## Storybook URL` section of `ui-design.md`; the UI Design agent published it via the local-deploy MCP, so this URL is not localhost).
-- **Review discipline:** must NOT read any prior-iteration findings, sibling reviewers' findings, Router reports, or `open-questions.md`. Reads only primary artifacts.
+- **Review discipline:** must NOT read any prior-iteration findings, sibling reviewers' findings, or Router reports. Reads only primary artifacts.
 
 **Output**
 | Field | Values |
@@ -192,37 +136,18 @@ These rules apply across multiple agents and are documented once in `orchestrato
 
 ## Steps 6 and 10 — Router agentRun (multi-mode)
 
-The Router is the sole qualitative routing authority for the prototype loop and post-deep-review decisions. It is invoked at multiple points in the pipeline; the input determines the mode. It is one of two agents (alongside the PR agent) allowed to post Linear questions, and it is the orchestrator's error-escalation handler.
+The Router is the qualitative routing authority for the prototype loop and post-deep-review decisions. It is invoked at multiple points in the pipeline; the input determines the mode. It is one of three agents (alongside the Planning agent and PR agent) allowed to post Linear questions, and it is the orchestrator's error-escalation handler.
+
+(There is no longer a Mode A — open questions are asked directly by the Planning agent at step 1, not consolidated by the Router on a separate step. The Router operates in Mode B and Mode C only.)
 
 **Output (all modes)**
 | Field | Values |
 |---|---|
 | `status` | `DONE` \| `BLOCKED` \| `FAILED` |
 | `result.verdict` | `proceed` \| `loop-back` \| `escalated` |
-| `result.jumpTo` | `prd` \| `ui-design` \| `tech-plan` \| `task-creation` (when applicable) |
+| `result.jumpTo` | `planning` \| `task-creation` (when applicable) |
 | `result.findingsPath` | Path to router report |
 | `result.reason` | Set when `BLOCKED` |
-
-### Mode A — Question handling
-
-Triggered when `open-questions.md` has entries with `status: open`.
-
-**Input**
-- Pointer to read `open-questions.md`, `prd.md`, `ui-design.md`, `tech-plan.md`, `project-context.md`, plus permission to explore the codebase freely.
-
-**Behavior**
-1. Reads all `open` questions and surrounding artifacts. May pull additional Linear context via the Linear MCP if the artifacts reference issues, projects, milestones, or documents.
-2. **Deduplication.** If two or more open questions ask substantively the same thing, the Router picks one as canonical and marks the others `status: duplicate` with a `**Duplicate of:** Q-XYZ` pointer.
-3. **Codebase self-resolution.** For each remaining `open` question, attempts to answer by reading existing code. May consult the context7 MCP for external library behavior. If determinable, updates the entry in place: `status: resolved-from-codebase` + `**Answer:**` block.
-4. **Zero-unresolved fast path.** If steps 2 + 3 together leave zero unresolved questions (everything was a duplicate or self-resolved), skip steps 5-7 entirely — no Linear thread is needed. Write the router report noting the resolutions and jump to step 8.
-5. Otherwise, consolidates the remaining unresolved questions into a single Linear thread with proper context and codebase pointers (so the human can answer with minimal back-and-forth). Posts via the ask-question MCP and blocks on its wait-for-reply tool until the human responds. May attach supporting screenshots / artifacts via the s3-upload MCP (or via the local-deploy MCP for a static-site snapshot such as a Storybook export) and link them in the thread body; may also use the Linear MCP's attachment tools when attaching directly to a Linear entity.
-6. Updates each remaining entry: `status: answered` + the human's answer. Resolves the thread via the ask-question MCP with a decision summary.
-7. **The Router does NOT transition any question to `incorporated`** — that is the source agent's job on re-run. The Router's role ends at recording the answer.
-8. Emits `verdict: loop-back` with `jumpTo` set to the **earliest source step** among the now-answered / now-resolved questions. The `source` field of each entry uses exactly one of three canonical strings — map directly: `source: step 1 PRD agent` → `jumpTo: "prd"`; `source: step 2 UI Design agent` → `jumpTo: "ui-design"`; `source: step 3 Tech Plan agent` → `jumpTo: "tech-plan"`. Earliest = lowest step number among the entries that gained a non-terminal-but-non-`open` status this run.
-
-**Files written**
-- `open-questions.md` (in place; status transitions + answer blocks)
-- `findings/prototype/iteration-<N>/router.md`
 
 ### Mode B — Reviewer-finding routing
 
@@ -242,9 +167,7 @@ Triggered after the parallel reviewers run (step 6) or after deep review (step 1
 
 **Order of operations.** Step 1 runs unconditionally. If it produces `verdict: loop-back`, the Router emits the loop-back immediately and SKIPS steps 2 (oscillation), 3 (approval-required decision), and 4 (the inline gate). Steps 2-4 only apply when step 1 yields `verdict: proceed`.
 
-1. **Routing decision.**
-   - **Aggregation rule (hard).** Any `BLOCKER` finding forces `verdict: loop-back`. Only `WARNING`-only (or zero-finding) reviews allow `verdict: proceed`. This is mechanical — no judgment.
-   - **`jumpTo` selection (judgment).** When the aggregation rule produces `loop-back` and reviewers point at different layers, the Router picks which layer is at fault by weighing severity, scope, and reversibility. No fixed precedence — pick the layer closest to the root cause.
+1. **Routing decision.** Aggregation rule (hard): any `BLOCKER` finding forces `verdict: loop-back`. Only `WARNING`-only (or zero-finding) reviews allow `verdict: proceed`. Mechanical — no judgment. The only loop-back target out of the prototype loop is `planning` (the Planning agent owns prd / ui-design / tech-plan as a single bundle); from step 10 the Router may additionally target `task-creation`.
 2. **Oscillation detection.** Compares each finding in the current iteration to the same point across prior iterations. On iteration 1 there are no priors — skip this step. On iteration 2+, a position reversal is any of:
    - A `BLOCKER` in iteration N-1 that is silently absent (or now `pass`) in iteration N
    - A passed item in iteration N-1 that is newly flagged `BLOCKER` in iteration N
@@ -256,12 +179,17 @@ Triggered after the parallel reviewers run (step 6) or after deep review (step 1
    - **Approval required** (default for material changes) → runs the inline human-approval gate (next step) before returning the verdict.
    - **Skip approval** (only for small changes — copy fixes, isolated typo corrections, minor wording shifts that don't change scope) → skips the gate; justification recorded in `router.md`; posts a Linear FYI via the Linear MCP and returns `proceed` immediately.
 4. **Inline human-approval gate** (only when approval is required; prototype invocation only). Runs before returning the final verdict:
-   a. Creates a markdown note via the comment-md MCP containing the PRD, UI design summary, the **long-living Storybook URL** read from the `## Storybook URL` section of `ui-design.md` (the UI Design agent published it via the local-deploy MCP), the tech plan, and this Router report. The note's URL is committed to `router.md`.
-   b. Posts a Linear question via the ask-question MCP linking to the note. The question text invites the human to either reply with an approval keyword (`approve` / `ok` / `lgtm` / `ship`) to ship the prototype, or describe the changes needed for a loop-back.
+   a. Publishes three browseable surfaces for the human to review:
+      - **Full PRD** — push the current `prd.md` content into a comment-md note (no Router commentary, no summarization). Capture the URL.
+      - **Full Tech Plan** — same shape with `tech-plan.md`. Capture the URL.
+      - **Storybook** — re-use the long-living URL recorded in the `## Storybook URL` section of `ui-design.md` verbatim (the Planning agent published it via the local-deploy MCP). The Storybook *is* the UI design surface; there is no separate UI design summary note.
+
+      All three URLs go into `router.md` for audit.
+   b. Posts ONE Linear question via the ask-question MCP listing the three links. Terse — one sentence plus the bulleted links plus reply instructions. The human replies with an approval keyword (`approve` / `ok` / `lgtm` / `ship`) or describes the changes needed for a loop-back.
    c. Blocks on the ask-question MCP's wait-for-reply tool until the human replies.
-   d. **Approval path.** If the reply contains an approval keyword, the Router resolves any open threads on the note via the comment-md MCP, resolves the Linear question via the ask-question MCP with a decision summary, and returns `verdict: proceed`.
-   e. **Change-request path.** If the reply requests changes, the Router treats it as routing input — parses the implicated layer and emits `verdict: loop-back` with `jumpTo` accordingly (defaults to step 1 if ambiguous). Resolves the Linear question with a decision summary via the ask-question MCP; leaves the comment-md note in place for the next iteration to update.
-   f. **Inline note comments.** While the Linear question is open, the human may leave inline comments on the note. The Router reads and may reply to them via the comment-md MCP for clarification, folding them into its routing context. Threads addressed by the eventual decision are resolved (also via the comment-md MCP) before the Router returns.
+   d. **Approval path.** If the reply contains an approval keyword, the Router resolves any open inline threads on the PRD and Tech Plan notes via the comment-md MCP, resolves the Linear question via the ask-question MCP with a decision summary, and returns `verdict: proceed`.
+   e. **Change-request path.** If the reply requests changes, the Router emits `verdict: loop-back` (the change-request text becomes the Planning agent's loop-back reason on re-run). Resolves the Linear question with a decision summary; leaves the comment-md notes in place for the next iteration to reuse or supersede.
+   f. **Inline note comments.** While the Linear question is open, the human may leave inline comments on either the PRD note or the Tech Plan note. The Router reads / replies on both via the comment-md MCP for clarification, folds them into routing context, and resolves any threads addressed by the eventual decision before returning. The Storybook is a static deploy and has no comment surface.
 5. **Tools.** Step 6 Mode B without the gate, and step 10 Mode B, are primarily reasoning steps over committed files — the Router reads findings files, planning artifacts, and (per routing-authority privilege) all `logs/` entries directly from the branch, with no external integrations. The inline gate at step 4 above (step 6 only, when approval is required) additionally uses the comment-md MCP, the ask-question MCP, and (on the small-change skip path) the Linear MCP. May attach supporting screenshots / static-site exports via the s3-upload or local-deploy MCP and link them from the note body.
 
 **Files written**
@@ -292,9 +220,8 @@ Triggered by the orchestrator on error conditions: iteration cap exceeded, non-R
 - `findings/escalations/<ISO-timestamp>.md`
 
 **Orchestrator response (all modes)**
-- Mode A: restart at `jumpTo` (earliest source step). `N` advances.
-- Mode B (step 6): `proceed` → step 7 (the human-approval gate, if any, has already been handled inline by the Router). `loop-back` → restart at `jumpTo` (may originate from reviewer findings or from a human change-request during the inline gate).
-- Mode B (step 10): `proceed` → step 11. `loop-back` → restart at `jumpTo`.
+- Mode B (step 6): `proceed` → step 7 (the human-approval gate, if any, has already been handled inline by the Router). `loop-back` → restart at the Planning agent (the only loop-back target out of the prototype loop; may originate from reviewer findings or from a human change-request during the inline gate). `N` advances on the re-entry.
+- Mode B (step 10): `proceed` → step 11. `loop-back` → restart at `jumpTo` (∈ `planning | task-creation`).
 - Mode C: act on the human's decision (typically restart at chosen `jumpTo`).
 - Router itself returns `BLOCKED` → human escalation (no further routing authority above).
 - `FAILED` → retry.
@@ -465,7 +392,7 @@ Step 9 spawns multiple agentRuns: one coordinator + one per `(angle × area)` co
 
 **Input**
 - Initial prompt: the angle name (e.g., `desktop-ux`), the area name (e.g., `checkout-flow`), pointer to read the diff scoped to the area + planning artifacts, angle-specific mechanical check list, adversarial framing.
-- **Review discipline:** must NOT read any prior-pass findings, sibling reviewers' findings, Router reports, or `open-questions.md`. Reads only primary artifacts.
+- **Review discipline:** must NOT read any prior-pass findings, sibling reviewers' findings, or Router reports. Reads only primary artifacts.
 
 **Output**
 | Field | Values |
@@ -621,7 +548,7 @@ For every PR event (comment, requested change, CI failure), the PR agent classif
 ## Iteration counters (orchestrator-maintained)
 
 Three monotonic counters for the lifetime of a pipeline run:
-- **`N`** — prototype validation attempt; advances whenever the pipeline (re-)enters the prototype loop at step 1, 2, or 3 (initial run, open-questions short-circuit loop-back, post-incorporation re-run, or any downstream loop-back targeting `prd` / `ui-design` / `tech-plan`). Every fresh attempt writes to a new `findings/prototype/iteration-<N>/` directory.
+- **`N`** — prototype validation attempt; advances whenever the pipeline (re-)enters the Planning agent at step 1 (initial run, or any downstream loop-back targeting `planning`). Every fresh attempt writes to a new `findings/prototype/iteration-<N>/` directory.
 - **`M`** — implementation-loop iteration; advances on every iteration of the 8a/8b cycle.
 - **`K`** — deep-review pass; advances each time step 9 runs.
 

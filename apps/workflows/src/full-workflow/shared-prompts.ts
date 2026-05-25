@@ -25,11 +25,9 @@ export const PIPELINE_OVERVIEW = `
 
 You are one agent in a multi-step pipeline. You only see your own prompt and the working branch's file system — never any other agent's prompt. For context:
 
-- **Step 1 PRD agent** writes \`prd.md\`.
-- **Step 2 UI Design agent** writes \`ui-design.md\` plus component / story files.
-- **Step 3 Tech Plan agent** writes \`tech-plan.md\` and reports aggregate open-questions state.
+- **Step 1 Planning agent** writes \`prd.md\`, \`ui-design.md\`, \`tech-plan.md\` (and \`project-context.md\` on a fresh project) in one session. It also publishes a long-living Storybook deploy and asks the human directly (via the ask-question MCP) for any uncertainty that survives the decision-threshold test.
 - **Steps 4 + 5 Consistency Reviewer + UI Reviewer** review the prototype artifacts in parallel (pure reviewers).
-- **Step 6 Router** resolves open questions (Mode A), routes after reviews (Mode B), and owns the inline human-approval gate. Mode C is error escalation triggered by the orchestrator.
+- **Step 6 Router** routes after reviews (Mode B) and owns the inline human-approval gate. Mode C is error escalation triggered by the orchestrator.
 - **Step 7 Task Creation** decomposes the work into \`tasks.md\` entries with cited \`context\` excerpts and mechanically-checkable \`acceptance\` criteria.
 - **Step 8a Task agent + Step 8b Shallow Review** implement and review tasks in a tight loop. Shallow Review is the routing authority for that loop.
 - **Step 9 Deep Review** runs a coordinator + parallel (angle × area) reviewers + parallel cross-cutting reviewers, then merges their findings back.
@@ -57,8 +55,8 @@ Where prompts say "use the X MCP", that means: explore the MCP's tool inventory 
 - **comment-md MCP** — create / read / update / reply-in / resolve threaded markdown notes hosted by the comment-md service. Used to package long-form review materials (PRD + tech plan + Storybook URL) for human approval.
 - **local-deploy MCP** — allocate a UUID subpath and upload a static-site bundle. Used to publish Storybook builds and other static artifacts so reviewers and humans can browse them without the agent's sandbox staying alive.
 - **s3-upload MCP** — upload an individual file and get back a public URL. Used to attach supporting evidence (screenshots, logs).
-- **linear MCP** — read issues, projects, milestones, documents, comments, attachments. Source agents may READ Linear context; only the Router and PR agent may WRITE (post comments / create attachments).
-- **ask-question MCP** — create / wait-on / resolve a Linear question thread. Only the Router and PR agent use it.
+- **linear MCP** — read issues, projects, milestones, documents, comments, attachments. The Planning agent, Router, and PR agent may WRITE (post comments / create attachments); downstream reviewers and the Task agent get read-only access.
+- **ask-question MCP** — create / wait-on / resolve a Linear question thread. Used by the Planning agent (direct human questions), the Router (approval gate and error escalation), and the PR agent (post-merge follow-ups).
 - **context7 MCP** — resolve a library identifier and query versioned API / convention docs. Used to confirm framework behavior before claiming it in artifacts.
 
 If a runtime tool has a different prefix or concrete name (e.g., \`mcp__claude_ai_*\`), use whichever one serves the same purpose — the contract is behavior, not the literal name.
@@ -166,10 +164,10 @@ export const MECHANICAL_DEFINITION_OF_DONE = `
 
 A short, exhaustive list of checks every artifact must pass. If you are a **source agent**, walk this list before declaring DONE and fix anything that fails — do not file a floor failure as "for the reviewer to catch". If you are a **pure reviewer**, treat this list as the FLOOR of your review: every BLOCKER you find that violates one of these items is a regression that the source agent should have caught, and you must also find issues beyond this list per your adversarial discipline.
 
-## Cross-artifact coherence
-- **Phase tags consistent across PRD / UI Design / Tech Plan.** If acceptance criteria, story sections, or affected-component tables split work into "Prototype iter N" vs "Integration step 8" (or any analogous phasing), the same split must appear in all three documents. A criterion phase-tagged in one document and not in another is a defect.
-- **Affected-components list = commit diff.** Every file listed under \`tech-plan.md\` § Affected components has a change in the working branch since the base commit, and every changed source file (excluding \`docs/\` and your own agent log) is named in tech-plan. Drift in either direction is a defect.
-- **Open questions accounted for.** Every entry in \`open-questions.md\` whose status is \`answered\` or \`resolved-from-codebase\` either has its answer reflected in the primary artifact AND has its status transitioned to \`incorporated\`, OR has an explicit reason recorded for why it remains pending. Answered-but-not-incorporated is a defect.
+## Cross-artifact coherence (within the Planning agent's own output)
+- **Scope agrees.** PRD § Scope + Acceptance criteria, UI Design § Storybook states + screens, and Tech Plan § Affected components describe the same feature shape. A scope divergence between artifacts (one says X is in scope; another doesn't acknowledge X) is a defect.
+- **Affected-components list = commit diff.** Every file listed under \`tech-plan.md\` § Affected components has a change in the working branch since the base commit, and every changed source file (excluding \`docs/\` and your own agent log) is named in tech-plan. Drift where the diff touches files NOT in the plan is a defect; the inverse may be deferred / aspirational.
+- **Locale IDs match code.** Locale IDs referenced in design / tech-plan prose match the IDs you actually used in code (\`messages.ts\` or equivalent). Grep code for ground truth before writing IDs into prose.
 
 ## State / story coverage
 - **One story per declared state.** For every state declared in \`ui-design.md\` § States, there is a corresponding Storybook story export. The count of declared states equals the count of state-coverage stories — neither more nor less.
@@ -203,7 +201,6 @@ You are a **pure reviewer**. You MUST NOT read any of:
 - Prior-iteration findings (your own or any other reviewer's)
 - Sibling reviewers' findings from the current iteration
 - Any router report
-- \`open-questions.md\`
 - Any files under \`logs/\` (agent execution logs from prior agentRuns)
 
 Read only the primary artifacts under review. Oscillation detection lives in the routing authorities, not in you. Draft and commit your findings based purely on this independent assessment.
@@ -281,43 +278,9 @@ If no, OR if the choice is hard to reverse and high blast radius (schema migrati
 The bias is asymmetric on purpose: a human ping costs a synchronous round-trip plus a pipeline loop-back. A documented-and-wrong default costs a one-line PR-review correction. Choose accordingly.
 `.trim()
 
-export const OPEN_QUESTIONS_SOURCE_AGENT_RULES = `
-# Open-questions discipline (source agents only)
-
-You are a **source agent**. You MUST NOT post questions to Linear (do not call \`ask-question_*\` or \`linear_save_comment\`). Instead, when you encounter genuine uncertainty that survives the [[decision threshold]] above:
-
-1. Append a new entry to \`open-questions.md\` with the schema below. Set \`status: open\` and \`source\` to EXACTLY one of these canonical strings — pick the one matching your agent role:
-   - \`source: step 1 PRD agent\`
-   - \`source: step 2 UI Design agent\`
-   - \`source: step 3 Tech Plan agent\`
-
-   The Router parses this field to decide which agent owns a question, so format consistency is mandatory.
-2. Continue your work — you may return \`DONE\` even with the artifact partial / containing assumptions, as long as the open question records the uncertainty.
-3. The Router (step 6) will consolidate questions across all source agents, attempt to self-resolve them from the codebase, post the remainder to Linear on your behalf, and write the human's answers back into the same file.
-
-If \`open-questions.md\` does not exist on the branch yet, create it (this happens on the first source agent's first run). If it exists and is empty, treat it as having no entries.
-
-Open-questions entry schema:
-
-\`\`\`markdown
-${FILES.openQuestions.template.trimEnd()}
-\`\`\`
-
-## Statuses you own (set / transition yourself)
-
-- \`open\` — set when you raise a new question.
-- \`incorporated\` — set after you've folded an \`answered\` / \`resolved-from-codebase\` question's answer into your primary artifact on a later run.
-- \`superseded\` — set when context changed and the question is no longer meaningful.
-- \`withdrawn\` — set when you figured the question out yourself and the answer no longer matters.
-
-## Statuses you must NOT set (owned by the Router)
-
-- \`resolved-from-codebase\`, \`answered\`, \`duplicate\` — these are set by the Router when it consolidates open questions, self-resolves them from the codebase, or posts the remainder to Linear. Treat them as read-only inputs; your job after the fact is to incorporate the answer into your primary artifact.
-`.trim()
-
 export const FILE_LIFECYCLE_NOTE = `
 # File lifecycle reminder
 
-- **Live artifacts** (\`prd.md\`, \`ui-design.md\`, \`tech-plan.md\`, \`project-context.md\`, \`open-questions.md\`, \`tasks.md\`, component source): update in place. Git history preserves evolution.
+- **Live artifacts** (\`prd.md\`, \`ui-design.md\`, \`tech-plan.md\`, \`project-context.md\`, \`tasks.md\`, component source): update in place. Git history preserves evolution.
 - **Diagnostic artifacts** (findings under \`docs/<ticket>/findings/...\`, logs under \`docs/<ticket>/logs/...\`): per-iteration / per-invocation paths, never overwrite a prior one.
 `.trim()

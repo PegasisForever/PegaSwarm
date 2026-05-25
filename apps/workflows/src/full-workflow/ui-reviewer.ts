@@ -48,7 +48,7 @@ export function buildUiReviewerPrompt(args: {
 Read ONLY the primary artifacts:
 - \`${FILES.uiDesign.path(ticketLabel)}\`
 - Component source files (locate via the project's typical conventions — \`src/components/\`, \`packages/ui/\`, etc. — and from imports referenced in \`ui-design.md\`)
-- **Storybook (long-living deploy).** The UI Design agent at step 2 published a static Storybook bundle via the local-deploy MCP and recorded the URL in the \`## Storybook URL\` section of \`${FILES.uiDesign.path(ticketLabel)}\`. Read that URL, **rewrite \`localhost:11000\` → \`local-deploy:11000\` before navigating** (see the host-rewrite note below), then drive it via the chrome-devtools MCP. Do NOT start a local Storybook dev server — the deployed URL is what you review against. If the URL section is missing or empty, treat that as a missing prerequisite: return a BLOCKER finding indicating the UI Design agent failed to publish.
+- **Storybook (long-living deploy).** The Planning agent at step 1 published a static Storybook bundle via the local-deploy MCP and recorded the URL in the \`## Storybook URL\` section of \`${FILES.uiDesign.path(ticketLabel)}\`. Read that URL, **rewrite \`localhost:11000\` → \`local-deploy:11000\` before navigating** (see the host-rewrite note below), then drive it via the chrome-devtools MCP. Do NOT start a local Storybook dev server — the deployed URL is what you review against. If the URL section is missing or empty, treat that as a missing prerequisite: return a BLOCKER finding indicating the Planning agent failed to publish.
 
 # Mechanical checks (any failure auto-fails the review)
 | Check name | What it asserts |

@@ -37,7 +37,7 @@ export const prAgentResultSchema = z.discriminatedUnion("verdict", [
     status: z.literal("DONE"),
     verdict: z.literal("loop-back"),
     prUrl: z.string(),
-    jumpTo: z.enum(["prd", "ui-design", "tech-plan", "task-creation"]),
+    jumpTo: z.enum(["planning", "task-creation"]),
     feedbackSummary: z
       .string()
       .describe(
@@ -118,7 +118,7 @@ Classify the work required:
 | Classification | What you do |
 |---|---|
 | **Small** (direct fix) | Apply the change in the sandbox, run local checks (\`build\`, \`type-check\`, relevant tests) as a sanity gate, \`git commit\` + \`git push\` to the PR branch, acknowledge the originating comment (via the \`gh\` CLI's \`pr comment\` for GitHub-side acknowledgement, or via the Linear MCP's comment tools if the feedback came through Linear), and keep monitoring. Repeat for the next event. |
-| **Substantive** (loop-back) | Return \`{ status: "DONE", verdict: "loop-back", prUrl, jumpTo, feedbackSummary }\`. Do NOT direct-commit. Valid \`jumpTo\` values: \`prd\` (intent / scope change), \`ui-design\` (UX change), \`tech-plan\` (architecture / API change), \`task-creation\` (new fix-task needed — use this for most CI failures and implementation-level requests). |
+| **Substantive** (loop-back) | Return \`{ status: "DONE", verdict: "loop-back", prUrl, jumpTo, feedbackSummary }\`. Do NOT direct-commit. Valid \`jumpTo\` values: \`planning\` (intent / scope / UX / architecture change — the Planning agent owns prd / ui-design / tech-plan as one bundle), \`task-creation\` (new fix-task needed — use this for most CI failures and implementation-level requests). |
 
 **What counts as "small"** (direct-fix path):
 - Typo / copy fixes (in code comments, docs, error messages, or UI strings — provided no business logic depends on the wording)
@@ -168,7 +168,7 @@ Write a findings file at \`${findingsPath}\` capturing every event you handled t
 
 # Output
 - \`{ status: "DONE", verdict: "merged", prUrl }\` — terminal, returned only when the PR is merged.
-- \`{ status: "DONE", verdict: "loop-back", prUrl, jumpTo, feedbackSummary }\` — intermediate, returned when feedback requires substantive work. Valid \`jumpTo\`: \`prd | ui-design | tech-plan | task-creation\` (most CI failures and implementation-level requests → \`task-creation\`). Orchestrator will restart at \`jumpTo\` then re-invoke you with the same \`prUrl\` to resume monitoring.
+- \`{ status: "DONE", verdict: "loop-back", prUrl, jumpTo, feedbackSummary }\` — intermediate, returned when feedback requires substantive work. Valid \`jumpTo\`: \`planning | task-creation\` (most CI failures and implementation-level requests → \`task-creation\`). Orchestrator will restart at \`jumpTo\` then re-invoke you with the same \`prUrl\` to resume monitoring.
 - \`{ status: "BLOCKED", verdict: "blocked", reason, details }\` — non-retryable infrastructure failure (e.g., \`no-remote\`, \`missing-auth\`, \`branch-protection-mismatch\`). Orchestrator escalates via Router Mode C. The \`verdict: "blocked"\` field is a schema discriminator; always include it on BLOCKED returns.
 
 ${PIPELINE_OVERVIEW}

@@ -12,8 +12,9 @@ export type AgentRunContext = {
   /** Branch the agent should fork from. `undefined` = harness picks default. */
   initBranch: string | undefined
   /**
-   * Linear channel id. Set ONLY for agents allowed to interact with Linear
-   * (PRD agent for context reads; Router and PR agent for posting questions).
+   * Linear channel id. Set ONLY for agents allowed to interact with Linear:
+   * the Planning agent (context reads + direct ask-question), the Router
+   * (approval gate + error escalation), and the PR agent (post-merge follow-ups).
    * `undefined` locks down all Linear MCP tools for the agentRun.
    */
   linearChannelId: string | undefined

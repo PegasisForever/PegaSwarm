@@ -9,7 +9,7 @@ The orchestrator composes `agentRun`s into a feature-delivery pipeline organized
 
 After the implementation loop, a **Deep Review** stage runs comprehensive parallel reviews, and a final **PR** stage submits the result.
 
-All qualitative routing decisions are owned by dedicated agents: **Router** (invoked after the prototype reviewers, after deep review, on open questions, and on error escalations), **Shallow Review** (inside the implementation loop), and the **long-lived PR agent** (post-PR human feedback). Only the Router and the PR agent are allowed to post questions to Linear — every other agent records uncertainty in `open-questions.md` and lets the Router consolidate and ask. Other agents are pure evaluators.
+All qualitative routing decisions are owned by dedicated agents: **Router** (invoked after the prototype reviewers, after deep review, and on error escalations), **Shallow Review** (inside the implementation loop), and the **long-lived PR agent** (post-PR human feedback). The **Planning agent** at step 1, the Router, and the PR agent are the agents allowed to post questions to Linear (the Planning agent asks the human directly via the ask-question MCP whenever uncertainty survives the decision threshold). Every other agent is a pure evaluator.
 
 All state is persisted as files committed to a single working branch.
 
@@ -17,7 +17,7 @@ For per-agent implementation contracts (inputs, outputs, files, behavior, mechan
 
 ## Trigger
 
-A user ping on Linear. The ping is passed as the initial prompt to the PRD agentRun.
+A user ping on Linear. The ping is passed as the initial prompt to the Planning agentRun.
 
 ---
 
@@ -28,7 +28,6 @@ Every **pure-reviewer** agentRun follows a strict independence rule: it reads **
 - Any prior-iteration findings (its own or any other reviewer's)
 - Sibling reviewers' findings from the current iteration
 - Router reports
-- `open-questions.md`
 - Any files under `logs/` (agent execution logs from prior agentRuns)
 
 The reviewer drafts and commits its findings file based purely on this independent assessment. No phase-2 oscillation check, no cross-reviewer reconciliation.
@@ -60,52 +59,10 @@ When a routing authority detects a position reversal on the same point across it
 
 Sequential except for steps 4 and 5, which run in parallel.
 
-**Open-questions short-circuit.** Only the Router (step 6) and the PR agent (step 11) are allowed to post questions to Linear. The PRD, UI Design, and Tech Plan agents *do not block on questions* — when uncertain, they append entries to `open-questions.md` and may return `DONE` with their artifact incomplete.
+The Planning agent at step 1 produces all the prototype planning artifacts (`prd.md`, `ui-design.md`, `tech-plan.md`, and `project-context.md` on a fresh project) in one session and publishes a long-living Storybook deploy. When it hits a choice where the [[decision threshold]] favors asking, it posts the question to Linear via the ask-question MCP, blocks on the reply, and incorporates the answer inline before continuing. There is no `open-questions.md` intermediary and no Router Mode A consolidation step.
 
-After step 3 completes, the orchestrator runs this deterministic check on `open-questions.md` (statuses defined below):
-
-1. **If any entry has `status: open`** → skip steps 4 and 5; invoke Router in Mode A. The Router consolidates, attempts codebase self-resolution, posts the remainder to Linear, and emits `loop-back` to the earliest source step among the now-answered questions.
-2. **Else if any entry has `status: answered` or `resolved-from-codebase`** → the answer exists but hasn't been incorporated into the primary artifact yet. Loop back to the earliest source step that has such a pending question. That source agent re-runs, incorporates the answer into its primary artifact, and transitions the question to `incorporated`.
-3. **Else** (every entry is in a terminal state: `incorporated`, `superseded`, `withdrawn`, or `duplicate`) → steps 4 and 5 run normally.
-
-The cycle repeats until condition 3 holds. The loop can also be re-entered from anywhere downstream — when that happens, it always resumes through the Router (step 6), ensuring full reviewer re-validation. The human-approval gate is run inline by the Router on every prototype invocation unless the Router judges the change small enough to skip approval.
-
-### Open-questions file format
-
-`open-questions.md` is a living artifact on the branch. **It is audit history, not source of truth** — see the corresponding global invariant below. Each entry:
-
-```markdown
-## Q-001 (source: step 1 PRD agent) [status: open]
-**Question:** <one-sentence question for the human>
-**Context:** <why this is being asked; what the agent already knows>
-**Why it matters:** <what downstream decisions depend on the answer>
-**Options considered:** <multiple-choice if applicable, otherwise free-form>
-```
-
-#### Status lifecycle
-
-| Status | Set by | Meaning |
-|---|---|---|
-| `open` | Source agent (steps 1, 2, 3) | Newly raised; needs to be answered. |
-| `resolved-from-codebase` | Router (Mode A, step 6) | Router self-answered by reading existing code; entry gains an `**Answer:**` block. |
-| `answered` | Router (Mode A, step 6) | Human responded on Linear; entry gains an `**Answer:**` block. |
-| `incorporated` | Source agent that originally asked the question | The answer is now reflected in the relevant primary artifact (`prd.md`, `ui-design.md`, or `tech-plan.md`). |
-| `superseded` | Source agent or Router | Underlying context changed (e.g., PRD scope shrank); the question is no longer meaningful. |
-| `withdrawn` | Source agent | The asker decided the question is not needed (e.g., the agent figured it out itself on a later re-run). |
-| `duplicate` | Router (Mode A) | The Router merged this with another question during consolidation; entry includes a pointer to the canonical question (`**Duplicate of:** Q-XYZ`). |
-
-A question in any state other than `open`, `answered`, or `resolved-from-codebase` is **terminal** — no further action is required for that question.
-
-A follow-up clarification is modeled as a **new** question with `discovered_from: Q-original` rather than a hybrid "needs-followup" status. The original question stays at its current terminal state.
-
-### 1. PRD agentRun
-Writes/updates `prd.md`. On a fresh project, also performs codebase discovery and writes `project-context.md`. Records uncertainty in `open-questions.md`. See [agent-description.md § Step 1](agent-description.md).
-
-### 2. UI Design agentRun
-Boots Storybook in the sandbox; iterates visually using real component code and `*.stories.tsx` (not throwaway mockups). Returns `NO_OP` for backend-only features. Records uncertainty in `open-questions.md`. See [agent-description.md § Step 2](agent-description.md).
-
-### 3. Tech Plan agentRun
-Writes/updates `tech-plan.md`. Records uncertainty in `open-questions.md`. After this step, the orchestrator runs the deterministic check on `open-questions.md` (see the open-questions short-circuit above). See [agent-description.md § Step 3](agent-description.md).
+### 1. Planning agentRun
+Writes / updates `prd.md`, `ui-design.md`, and `tech-plan.md` in one session. On a fresh project, also performs codebase discovery and writes `project-context.md`. Iterates Storybook in the sandbox using real component code, then publishes a long-living deploy via the local-deploy MCP. Returns `NO_OP` for backend-only features that have no UI surface, or `BLOCKED` if the project requires UI but lacks Storybook. Asks the human directly via the ask-question MCP for any uncertainty that survives the decision threshold. See [agent-description.md § Step 1](agent-description.md).
 
 ### 4 & 5. Reviewers (run in parallel)
 - **Step 4 Consistency Reviewer** checks artifact contradictions, PRD-simplification opportunities, and runs **pre-implementation architecture review** of the tech plan (Security, API surface, Migration safety, Performance posture, Constitution compliance). Writes `findings/prototype/iteration-<N>/consistency.md`.
@@ -114,16 +71,17 @@ Writes/updates `tech-plan.md`. Records uncertainty in `open-questions.md`. After
 Both follow the [review agent discipline](#review-agent-discipline-anti-bias-anti-oscillation). See [agent-description.md § Steps 4 and 5](agent-description.md).
 
 ### 6. Router agentRun
-Sole qualitative routing authority for the prototype loop **and** for the post-deep-review decision (step 10 is a second invocation of this same agent). Operates in three modes:
+Qualitative routing authority for the prototype loop **and** for the post-deep-review decision (step 10 is a second invocation of this same agent). Operates in two modes:
 
-- **Mode A — Question handling** (triggered when `open-questions.md` has `open` entries). Attempts codebase self-resolution; consolidates and posts the remainder to Linear; emits `loop-back` to the earliest source step once answered.
-- **Mode B — Reviewer-finding routing** (triggered after steps 4+5 or after step 9). Reasons about which layer is at fault; no fixed precedence rule. On `proceed` from the prototype invocation, runs the human-approval gate inline — creates a comment-md note for the artifacts via the comment-md MCP, posts a Linear question linking to the note via the ask-question MCP, blocks on the human reply, and only returns the final verdict once approved (or `loop-back` if change-requested). May skip the gate when it judges the change small enough (copy fix, isolated typo, etc.) — in that case posts a Linear FYI via the Linear MCP instead and returns `proceed` immediately.
+- **Mode B — Reviewer-finding routing** (triggered after steps 4+5 or after step 9). Aggregation rule: any BLOCKER forces `loop-back`. On the prototype invocation `proceed` runs the human-approval gate inline — publishes the current PRD, Tech Plan, and Storybook as three separate browseable surfaces (full PRD and Tech Plan via comment-md MCP; Storybook URL re-used verbatim from `ui-design.md`), posts one Linear question linking to the three, blocks on the human reply, and only returns the final verdict once approved (or `loop-back` if change-requested). May skip the gate when it judges the change small enough (copy fix, isolated typo, etc.) — in that case posts a Linear FYI via the Linear MCP instead and returns `proceed` immediately.
 - **Mode C — Error escalation** (triggered by orchestrator on iteration cap, non-Router `BLOCKED`, invariant violations). Asks the human on Linear what to do.
+
+(There is no longer a Mode A — open-questions are asked directly by the Planning agent at step 1, not consolidated by the Router on a separate step.)
 
 See [agent-description.md § Steps 6 and 10](agent-description.md).
 
 ### 6.5. Human Gate
-Handled inline by the Router (step 6, Mode B prototype invocation) — no longer a standalone orchestrator step. When the Router decides approval is required, it creates a markdown note via the comment-md MCP carrying the PRD + Storybook URL + tech plan + Router report, posts a Linear question linking to it via the ask-question MCP, and blocks on the same MCP's wait-for-reply tool until the human replies. An approval keyword (`approve` / `ok` / `lgtm` / `ship`) resolves the thread and produces `verdict: proceed`; a change request produces `verdict: loop-back` with `jumpTo` derived from the human's feedback (default: step 1). See [agent-description.md § Steps 6 and 10 — Mode B](agent-description.md).
+Handled inline by the Router (step 6, Mode B prototype invocation) — no longer a standalone orchestrator step. When the Router decides approval is required, it publishes three browseable surfaces — the full PRD and the full Tech Plan as separate comment-md notes, plus the existing long-living Storybook URL — and posts one Linear question linking to all three via the ask-question MCP. It blocks on the same MCP's wait-for-reply tool until the human replies. An approval keyword (`approve` / `ok` / `lgtm` / `ship`) resolves the thread and produces `verdict: proceed`; a change request produces `verdict: loop-back` (the only loop-back target out of the prototype loop is the Planning agent, which re-runs the whole bundle). See [agent-description.md § Steps 6 and 10 — Mode B](agent-description.md).
 
 Skipped when the Router judges the change small enough (copy fix, isolated typo, etc.) — in that case the Router posts a Linear FYI via the Linear MCP and returns `proceed` immediately.
 
@@ -231,22 +189,20 @@ Because the PR agent can route back into the pipeline based on human feedback, i
 
 | From | Trigger | Lands at |
 |---|---|---|
-| After step 3 | any `status: open` | 6 (Router Mode A; skip 4+5) |
-| After step 3 | any `status: answered` or `resolved-from-codebase` (none `open`) | earliest source step with such a question (incorporation pass) |
-| After step 3 | all questions in terminal state (`incorporated` / `superseded` / `withdrawn` / `duplicate`) | 4 + 5 (parallel) |
-| Step 6 Router (Mode A) | questions answered | earliest source step (1 / 2 / 3) |
-| Step 6 Router (Mode B) | `verdict: loop-back` (reviewer findings or human change-request from inline gate) | 1 / 2 / 3 |
+| Step 1 Planning | `DONE` | 4 + 5 (parallel) |
+| Step 1 Planning | `BLOCKED` (e.g., missing-prerequisite: storybook) | Router Mode C |
+| Step 6 Router (Mode B) | `verdict: loop-back` (reviewer findings or human change-request from inline gate) | 1 (Planning) |
 | Step 6 Router (Mode B) | `verdict: proceed` (human-approval gate, if any, already handled inline by Router) | 7 |
 | Step 8a Task agent | `BLOCKED` | 8b |
 | Step 8a Task agent | `FAILED` | retry 8a (same args) |
 | Step 8b Shallow Review | `pass` or `continue-with-fix` | 8a (next iteration) |
-| Step 8b Shallow Review | `jumpTo: prd/ui-design/tech-plan` | 1 / 2 / 3 (full re-validation through 6) |
+| Step 8b Shallow Review | `jumpTo: planning` | 1 (full re-validation through 6) |
 | Step 8b Shallow Review | `jumpTo: task-creation` | 7 |
 | Step 8a Task agent | `NO_OP` | 9 (Deep Review) |
-| Step 10 Router | `jumpTo: prd/ui-design/tech-plan` | 1 / 2 / 3 (full re-validation through 6) |
+| Step 10 Router | `jumpTo: planning` | 1 (full re-validation through 6) |
 | Step 10 Router | `jumpTo: task-creation` | 7 |
 | Step 10 Router | `proceed` | 11 (PR) |
-| Step 11 PR agent | human requests changes | 1 / 2 / 3 / 7 (per Router-style routing) |
+| Step 11 PR agent | human requests changes | 1 / 7 (per Router-style routing) |
 | Step 11 PR agent | PR merged | end (success) |
 | Step 11 PR agent | `BLOCKED` | human escalation |
 | Global | Iteration cap exceeded | invoke Router Mode C → human escalation (preserve work) |
@@ -263,8 +219,8 @@ Because the PR agent can route back into the pipeline based on human feedback, i
 - **Branch chaining:** sequential agentRuns chain — each one's input branch is the previous agentRun's output branch. For steps with parallel fan-out (4+5, deep review), each reviewer branches from the same input branch, writes to a disjoint findings path, and the orchestrator merges all reviewer branches back before the next sequential step. Findings file naming conventions prevent merge conflicts.
 - **Routing-authority agents returning `BLOCKED` or `FAILED`:** Router, Shallow Review, and PR agent are themselves agentRuns and can return these statuses. `FAILED` retries normally. `BLOCKED` escalates directly to a human on Linear with the failure reason and the current branch — there is no further routing authority above them.
 - **Routing-authority status convention.** When a routing-authority agent's output schema carries both a top-level `status` and a sub-field like `verdict` (Router, Shallow Review, PR agent) or `action` (Router Mode C), the convention is: **`status: DONE` for every successful routing decision regardless of `verdict` / `action` value**; `status: BLOCKED` is reserved for the case where the agent cannot even reach a decision (e.g., Linear posting fails irrecoverably). The `verdict` / `action` field carries the routing outcome (`proceed` / `loop-back` / `pass` / `continue-with-fix` / `raise-cap` / `abort` / `merged` / etc.).
-- **Only the Router and PR agent post questions to Linear.** All other agents (PRD, UI Design, Tech Plan, Task) record uncertainty in `open-questions.md` and either return `DONE` with incomplete artifacts (planning agents) or `BLOCKED` (Task agents). The Router consolidates, attempts codebase self-resolution, and only escalates the unresolved remainder to the human.
-- **`open-questions.md` is audit history, not source of truth.** Answers recorded there by the Router (`status: answered` or `resolved-from-codebase`) do not affect the pipeline until the original source agent re-runs, incorporates the answer into the relevant primary artifact (`prd.md`, `ui-design.md`, or `tech-plan.md`), and transitions the question to `status: incorporated`. Reviewers (steps 4, 5, 9) are prohibited from reading `open-questions.md`, so primary artifacts must be self-contained by the time reviewers run. The orchestrator's post-step-3 deterministic check enforces this: reviewers cannot run while any question is in a non-terminal state.
+- **The Planning agent (step 1), Router, and PR agent are the agents allowed to post to Linear.** The Planning agent uses the ask-question MCP directly for genuinely uncertain choices that survive the decision threshold; the Router runs the inline approval gate and error escalations; the PR agent handles post-merge follow-ups. The Task agent never posts — ambiguities surface as `BLOCKED` with a task flag and route via Shallow Review (step 8b).
+- **Questions asked → answered → incorporated all happen inside one Planning agentRun.** The Planning agent at step 1 posts to Linear via the ask-question MCP, blocks on the reply, and folds the answer into the artifact it's writing — all in the same session. Reviewers (steps 4, 5, 9) therefore see only finished artifacts; there is no `open-questions.md` intermediary they could read.
 - **Every agentRun writes a log file.** Path `logs/<seq>-<agent-name>.md`; sequence is a global pipeline-run counter assigned at spawn time. Logs capture the agent's process (decisions, ambiguities, concerns); they are distinct from findings (which document what was wrong in the artifact under review). See [§ Agent execution logs](#agent-execution-logs). Pure reviewers may not read any logs; routing authorities (Router, Shallow Review, PR agent) and source agents (their own prior logs) may.
 - **Human-input blocking is unbounded.** Linear questions (posted only by Router/PR agent, including the Router's inline approval gate) wait indefinitely; the global iteration counter only advances on completed agentRuns, so a pending question does not push the run toward the iteration cap. Operators are expected to monitor Linear and act; there is no automatic timeout.
 - **Iteration cap behavior.** Global iteration counter spans the whole pipeline run. When the cap is hit, the orchestrator invokes the Router in Mode C (error escalation). The Router posts a progress summary and the decision to Linear; the human decides: raise the cap and continue, abort the run, or take manual control. **The run is not auto-failed.** All committed work is preserved.
@@ -305,7 +261,7 @@ status: <DONE | NO_OP | BLOCKED | FAILED>
 - <what failed>: <what fixed it>
 
 ## Ambiguities encountered
-- <what was unclear>: <how resolved — figured out, made best guess, deferred to Q-NNN in open-questions.md, etc.>
+- <what was unclear>: <how resolved — figured out, made best guess, asked the human (cite Q-NNN), etc.>
 
 ## Concerns / warnings
 - <anything that surprised the agent or felt off but wasn't blocking>
@@ -324,7 +280,7 @@ For role-specific guidance (what "Considered then dropped" means for a source ag
 
 - **Pure reviewers** must NOT read any logs (their own prior logs, sibling reviewers' logs, or any other agent's logs). This preserves the independence rule.
 - **Routing authorities** (Router, Shallow Review, PR agent) may read all logs and often should — they're a rich input for routing decisions, oscillation detection, and human-escalation context.
-- **Source agents** (PRD, UI Design, Tech Plan, Task) may read their own prior logs on re-entry to remember "what was I doing last time?" — but should not read other agents' logs to avoid coupling.
+- **Source agents** (Planning, Task) may read their own prior logs on re-entry to remember "what was I doing last time?" — but should not read other agents' logs to avoid coupling.
 
 > **Why logs are not findings.** Findings answer "what is wrong with the artifact?" Logs answer "what did the agent experience and decide?" An artifact that looks fine in the diff may have been produced via a chain of shaky decisions visible only in the logs. Findings are forward-facing (what needs to change); logs are backward-facing (what just happened).
 
@@ -386,13 +342,12 @@ These represent the *current state* of the design. Latest version is what matter
 
 | Path | Owner | Notes |
 |---|---|---|
-| `project-context.md` | PRD agent (step 1) | Refreshed on discovery; long-lived across pipeline runs |
-| `prd.md` | PRD agent (step 1) | |
-| `ui-design.md` | UI Design agent (step 2) | Notes only — actual UI lives in component source |
-| `tech-plan.md` | Tech Plan agent (step 3) | |
-| `open-questions.md` | Steps 1/2/3 append; Router (Mode A) resolves and annotates | Living log; entries gain status + answers over time |
+| `project-context.md` | Planning agent (step 1) | Written on fresh-project discovery; long-lived across pipeline runs |
+| `prd.md` | Planning agent (step 1) | |
+| `ui-design.md` | Planning agent (step 1) | Notes only — actual UI lives in component source |
+| `tech-plan.md` | Planning agent (step 1) | |
 | `tasks.md` | Task Creation (step 7); Task agents (step 8a append discoveries, mark done) | Living task list |
-| Component source + `*.stories.tsx` | UI Design (step 2); Task agents may extend per minor-UI-delta allowance | Real production code |
+| Component source + `*.stories.tsx` | Planning agent (step 1); Task agents may extend per minor-UI-delta allowance | Real production code |
 
 ### Category B: Diagnostic artifacts (per-iteration / per-invocation paths, never overwritten)
 
@@ -415,7 +370,7 @@ These are *evidence frozen at a point in time*. An iteration's findings stay val
 **Directory naming.** The `<N>`, `<M>`, `<K>` placeholders in the iteration / pass directory names are zero-padded to **three digits** in the actual filesystem layout — i.e., `findings/prototype/iteration-001/`, `iteration-012/`, `findings/implementation/iteration-003/`, `findings/deep-review/pass-002/`. Counters > 999 are not anticipated in normal operation; they would still pad to at least three digits and grow naturally. Code that resolves these paths must use the padded form.
 
 Counter conventions, all monotonic for the lifetime of a pipeline run:
-- `N` — prototype validation attempt; advances **whenever the pipeline (re-)enters the prototype loop at step 1, 2, or 3** (initial run, open-questions short-circuit loop-back, post-incorporation re-run, or loop-back from any downstream routing authority targeting `prd` / `ui-design` / `tech-plan`). The counter is keyed to "we are about to (re-)validate the prototype" — every such attempt gets a fresh `findings/prototype/iteration-<N>/` directory regardless of which planning step we entered at.
+- `N` — prototype validation attempt; advances **whenever the pipeline (re-)enters the Planning agent at step 1** (initial run, or loop-back from any downstream routing authority targeting `planning`). Every such attempt gets a fresh `findings/prototype/iteration-<N>/` directory.
 - `M` — implementation-loop iteration; advances on every iteration of the 8a/8b cycle.
 - `K` — deep-review pass; advances each time step 9 runs (typically once unless step 10 loops back and the implementation loop re-exits with `NO_OP`).
 

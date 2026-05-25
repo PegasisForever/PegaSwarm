@@ -10,10 +10,9 @@ import {
 import { runDeepReviewAngleAgent } from "./deep-review-angle.ts"
 import { runDeepReviewCrossCuttingAgent } from "./deep-review-cross-cutting.ts"
 import { runMergeFindingsAgent } from "./merge-findings.ts"
+import { runPlanningAgent } from "./planning.ts"
 import { runPrAgent } from "./pr.ts"
-import { runPrdAgent } from "./prd.ts"
 import {
-  runRouterModeA,
   runRouterModeBDeep,
   runRouterModeBPrototype,
   runRouterModeC,
@@ -27,8 +26,6 @@ import {
   runTaskCreationAgent,
   type TaskEntry,
 } from "./task-creation.ts"
-import { runTechPlanAgent } from "./tech-plan.ts"
-import { runUiDesignAgent } from "./ui-design.ts"
 import { runUiReviewerAgent } from "./ui-reviewer.ts"
 
 export type FullWorkflowInput = StartPegaSwarmWorkflowRequest
@@ -42,16 +39,19 @@ const DEFAULT_GLOBAL_ITERATION_CAP = 100
  */
 const IMPL_LOOP_BATCH_SIZE = 2
 
-type PlanningStep = "prd" | "ui-design" | "tech-plan"
-type ReentryStep = PlanningStep | "task-creation"
+type ReentryStep = "planning" | "task-creation"
 
 /**
  * Top-level orchestrator for the full-workflow pipeline. Implements:
- *   - Prototype loop (steps 1-6) with open-questions short-circuit
+ *   - Prototype loop (step 1 Planning + step 4 Consistency + step 5 UI + step 6 Router Mode B)
  *   - Task creation (step 7)
  *   - Implementation loop (steps 8a/8b)
  *   - Deep review (step 9) + post-deep-review Router (step 10)
  *   - Long-lived PR (step 11)
+ *
+ * The Planning agent at step 1 asks the human directly via the ask-question
+ * MCP whenever uncertainty survives the decision threshold — there is no
+ * `open-questions.md` intermediary and no Router Mode A consolidation.
  *
  * State (branch chain, iteration counters, gate state) lives as plain
  * mutable locals; the workflow framework replays deterministically.
@@ -90,12 +90,12 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
   let prUrl: string | undefined = undefined
   let prInvocationIndex = 0
   let entry: {
-    proto: PlanningStep | null
+    needsPlanning: boolean
     needsTaskCreation: boolean
     needsImpl: boolean
     needsDeepReview: boolean
   } = {
-    proto: "prd",
+    needsPlanning: true,
     needsTaskCreation: true,
     needsImpl: true,
     needsDeepReview: true,
@@ -151,20 +151,11 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
         )
       case "loop-back": {
         const jumpTo = c.result.jumpTo
-        if (jumpTo === "task-creation") {
-          entry = {
-            proto: null,
-            needsTaskCreation: true,
-            needsImpl: true,
-            needsDeepReview: true,
-          }
-        } else {
-          entry = {
-            proto: jumpTo,
-            needsTaskCreation: true,
-            needsImpl: true,
-            needsDeepReview: true,
-          }
+        entry = {
+          needsPlanning: jumpTo === "planning",
+          needsTaskCreation: true,
+          needsImpl: true,
+          needsDeepReview: true,
         }
         globalIterCap += 20 // give the loop-back room to complete
         globalIter++
@@ -177,122 +168,46 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
   // Sub-orchestrators
   // --------------------------------------------------------------
 
-  /** Runs steps 1-6 once: open-questions short-circuit loop, then reviewers, then Router B. */
+  /**
+   * Runs steps 1 + 4 + 5 + 6 once: a single Planning agent run (it asks the
+   * human directly when it needs to), then parallel reviewers, then Router
+   * Mode B.
+   */
   async function runPrototypeLoop(): Promise<
-    { verdict: "proceed" } | { verdict: "loop-back"; jumpTo: PlanningStep }
+    { verdict: "proceed" } | { verdict: "loop-back" }
   > {
-    let chainEntry: PlanningStep = entry.proto ?? "prd"
+    // Every (re-)entry advances the prototype counter — initial run and every
+    // reviewer-driven loop-back gets its own findings/prototype/iteration-<N>/.
+    N++
 
-    // ---- Open-questions short-circuit loop ----
-    let oqInnerIter = 0
-    while (true) {
-      if (oqInnerIter >= 10) {
-        // Defensive bound; the open-questions loop should converge quickly.
+    // ---- Step 1 Planning ----
+    const planningOut = await runPlanningAgent({
+      ctx: makeCtx({ label: `planning-iter-${N}`, linearAccess: "enabled" }),
+      iteration: N,
+      loopBackReason,
+    })
+    initBranch = planningOut.branch
+
+    if (planningOut.result.status === "BLOCKED") {
+      // Missing-prerequisite (e.g., no Storybook). Escalate via Mode C.
+      const isoTs = `${workflowRunId}-${N}-planning-blocked`
+      const c = await runRouterModeC({
+        ctx: makeCtx({ label: "router-c", linearAccess: "enabled" }),
+        isoTs,
+        reason: `Planning agent returned BLOCKED: ${planningOut.result.reason}`,
+        contextBlob: `N=${N}, step=planning`,
+      })
+      initBranch = c.branch
+      if (c.result.action === "abort") {
         throw new FatalError(
-          `Open-questions short-circuit failed to converge after 10 sub-iterations (N=${N}).`,
+          `Pipeline aborted by human (Planning BLOCKED: ${planningOut.result.reason}).`,
         )
       }
-      oqInnerIter++
-      // Every (re-)entry at step 1/2/3 advances the prototype counter — initial
-      // run, open-questions short-circuit loop-back, and incorporation passes
-      // all get their own findings/prototype/iteration-<N>/ directory.
-      N++
-
-      // Run planning chain from chainEntry forward through tech-plan
-      const order: PlanningStep[] = ["prd", "ui-design", "tech-plan"]
-      const startIdx = order.indexOf(chainEntry)
-
-      let techPlanState:
-        | { verdict: "has-open" }
-        | { verdict: "needs-incorporation"; earliestSourceStep: PlanningStep }
-        | { verdict: "all-terminal" }
-        | null = null
-
-      for (let i = startIdx; i < order.length; i++) {
-        const step = order[i]!
-
-        if (step === "prd") {
-          const out = await runPrdAgent({
-            ctx: makeCtx({ label: "prd", linearAccess: "enabled" }),
-            iteration: N,
-            loopBackReason,
-          })
-          initBranch = out.branch
-        } else if (step === "ui-design") {
-          const out = await runUiDesignAgent({
-            ctx: makeCtx({ label: "ui-design", linearAccess: "disabled" }),
-            iteration: N,
-            loopBackReason,
-          })
-          initBranch = out.branch
-          if (out.result.status === "BLOCKED") {
-            // Missing-prerequisite (e.g., no Storybook). Escalate via Mode C.
-            const isoTs = `${workflowRunId}-${N}-ui-blocked`
-            const c = await runRouterModeC({
-              ctx: makeCtx({ label: "router-c", linearAccess: "enabled" }),
-              isoTs,
-              reason: `UI Design agent returned BLOCKED: ${out.result.reason}`,
-              contextBlob: `N=${N}, step=ui-design`,
-            })
-            initBranch = c.branch
-            if (c.result.action === "abort") {
-              throw new FatalError(
-                `Pipeline aborted by human (UI Design BLOCKED: ${out.result.reason}).`,
-              )
-            }
-            // For raise-cap / loop-back, treat as a loop-back to ui-design or whatever the human said.
-            if (
-              c.result.action === "loop-back" &&
-              c.result.jumpTo !== "task-creation"
-            ) {
-              return { verdict: "loop-back", jumpTo: c.result.jumpTo }
-            }
-            // Else: try ui-design again on the next outer iteration.
-            return { verdict: "loop-back", jumpTo: "ui-design" }
-          }
-        } else if (step === "tech-plan") {
-          const out = await runTechPlanAgent({
-            ctx: makeCtx({ label: "tech-plan", linearAccess: "disabled" }),
-            iteration: N,
-            loopBackReason,
-          })
-          initBranch = out.branch
-          // Capture open-questions aggregate state for the short-circuit.
-          techPlanState = out.result.openQuestionsState
-        }
-      }
-
-      if (techPlanState === null) {
-        // chainEntry was higher than tech-plan? Defensive.
-        throw new FatalError(
-          "Tech Plan agent did not run; open-questions state unknown.",
-        )
-      }
-
-      // Apply the deterministic post-step-3 check.
-      if (techPlanState.verdict === "has-open") {
-        // Case 1: invoke Router Mode A
-        const r = await runRouterModeA({
-          ctx: makeCtx({ label: "router-a", linearAccess: "enabled" }),
-          iteration: N,
-        })
-        initBranch = r.branch
-        chainEntry = r.result.jumpTo
-        loopBackReason = `Router (Mode A) answered open questions; re-entering at ${r.result.jumpTo} for incorporation.`
-        continue
-      }
-
-      if (techPlanState.verdict === "needs-incorporation") {
-        // Case 2: loop back to earliest source step
-        chainEntry = techPlanState.earliestSourceStep
-        loopBackReason = `Incorporation pass: ${chainEntry} has answered questions to fold into its primary artifact.`
-        continue
-      }
-
-      // Case 3: all-terminal → break out and run reviewers
-      loopBackReason = null
-      break
+      // raise-cap or loop-back: re-enter planning on the next outer iteration.
+      return { verdict: "loop-back" }
     }
+
+    loopBackReason = null
 
     // ---- Steps 4 + 5 in parallel ----
     const branchBeforeParallel = initBranch
@@ -332,8 +247,8 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
     })
     initBranch = r.branch
     if (r.result.verdict === "loop-back") {
-      loopBackReason = `Router Mode B (prototype iter ${N}) requested loop-back to ${r.result.jumpTo}.`
-      return { verdict: "loop-back", jumpTo: r.result.jumpTo }
+      loopBackReason = `Router Mode B (prototype iter ${N}) requested loop-back to Planning.`
+      return { verdict: "loop-back" }
     }
     return { verdict: "proceed" }
   }
@@ -523,7 +438,7 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
           | "ui-delta-out-of-scope"
           | "plan-contradiction"
           | "other"
-        implicatedLayer: "prd" | "ui-design" | "tech-plan" | "task-creation" | null
+        implicatedLayer: "planning" | "task-creation" | null
       }[] = []
       let sawNoOp = false
 
@@ -725,15 +640,16 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
     await tickGlobalIteration()
 
     // ---- Prototype loop ----
-    if (entry.proto !== null) {
+    if (entry.needsPlanning) {
       const r = await runPrototypeLoop()
       if (r.verdict === "loop-back") {
-        entry = { ...entry, proto: r.jumpTo }
+        // Reviewers / Mode B told us to loop back; Planning re-runs.
+        entry = { ...entry, needsPlanning: true }
         continue
       }
       // proceed: prototype done; all downstream phases need re-running.
       entry = {
-        proto: null,
+        needsPlanning: false,
         needsTaskCreation: true,
         needsImpl: true,
         needsDeepReview: true,
@@ -760,20 +676,11 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
     if (entry.needsImpl) {
       const r = await runImplementationLoop(initialTaskList)
       if (r.verdict === "loop-back") {
-        if (r.jumpTo === "task-creation") {
-          entry = {
-            proto: null,
-            needsTaskCreation: true,
-            needsImpl: true,
-            needsDeepReview: true,
-          }
-        } else {
-          entry = {
-            proto: r.jumpTo,
-            needsTaskCreation: true,
-            needsImpl: true,
-            needsDeepReview: true,
-          }
+        entry = {
+          needsPlanning: r.jumpTo === "planning",
+          needsTaskCreation: true,
+          needsImpl: true,
+          needsDeepReview: true,
         }
         continue
       }
@@ -784,20 +691,11 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
     if (entry.needsDeepReview) {
       const r = await runDeepReview()
       if (r.verdict === "loop-back") {
-        if (r.jumpTo === "task-creation") {
-          entry = {
-            proto: null,
-            needsTaskCreation: true,
-            needsImpl: true,
-            needsDeepReview: true,
-          }
-        } else {
-          entry = {
-            proto: r.jumpTo,
-            needsTaskCreation: true,
-            needsImpl: true,
-            needsDeepReview: true,
-          }
+        entry = {
+          needsPlanning: r.jumpTo === "planning",
+          needsTaskCreation: true,
+          needsImpl: true,
+          needsDeepReview: true,
         }
         continue
       }
@@ -838,20 +736,11 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
         continue // retry PR
       }
       // loop-back
-      if (c.result.jumpTo === "task-creation") {
-        entry = {
-          proto: null,
-          needsTaskCreation: true,
-          needsImpl: true,
-          needsDeepReview: true,
-        }
-      } else {
-        entry = {
-          proto: c.result.jumpTo,
-          needsTaskCreation: true,
-          needsImpl: true,
-          needsDeepReview: true,
-        }
+      entry = {
+        needsPlanning: c.result.jumpTo === "planning",
+        needsTaskCreation: true,
+        needsImpl: true,
+        needsDeepReview: true,
       }
       continue
     }
@@ -864,20 +753,11 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
     // PR loop-back: remember the PR URL, restart at jumpTo, re-invoke PR after re-validation.
     prUrl = prOut.result.prUrl
     loopBackReason = `PR agent loop-back from review: ${prOut.result.feedbackSummary}`
-    if (prOut.result.jumpTo === "task-creation") {
-      entry = {
-        proto: null,
-        needsTaskCreation: true,
-        needsImpl: true,
-        needsDeepReview: true,
-      }
-    } else {
-      entry = {
-        proto: prOut.result.jumpTo,
-        needsTaskCreation: true,
-        needsImpl: true,
-        needsDeepReview: true,
-      }
+    entry = {
+      needsPlanning: prOut.result.jumpTo === "planning",
+      needsTaskCreation: true,
+      needsImpl: true,
+      needsDeepReview: true,
     }
   }
 }
