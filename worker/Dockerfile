@@ -34,7 +34,7 @@ RUN curl -fsSL https://opencode.ai/install | bash
 RUN curl -fsSL https://cursor.com/install | bash
 
 # cursor-sdk-server (install script bundles portable Node.js 24)
-RUN curl -fsSL https://raw.githubusercontent.com/PegasisForever/cursor-sdk-server/main/scripts/install.sh | bash -s -- 0.5.1
+RUN curl -fsSL https://raw.githubusercontent.com/PegasisForever/cursor-sdk-server/main/scripts/install.sh | bash -s -- 0.5.2
 
 # computer use mcp
 RUN mkdir -p ~/.local/bin/ && \
