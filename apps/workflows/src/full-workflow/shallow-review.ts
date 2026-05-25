@@ -8,6 +8,7 @@ import { FILES } from "./artifacts.ts"
 import {
   ADVERSARIAL_REVIEW_RULES,
   agentExecutionLogRules,
+  buildFanInMergeStep,
   FINDINGS_FILE_SCHEMA,
   MECHANICAL_DEFINITION_OF_DONE,
   PIPELINE_OVERVIEW,
@@ -68,22 +69,33 @@ export function buildShallowReviewPostDonePrompt(args: {
    */
   taskIds: string[]
   discoveredTaskIds: string[]
+  /**
+   * Branches the parallel Task agents pushed. Empty when there was only one
+   * Task agent in the batch (its branch IS the current HEAD); populated with
+   * `taskIds.length` entries when the batch was parallel. Merged in as
+   * step 0 with abort-on-conflict (source-code union would break syntax).
+   */
+  parallelBranches: string[]
   seq: number
 }): string {
-  const { ticketLabel, iteration, taskIds, discoveredTaskIds, seq } = args
+  const { ticketLabel, iteration, taskIds, discoveredTaskIds, parallelBranches, seq } = args
   const findingsPath = FILES.implShallowReviewFindings.path(ticketLabel, iteration)
   const batchSummary =
     taskIds.length === 1
       ? `task \`${taskIds[0]}\``
       : `${taskIds.length} parallel tasks: ${taskIds.map((id) => `\`${id}\``).join(", ")}`
+  const fanInBlock = buildFanInMergeStep({
+    branches: parallelBranches,
+    conflictStrategy: "abort",
+  })
 
   return `You are the **Step 8b Shallow Review agent (post-DONE mode)** for ticket ${ticketLabel} (implementation iteration ${iteration}).
 
 # Trigger
 Task agent(s) returned \`DONE\` for ${batchSummary}${discoveredTaskIds.length ? ` (and appended discovered tasks: ${discoveredTaskIds.join(", ")})` : ""}. You are a hybrid: you BOTH review the merged diff AND act as the routing authority for the implementation loop. The pure-reviewer independence rule does NOT apply to you — you read prior iteration findings to detect oscillation.
 
-${taskIds.length > 1 ? `# Parallel-batch review
-This batch ran ${taskIds.length} Task agents concurrently; their branches have already been merged onto HEAD. Review the combined diff. Pay specific attention to interactions BETWEEN the parallel tasks: a function one task added that another task uses, a shared CSS module both touched, a type that one task changed and another consumes. The merge plumbing only checks for textual conflicts — semantic interaction bugs are exactly what this review is for. If a finding implicates the interaction (not a single task's diff in isolation), name both task IDs in the finding.
+${fanInBlock ? `${fanInBlock}\n\n` : ""}${taskIds.length > 1 ? `# Parallel-batch review
+This batch ran ${taskIds.length} Task agents concurrently. Once you've merged their branches per Step 0 above, review the combined diff. Pay specific attention to interactions BETWEEN the parallel tasks: a function one task added that another task uses, a shared CSS module both touched, a type that one task changed and another consumes. The merge plumbing only checks for textual conflicts — semantic interaction bugs are exactly what this review is for. If a finding implicates the interaction (not a single task's diff in isolation), name both task IDs in the finding.
 
 ` : ""}
 
@@ -131,7 +143,7 @@ Document reversals in a \`## Position changes vs. prior iterations\` section in 
 All returns use \`status: DONE\` (you're the routing authority; \`BLOCKED\` is for escalation only). The \`verdict\` field carries the routing outcome:
 - \`pass\` — every mechanical check \`pass\` or \`skip\` AND no BLOCKER findings. Next iteration proceeds.
 - \`continue-with-fix\` — mechanical checks all \`pass\`/\`skip\`, but at least one BLOCKER finding the next task agent can directly address (no planning-layer change). Set this when the fix is local to source code.
-- \`loop-back\` — at least one mechanical-check failure that the next task agent can't reasonably fix, OR a BLOCKER finding rooted in a higher layer. Set \`jumpTo\` to one of: \`prd\` (intent / scope wrong), \`ui-design\` (UX problem), \`tech-plan\` (architecture / API problem), \`task-creation\` (task list miscoped or decomposition wrong).
+- \`loop-back\` — at least one mechanical-check failure that the next task agent can't reasonably fix, OR a BLOCKER finding rooted in a higher layer. Set \`jumpTo\` to one of: \`planning\` (intent / scope / UX / architecture / API — the Planning agent owns prd / ui-design / tech-plan as a single bundle), \`task-creation\` (task list miscoped or decomposition wrong).
 
 # Output
 - Always write findings to \`${findingsPath}\` (even on \`pass\`).
@@ -161,9 +173,16 @@ export async function runShallowReviewPostDone(args: {
   iteration: number
   taskIds: string[]
   discoveredTaskIds: string[]
+  /**
+   * Branches the parallel Task agents pushed. Empty when there was only one
+   * Task agent in the batch (single-branch case; its branch is already HEAD).
+   * Populated when the batch was parallel; this agent merges them as step 0
+   * with abort-on-conflict.
+   */
+  parallelBranches: string[]
 }): Promise<RunAgentWithHookResult<ShallowReviewResult>> {
   "use workflow"
-  const { ctx, iteration, taskIds, discoveredTaskIds } = args
+  const { ctx, iteration, taskIds, discoveredTaskIds, parallelBranches } = args
   return runAgentWithHook<ShallowReviewResult>({
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
@@ -175,6 +194,7 @@ export async function runShallowReviewPostDone(args: {
       iteration,
       taskIds,
       discoveredTaskIds,
+      parallelBranches,
       seq: ctx.logSeq,
     }),
     resultSchema: z.toJSONSchema(shallowReviewResultSchema),

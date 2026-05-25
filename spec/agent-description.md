@@ -443,37 +443,23 @@ Constitution compliance is no longer a cross-cutting check — it now lives insi
 Cross-cutting reviewers rely on file reads + shell tooling; they do not use the chrome-devtools, Linear, ask-question, or other external MCPs. Per [review agent discipline](orchestrator.md#review-agent-discipline-anti-bias): does not read any other agent's logs / findings.
 
 **Orchestrator response (all step 9 reviewers)**
-- After all parallel reviewers complete: invoke the **Merge Findings helper** (see § 9-merge below) to fan-in their per-branch findings.
-- Then invoke Router (step 10, Mode B).
+- After all parallel reviewers complete: pass the list of reviewer branches to Router (step 10, Mode B). The Router merges them as its own step 0 — there is no longer a dedicated Merge Findings helper.
 - Individual reviewer `FAILED` → retry that reviewer.
 
-### 9-merge — Merge Findings helper agentRun
+### Fan-in: merging parallel branches
 
-Workflow helper, not part of the spec's agent role taxonomy. Pure git plumbing: each parallel reviewer at step 9 (and each parallel reviewer at steps 4+5 in the prototype loop) pushes its own branch with findings on a unique file path; this helper merges all of them back so the downstream Router sees every finding on one branch.
+Several pipeline steps run multiple agentRuns in parallel from the same input branch, each pushing its own branch:
+- Steps 4 + 5 (Consistency + UI reviewers) in the prototype loop.
+- Step 9 deep-review angles + cross-cutting reviewers.
+- Parallel Task agent batches in the implementation loop.
 
-**Input**
-- Initial prompt: list of branch names to merge.
+**The next sequential agent owns the fan-in merge** as its own step 0, before doing its normal work — there is no separate Merge Findings helper agentRun. Concretely:
 
-**Output**
-| Field | Values |
-|---|---|
-| `status` | `DONE` \| `FAILED` |
-| `result.mergedBranches` | List of branches successfully merged |
-| `result.conflictsResolved` | Count of merge conflicts the agent had to resolve manually |
+- **Router Mode B at step 6** merges the parallel reviewer branches (union conflict policy — findings files write to disjoint paths).
+- **Router Mode B at step 10** merges the parallel deep-review branches (union conflict policy).
+- **Shallow Review post-DONE at step 8b** merges the parallel Task agent branches (**abort on conflict** — source-code union-concatenation would break syntax; on any conflict the agent returns `FAILED` and the orchestrator routes via loop-back).
 
-**Behavior**
-- `git fetch origin <branches...>`; retry once on failure, otherwise return `FAILED`.
-- `git merge --no-ff --no-edit origin/<branch>` for each branch in turn (no cherry-picks, no squashes — real merges so the commit graph stays accurate).
-- **Conflict resolution.** Reviewer file paths are disjoint by design, so true conflicts should not occur. If git reports one anyway, resolve with the **union strategy**: keep both sides' content (drop the `<<<<<<<` / `=======` / `>>>>>>>` markers while preserving every line between them). Never `--ours` or `--theirs` — both would drop a reviewer's findings.
-- `git push origin HEAD` once all merges succeed.
-- `NO_OP` and `BLOCKED` do not apply — there is always at least one branch to merge, and the work is mechanical. Any irrecoverable error is `FAILED`.
-
-**Files written**
-- No findings file. Only merge commits + the standard agent log.
-
-**Orchestrator response**
-- `DONE` → proceed to the next step (Router in step 10 after deep review; Router Mode B in step 6 after prototype reviewers).
-- `FAILED` → retry.
+Each of these agents receives a `parallelBranches` parameter in its runner signature; the prompt builder emits a Step 0 fan-in block (via the shared `buildFanInMergeStep` helper) that instructs `git fetch origin <branches…>` + `git merge --no-ff --no-edit origin/<branch>` per branch + `git push origin HEAD`. The block is omitted entirely when `parallelBranches` is empty (single-agent path).
 
 ---
 

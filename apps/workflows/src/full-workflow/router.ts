@@ -8,6 +8,7 @@ import { FILES } from "./artifacts.ts"
 import {
   ADVERSARIAL_REVIEW_RULES,
   agentExecutionLogRules,
+  buildFanInMergeStep,
   FINDINGS_FILE_SCHEMA,
   PIPELINE_OVERVIEW,
   STATUS_RULES,
@@ -62,15 +63,23 @@ export type RouterModeBPrototypeResult = z.infer<
 export function buildRouterModeBPrototypePrompt(args: {
   ticketLabel: string
   iteration: number
+  parallelBranches: string[]
   seq: number
 }): string {
-  const { ticketLabel, iteration, seq } = args
+  const { ticketLabel, iteration, parallelBranches, seq } = args
   const findingsPath = FILES.protoRouterFindings.path(ticketLabel, iteration)
+  const fanInBlock = buildFanInMergeStep({
+    branches: parallelBranches,
+    conflictStrategy: "union",
+  })
 
   return `You are the **Router agent in Mode B — Reviewer-finding routing (prototype invocation)** for ticket ${ticketLabel} (prototype iteration ${iteration}).
 
 # Trigger
 Steps 4 (Consistency Reviewer) and 5 (UI Reviewer) have both produced findings on this iteration. You decide whether to proceed to step 7 or loop back into the prototype loop, AND you OWN the inline human-approval gate.
+
+${fanInBlock ? `${fanInBlock}\n\n` : ""}` +
+`
 
 # What you read
 - Current iteration findings:
@@ -128,9 +137,11 @@ ${agentExecutionLogRules({ ticketLabel, seq, agentName: "step-6-router-mode-b-pr
 export async function runRouterModeBPrototype(args: {
   ctx: AgentRunContext
   iteration: number
+  /** Branches the upstream parallel reviewers pushed; this agent merges them in as step 0. */
+  parallelBranches: string[]
 }): Promise<RunAgentWithHookResult<RouterModeBPrototypeResult>> {
   "use workflow"
-  const { ctx, iteration } = args
+  const { ctx, iteration, parallelBranches } = args
   return runAgentWithHook<RouterModeBPrototypeResult>({
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
@@ -140,6 +151,7 @@ export async function runRouterModeBPrototype(args: {
     prompt: buildRouterModeBPrototypePrompt({
       ticketLabel: ctx.ticketLabel,
       iteration,
+      parallelBranches,
       seq: ctx.logSeq,
     }),
     resultSchema: z.toJSONSchema(routerModeBPrototypeResultSchema),
@@ -171,15 +183,23 @@ export type RouterModeBDeepResult = z.infer<typeof routerModeBDeepResultSchema>
 export function buildRouterModeBDeepPrompt(args: {
   ticketLabel: string
   pass: number
+  parallelBranches: string[]
   seq: number
 }): string {
-  const { ticketLabel, pass, seq } = args
+  const { ticketLabel, pass, parallelBranches, seq } = args
   const findingsPath = FILES.deepReviewRouterFindings.path(ticketLabel, pass)
+  const fanInBlock = buildFanInMergeStep({
+    branches: parallelBranches,
+    conflictStrategy: "union",
+  })
 
   return `You are the **Router agent in Mode B — Reviewer-finding routing (deep-review invocation)** for ticket ${ticketLabel} (deep-review pass ${pass}).
 
 # Trigger
-Step 9 (Deep Review, parallel) has completed and all per-angle / per-area / cross-cutting findings have been merged onto the current branch. You decide whether to proceed to step 11 (PR) or loop back into the pipeline. The human-approval gate from the prototype loop has already been passed; you do NOT run it again.
+Step 9 (Deep Review, parallel) has completed and pushed per-angle / per-area / cross-cutting findings on separate branches. You decide whether to proceed to step 11 (PR) or loop back into the pipeline. The human-approval gate from the prototype loop has already been passed; you do NOT run it again.
+
+${fanInBlock ? `${fanInBlock}\n\n` : ""}` +
+`
 
 # What you read
 - Current pass findings: every file under \`docs/${ticketLabel}/findings/deep-review/pass-${String(pass).padStart(3, "0")}/\`.
@@ -214,9 +234,11 @@ ${agentExecutionLogRules({ ticketLabel, seq, agentName: "step-10-router-mode-b-d
 export async function runRouterModeBDeep(args: {
   ctx: AgentRunContext
   pass: number
+  /** Branches the upstream parallel deep-review reviewers pushed; merged in as step 0. */
+  parallelBranches: string[]
 }): Promise<RunAgentWithHookResult<RouterModeBDeepResult>> {
   "use workflow"
-  const { ctx, pass } = args
+  const { ctx, pass, parallelBranches } = args
   return runAgentWithHook<RouterModeBDeepResult>({
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
@@ -226,6 +248,7 @@ export async function runRouterModeBDeep(args: {
     prompt: buildRouterModeBDeepPrompt({
       ticketLabel: ctx.ticketLabel,
       pass,
+      parallelBranches,
       seq: ctx.logSeq,
     }),
     resultSchema: z.toJSONSchema(routerModeBDeepResultSchema),

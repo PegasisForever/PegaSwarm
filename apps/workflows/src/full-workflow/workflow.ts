@@ -9,7 +9,6 @@ import {
 } from "./deep-review-coordinator.ts"
 import { runDeepReviewAngleAgent } from "./deep-review-angle.ts"
 import { runDeepReviewCrossCuttingAgent } from "./deep-review-cross-cutting.ts"
-import { runMergeFindingsAgent } from "./merge-findings.ts"
 import { runPlanningAgent } from "./planning.ts"
 import { runPrAgent } from "./pr.ts"
 import {
@@ -231,19 +230,14 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
       runUiReviewerAgent({ ctx: reviewerCtxUi, iteration: N }),
     ])
 
-    // Fan-in merge
-    initBranch = branchBeforeParallel
-    const mergeOut = await runMergeFindingsAgent({
-      ctx: makeCtx({ label: `merge-proto-iter-${N}`, linearAccess: "disabled" }),
-      pass: N,
-      branches: [consistencyOut.branch, uiOut.branch],
-    })
-    initBranch = mergeOut.branch
-
     // ---- Step 6 Router Mode B (prototype) ----
+    // Router does the fan-in merge of the parallel reviewer branches as its
+    // own step 0 (no dedicated merge-findings agentRun anymore).
+    initBranch = branchBeforeParallel
     const r = await runRouterModeBPrototype({
       ctx: makeCtx({ label: `router-b-proto-iter-${N}`, linearAccess: "enabled" }),
       iteration: N,
+      parallelBranches: [consistencyOut.branch, uiOut.branch],
     })
     initBranch = r.branch
     if (r.result.verdict === "loop-back") {
@@ -375,7 +369,7 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
         // task list drifted from tasks.md. Sync from the agent's view.
         const t = taskOut.result
         applyTaskCompletion(tasks, t.taskId, t.discoveredTasks)
-        // Single-agent batch → no merge needed.
+        // Single-agent batch → no parallel branches to merge.
         const sr = await runShallowReviewPostDone({
           ctx: makeCtx({
             label: `shallow-done-iter-${M}`,
@@ -384,6 +378,7 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
           iteration: M,
           taskIds: [t.taskId],
           discoveredTaskIds: t.discoveredTasks.map((d) => d.id),
+          parallelBranches: [],
         })
         initBranch = sr.branch
         if (sr.result.verdict === "pass") {
@@ -499,27 +494,19 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
         applyTaskCompletion(tasks, d.taskId, d.discoveredTasks)
       }
 
-      // ---- Merge parallel branches (if more than one) ----
-      if (doneOutcomes.length > 1) {
-        const mergeCtx = makeCtx({
-          label: `merge-impl-iter-${M}`,
-          linearAccess: "disabled",
-        })
-        mergeCtx.initBranch = branchBeforeBatch
-        const mergeOut = await runMergeFindingsAgent({
-          ctx: mergeCtx,
-          pass: M,
-          branches: doneOutcomes.map((d) => d.branch),
-          conflictStrategy: "abort",
-          label: `Merge Impl Batch (iter ${M})`,
-        })
-        initBranch = mergeOut.branch
-      } else {
-        // Single agent — its branch is the new HEAD.
-        initBranch = doneOutcomes[0]!.branch
-      }
-
-      // ---- Post-DONE Shallow Review on the merged batch ----
+      // ---- Post-DONE Shallow Review ----
+      // Shallow Review does the fan-in merge of the parallel Task branches
+      // as its own step 0 (abort-on-conflict). On the single-agent path
+      // (only one DONE outcome) there's nothing to merge — that branch is
+      // the input branch and parallelBranches is empty.
+      const isParallelBatch = doneOutcomes.length > 1
+      const srInitBranch = isParallelBatch
+        ? branchBeforeBatch
+        : doneOutcomes[0]!.branch
+      const srParallelBranches = isParallelBatch
+        ? doneOutcomes.map((d) => d.branch)
+        : []
+      initBranch = srInitBranch
       const sr = await runShallowReviewPostDone({
         ctx: makeCtx({
           label: `shallow-done-iter-${M}`,
@@ -530,6 +517,7 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
         discoveredTaskIds: doneOutcomes.flatMap((d) =>
           d.discoveredTasks.map((t) => t.id),
         ),
+        parallelBranches: srParallelBranches,
       })
       initBranch = sr.branch
 
@@ -603,26 +591,16 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
 
     const reviewOutcomes = await Promise.all(reviewPromises)
 
-    if (reviewOutcomes.length > 0) {
-      initBranch = branchBeforeParallel
-      const mergeOut = await runMergeFindingsAgent({
-        ctx: makeCtx({
-          label: `merge-deep-pass-${K}`,
-          linearAccess: "disabled",
-        }),
-        pass: K,
-        branches: reviewOutcomes.map((r) => r.branch),
-      })
-      initBranch = mergeOut.branch
-    }
-
-    // Step 10 Router Mode B (deep)
+    // Step 10 Router Mode B (deep) — does the fan-in merge of the parallel
+    // deep-review branches as its own step 0 (union conflict policy).
+    initBranch = branchBeforeParallel
     const r = await runRouterModeBDeep({
       ctx: makeCtx({
         label: `router-b-deep-pass-${K}`,
         linearAccess: "enabled",
       }),
       pass: K,
+      parallelBranches: reviewOutcomes.map((r) => r.branch),
     })
     initBranch = r.branch
 

@@ -278,6 +278,53 @@ If no, OR if the choice is hard to reverse and high blast radius (schema migrati
 The bias is asymmetric on purpose: a human ping costs a synchronous round-trip plus a pipeline loop-back. A documented-and-wrong default costs a one-line PR-review correction. Choose accordingly.
 `.trim()
 
+/**
+ * Returns a markdown block describing how the agent should merge the listed
+ * parallel branches into its current HEAD before doing its own work. Used by
+ * the three "next agents" that fan in parallel work — Router Mode B at step 6
+ * (after Consistency + UI reviewers), Router Mode B at step 10 (after
+ * deep-review angles), and Shallow Review post-DONE (after a parallel Task
+ * agent batch).
+ *
+ * Conflict strategy:
+ * - `union` — findings files write to unique paths so real conflicts are rare;
+ *   if any do occur, keep both halves. Use for the two Router invocations.
+ * - `abort` — source-code branches can conflict in ways that union-concatenation
+ *   would break syntax. On any conflict, `git merge --abort` and return
+ *   `status: FAILED` so the orchestrator can route via loop-back. Use for the
+ *   Shallow Review post-DONE invocation (parallel Task agents may touch the
+ *   same files).
+ *
+ * Returns the empty string when `branches` is empty — caller should inline
+ * unconditionally; the helper handles the zero-branch case.
+ */
+export function buildFanInMergeStep(args: {
+  branches: string[]
+  conflictStrategy: "union" | "abort"
+}): string {
+  const { branches, conflictStrategy } = args
+  if (branches.length === 0) return ""
+  const branchList = branches.map((b) => `- \`${b}\``).join("\n")
+  const conflictBlock =
+    conflictStrategy === "union"
+      ? `**Conflicts.** By design, each upstream agent writes to a unique file path, so true conflicts should not occur. If git reports a conflict anyway, resolve with the union strategy: keep BOTH sides' content (drop the conflict markers, preserve every line between them, then \`git add\` and continue). Never \`git checkout --ours\` or \`--theirs\` — both would drop one side's work.`
+      : `**Conflicts.** You are merging source-code branches, not findings files. Concatenating conflicted source produces broken syntax, so the union strategy is NOT acceptable. If git reports any conflict, \`git merge --abort\` and return \`status: FAILED\` immediately. The orchestrator routes the un-merged branches through a loop-back. Do NOT attempt to manually resolve a source-code conflict — that's a planning-layer responsibility, not yours.`
+
+  return `# Step 0 — Fan-in: merge parallel branches into your HEAD
+
+The pipeline ran ${branches.length} agents in parallel before invoking you. Each forked from the same starting point and pushed its own branch. **Merge them into your current HEAD as your very first step, before reading any findings or doing your own work.** Otherwise you'll only see one upstream agent's output and the rest will be invisible.
+
+Branches to merge:
+${branchList}
+
+1. \`git fetch origin ${branches.join(" ")}\`. If a fetch fails, retry once; if it still fails, return \`status: FAILED\` so the orchestrator can retry the whole agentRun.
+2. For each branch in the list above, in order: \`git merge --no-ff --no-edit origin/<branch>\`. Use \`--no-ff\` so the merge commits are visible in history.
+3. ${conflictBlock}
+4. After all merges succeed, \`git push origin HEAD\` so downstream agents see the merged state. Then proceed with your normal task below.
+
+Do NOT modify findings or source files during this fan-in step — your only job here is git plumbing. Do NOT skip a branch. Do NOT cherry-pick or squash.`
+}
+
 export const FILE_LIFECYCLE_NOTE = `
 # File lifecycle reminder
 
