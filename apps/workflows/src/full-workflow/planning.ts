@@ -75,7 +75,9 @@ ${initialContext}
 - Component source files + \`*.stories.tsx\` for whatever UI the design demands.
 - A long-living Storybook deploy — URL saved into \`${uiDesignPath}\`.
 
-Downstream reviewers (Consistency at step 4, UI at step 5) and the Router approval gate (step 6) read these files independently. You are the single author for all of them, which means **cross-artifact terminology must agree exactly** — locale IDs, component names, phase tags, affected-file lists. That is your responsibility within a single session, not the Consistency reviewer's job to chase you over multiple iterations.
+Downstream reviewers (Consistency at step 4, UI at step 5) and the Router approval gate (step 6) read these files independently. You are the single author for all of them, which means **cross-artifact terminology must agree exactly** — locale IDs, component names, affected-file lists. That is your responsibility within a single session, not the Consistency reviewer's job to chase you over multiple iterations.
+
+**Do NOT split the PRD (or any other artifact) into "Prototype" vs "Integration" phase sections by default.** Write a single set of acceptance criteria covering the whole feature. Phase-tag splits exist only for tickets where part of the work is genuinely deferred to a separate downstream pass (e.g., a backend rollout that lands later than the UI). If that's the case, say so inline next to the affected criterion — e.g., "(deferred to integration: ships after the Saleor schema lands the bulk endpoint)" — not as a top-level section heading. Subsetting acceptance criteria into phase columns is a known iteration-cost trap; don't do it preemptively.
 
 # Your task
 
