@@ -41,6 +41,8 @@ function angleSpecificChecks(angle: DeepReviewAngle): string {
 
 Verify the rendered UX against \`docs/<ticket>/prd.md\`: every acceptance criterion that names a visible affordance, copy, or interaction should be observable in the running app. A criterion that no walkthrough touches is a finding.
 
+**Contrast scope.** Only enforce the WCAG AA 4.5:1 rule on active interaction states (\`default\`, \`hover\`, \`focus\`, \`active\`, or any design-declared state the user reads or interacts with). Skip contrast measurement on inactive states (\`disabled\`, \`loading\`, \`error\`, \`empty\`, or anything semantically similar) — those surfaces are intentionally muted, transient, or non-textual.
+
 - ui-walkthrough
 - visual-regression
 - lighthouse-desktop
@@ -53,6 +55,8 @@ Verify the rendered UX against \`docs/<ticket>/prd.md\`: every acceptance criter
       return `Same UI traversal in a **mobile viewport** through the chrome-devtools MCP — emulate / resize as needed plus the same interaction tools as desktop. Measure touch-target sizing on rendered elements. Validate responsive breakpoints by alternating viewport sizes and screenshots. Run a Lighthouse audit (accessibility category) in the mobile viewport — accessibility is part of the mobile UX review, not a separate angle. Snapshot the rendered a11y tree.
 
 Verify the rendered mobile UX against \`docs/<ticket>/prd.md\`: every acceptance criterion that names a visible affordance, copy, or interaction should be observable in the mobile rendering, including any criteria specific to small-viewport behavior.
+
+**Contrast scope.** Same rule as desktop-ux — active states only. Skip contrast on inactive states (disabled / loading / error / empty etc.).
 
 - ui-walkthrough-mobile
 - touch-target-sizing

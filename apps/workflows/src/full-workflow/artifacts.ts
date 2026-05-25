@@ -98,7 +98,7 @@ Omit only if you genuinely had no reversals.>
 - <what failed>: <what fixed it>
 
 ## Ambiguities encountered
-- <what was unclear>: <how resolved — figured out, best-guess assumption, asked the human (cite Q-NNN), etc.>
+- <what was unclear>: <how resolved — figured out, best-guess assumption, asked the human, etc.>
 
 ## Concerns / warnings
 - <anything that surprised you or felt off but wasn't blocking>

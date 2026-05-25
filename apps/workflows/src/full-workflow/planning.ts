@@ -141,7 +141,7 @@ b. **Otherwise, ask the human directly** via the ask-question MCP:
    - **Do NOT include:** the ticket title, a "Why it matters" / "Background" / "Context" section, code excerpts from the prototype, "what we tried", or a "Recommendation (non-binding)" pre-bake. The thread is already attached to the ticket; the human is the project owner and has context.
    - You MAY attach a supporting artifact (screenshot, static-site snapshot) only when the human cannot meaningfully answer without seeing it. Use the s3-upload, local-deploy, or Linear attachment MCP, whichever fits.
    - **Block on the wait-for-reply tool** until the human responds. If the reply is ambiguous or asks a clarifying question, use \`replyQuestionThread\` to clarify and keep waiting; do NOT resolve yet.
-   - **Once the answer arrives, incorporate it into the artifact being written** in the same session — do not defer to a later run. Mark inline at the point of use: \`<!-- source: human, Q-NNN -->\` or in prose "(per human direction)".
+   - **Once the answer arrives, incorporate it into the artifact being written** in the same session — do not defer to a later run. Mark inline at the point of use in prose (e.g., "(per human direction)") or with an HTML comment like \`<!-- source: human -->\`. Do not invent a question-number identifier; the thread itself is the audit trail.
    - **Close the thread** via \`resolveQuestionThread\` with a one-line decision summary.
 
 c. **Provenance tagging.** Any decision in your artifacts that came from a human answer must be traceable to that answer (the inline comment above suffices). Any decision you made by defensible default may be tagged \`<!-- source: agent -->\` but doesn't have to be.

@@ -261,7 +261,7 @@ status: <DONE | NO_OP | BLOCKED | FAILED>
 - <what failed>: <what fixed it>
 
 ## Ambiguities encountered
-- <what was unclear>: <how resolved — figured out, made best guess, asked the human (cite Q-NNN), etc.>
+- <what was unclear>: <how resolved — figured out, made best guess, asked the human, etc.>
 
 ## Concerns / warnings
 - <anything that surprised the agent or felt off but wasn't blocking>
