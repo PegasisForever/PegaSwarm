@@ -9,6 +9,8 @@ export type QueuedReply = {
 }
 
 type Waiter = {
+  /** Set of threadIds this waiter cares about. `null` = wait on any thread. */
+  filter: Set<string> | null
   resolve: (reply: QueuedReply) => void
   reject: (err: Error) => void
 }
@@ -41,7 +43,13 @@ export class QuestionThreadSession {
   private readonly linearChannelId: string
   private readonly openThreads = new Map<string, { resolved: boolean }>()
   private readonly replyQueue: QueuedReply[] = []
-  private waiter: Waiter | null = null
+  /**
+   * Concurrent waiters. Each may filter on a specific set of threadIds (so
+   * sub-agents can each wait on the thread they own without one waiter
+   * receiving another's reply). FIFO match order: when a reply arrives, the
+   * longest-waiting compatible waiter wins.
+   */
+  private readonly waiters: Waiter[] = []
   private disposed = false
 
   constructor(params: {
@@ -61,9 +69,9 @@ export class QuestionThreadSession {
     }
     this.openThreads.clear()
     this.replyQueue.length = 0
-    if (this.waiter) {
-      this.waiter.reject(new Error("session disposed"))
-      this.waiter = null
+    while (this.waiters.length > 0) {
+      const w = this.waiters.shift()!
+      w.reject(new Error("session disposed"))
     }
   }
 
@@ -96,53 +104,146 @@ export class QuestionThreadSession {
     const entry = this.openThreads.get(threadId)
     if (entry) entry.resolved = true
     sessionsByThreadId.delete(threadId)
+    // Any waiter whose filter has been fully resolved would now block
+    // forever. Reject those explicitly so the caller surfaces the
+    // programming error instead of deadlocking.
+    this.rejectWaitersWithNoOpenThreads()
     this.disposeIfAllResolved()
   }
 
-  async waitQuestionThread(): Promise<{
+  /**
+   * Wait for a reply on one of the listed threads. If `threadIds` is empty
+   * or omitted, wait on any open thread (the legacy single-session
+   * behavior). Multiple concurrent `waitQuestionThread` calls per session
+   * are supported and resolved in FIFO order — the longest-waiting filter
+   * that matches an incoming reply wins; non-matching replies queue until
+   * a matching wait registers.
+   *
+   * Errors immediately when:
+   *   - `threadIds` contains a thread this session never owned.
+   *   - After dropping already-resolved threads from the filter, no open
+   *     threads remain to wait on.
+   */
+  async waitQuestionThread(threadIds?: string[]): Promise<{
     threadId: string
     userResponse: string
     unresolvedQuestions: number
   }> {
-    const reply = await this.dequeueOrWait()
+    const filter = this.normalizeFilter(threadIds)
+    const reply = await this.dequeueOrWait(filter)
     try {
       await bot.thread(reply.threadId).createSentMessageFromMessage(reply.message).addReaction("👀")
     } catch (err) {
       console.error("failed to add 👀 reaction:", err)
     }
+    // `unresolvedQuestions` reports how many threads the caller was waiting
+    // on are still open. When the caller passed an explicit filter the
+    // count is scoped to that filter; otherwise (wait-on-any) the count is
+    // across every still-open thread in the session.
     return {
       threadId: reply.threadId,
       userResponse: reply.userResponse,
-      unresolvedQuestions: this.countUnresolved(),
+      unresolvedQuestions: this.countUnresolvedInFilter(filter),
     }
   }
 
   enqueueReply(reply: QueuedReply): void {
     if (this.disposed) return
-    if (this.waiter) {
-      const w = this.waiter
-      this.waiter = null
-      w.resolve(reply)
-      return
+    for (let i = 0; i < this.waiters.length; i++) {
+      const w = this.waiters[i]!
+      if (!w.filter || w.filter.has(reply.threadId)) {
+        this.waiters.splice(i, 1)
+        w.resolve(reply)
+        return
+      }
     }
     this.replyQueue.push(reply)
   }
 
-  private async dequeueOrWait(): Promise<QueuedReply> {
-    const queued = this.replyQueue.shift()
-    if (queued) return queued
-    if (this.countUnresolved() === 0) {
-      throw new Error("no open question threads to wait on")
+  /**
+   * Normalize the caller-provided threadIds list into a filter:
+   *   - empty / undefined  → `null` (wait on any open thread).
+   *   - any threadId not owned by this session  → throw (programming error).
+   *   - already-resolved threadIds  → silently dropped (the natural race
+   *     between sub-agents resolving and another sub-agent's wait call
+   *     should not be a hard error).
+   *   - all listed threads resolved / no open threads at all  → throw.
+   */
+  private normalizeFilter(threadIds: string[] | undefined): Set<string> | null {
+    if (!threadIds || threadIds.length === 0) {
+      if (this.countUnresolved() === 0) {
+        throw new Error("no open question threads to wait on")
+      }
+      return null
     }
-    if (this.waiter) throw new Error("waitQuestionThread already in progress")
+    const kept = new Set<string>()
+    for (const tid of threadIds) {
+      const entry = this.openThreads.get(tid)
+      if (!entry) {
+        const owner = lookupSessionByThreadId(tid)
+        if (!owner) throw new Error(`unknown threadId: ${tid}`)
+        if (owner !== this) {
+          throw new Error(`thread ${tid} not owned by this session`)
+        }
+        // Owner is this session but not in openThreads — should not happen.
+        throw new Error(`unknown threadId: ${tid}`)
+      }
+      if (!entry.resolved) kept.add(tid)
+    }
+    if (kept.size === 0) {
+      throw new Error(
+        "no open question threads in the requested filter (all listed threads are already resolved or no threads were provided that this session still owns)",
+      )
+    }
+    return kept
+  }
+
+  private async dequeueOrWait(filter: Set<string> | null): Promise<QueuedReply> {
+    const idx = this.replyQueue.findIndex(
+      (r) => !filter || filter.has(r.threadId),
+    )
+    if (idx >= 0) {
+      const [queued] = this.replyQueue.splice(idx, 1)
+      return queued!
+    }
     return new Promise<QueuedReply>((resolve, reject) => {
-      this.waiter = { resolve, reject }
+      this.waiters.push({ filter, resolve, reject })
     })
+  }
+
+  private rejectWaitersWithNoOpenThreads(): void {
+    // Iterate in reverse so splice doesn't shift indexes underneath us.
+    for (let i = this.waiters.length - 1; i >= 0; i--) {
+      const w = this.waiters[i]!
+      if (!w.filter) continue // wait-on-any is fine as long as the session has any thread
+      const stillOpen = [...w.filter].some((tid) => {
+        const entry = this.openThreads.get(tid)
+        return entry && !entry.resolved
+      })
+      if (!stillOpen) {
+        this.waiters.splice(i, 1)
+        w.reject(
+          new Error(
+            "all threads in your wait filter have been resolved; nothing to wait for",
+          ),
+        )
+      }
+    }
   }
 
   private countUnresolved(): number {
     let n = 0
     for (const entry of this.openThreads.values()) if (!entry.resolved) n++
+    return n
+  }
+
+  private countUnresolvedInFilter(filter: Set<string> | null): number {
+    if (!filter) return this.countUnresolved()
+    let n = 0
+    for (const tid of filter) {
+      const entry = this.openThreads.get(tid)
+      if (entry && !entry.resolved) n++
+    }
     return n
   }
 

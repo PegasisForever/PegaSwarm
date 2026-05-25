@@ -97,15 +97,29 @@ function buildMcpServer(): McpServer {
     "waitQuestionThread",
     {
       description:
-        "Block until a user replies in one of the open question threads. Errors if no threads are open.",
-      inputSchema: {},
+        "Block until a user replies in one of the open question threads. " +
+        "Pass `threadIds` to wait only on a specific subset of threads — useful when multiple sub-agents own different threads and each only cares about its own. " +
+        "Omit `threadIds` (or pass an empty array) to wait on any open thread in this session. " +
+        "Multiple `waitQuestionThread` calls per session may be in flight concurrently and overlap on the threads they cover; replies are dispatched in FIFO order — the longest-waiting compatible call wins. " +
+        "Returns `{ threadId, userResponse, unresolvedQuestions }`. `unresolvedQuestions` is scoped to the threads YOU were waiting on: when you passed an explicit `threadIds` filter, it counts only the filter entries still open; when you waited on any, it counts every still-open thread in the session. " +
+        "Errors if `threadIds` contains a thread this session does not own. Already-resolved threads in the list are silently ignored; the call errors only when the resulting filter has no open threads to listen on.",
+      inputSchema: {
+        threadIds: z
+          .array(z.string())
+          .optional()
+          .describe(
+            "Optional list of thread IDs to wait on. Empty or omitted = wait on any open thread.",
+          ),
+      },
     },
-    async (_args, extra) => {
+    async ({ threadIds }, extra) => {
       const session = resolveSession(extra.requestInfo?.headers)
       console.log(
-        `[MCP] waitQuestionThread session=${session.sessionId.slice(0, 8)} (blocking)`,
+        `[MCP] waitQuestionThread session=${session.sessionId.slice(0, 8)} filter=${
+          threadIds && threadIds.length > 0 ? JSON.stringify(threadIds) : "<any>"
+        } (blocking)`,
       )
-      const result = await session.waitQuestionThread()
+      const result = await session.waitQuestionThread(threadIds)
       console.log(
         `[MCP] waitQuestionThread -> threadId=${result.threadId} response=${JSON.stringify(result.userResponse)} unresolved=${result.unresolvedQuestions}`,
       )

@@ -130,23 +130,35 @@ You wrote all three primary artifacts in one session. They MUST agree on the ite
 
 Apply the [[decision threshold]] (below) to every choice you face. When you can defend a default in one sentence from ticket + project context + codebase + engineering judgment, **make the call and document the rationale inline** — typically as an "Alternatives considered" line under the relevant section.
 
-For genuinely uncertain choices (the decision-threshold test fails — typically high-blast-radius irreversible choices, or choices where the ticket and codebase pull in different directions and you have no defensible tie-breaker):
+For choices where the decision threshold fails (genuinely uncertain — typically high-blast-radius irreversible choices, or where the ticket and codebase pull in different directions and you have no defensible tie-breaker), you delegate the human conversation to a **dedicated sub-agent per question**. You do NOT post to Linear yourself.
 
-a. **Optionally pre-investigate** via the sub-agent investigation discipline — one sub-agent per question, each returning \`answer-found\` (with citations) or \`no-defensible-answer\`. If a sub-agent returns \`answer-found\` with solid evidence, you can resolve the question without asking.
+### Per-question sub-agent contract
 
-b. **Otherwise, ask the human directly** via the ask-question MCP:
-   - **One thread per question.** Do NOT bundle multiple questions in one thread — the MCP's reply correlation is one-thread-to-one-reply, and bundled questions cause threads to hang on \`unresolvedQuestions=1\` after the first reply.
-   - **Question format — terse on purpose:**
-     - Lead with the question itself in one or two sentences.
-     - List concrete options as a tight bulleted enumeration when the answer is a choice. One short clause per option.
-     - Answerable in a few words (a letter, an option name, a short phrase). Anything that needs an essay to answer is multiple questions — split it.
-   - **Do NOT include:** the ticket title, a "Why it matters" / "Background" / "Context" section, code excerpts from the prototype, "what we tried", or a "Recommendation (non-binding)" pre-bake. The thread is already attached to the ticket; the human is the project owner and has context.
-   - You MAY attach a supporting artifact (screenshot, static-site snapshot) only when the human cannot meaningfully answer without seeing it. Use the s3-upload, local-deploy, or Linear attachment MCP, whichever fits.
-   - **Block on the wait-for-reply tool** until the human responds. If the reply is ambiguous or asks a clarifying question, use \`replyQuestionThread\` to clarify and keep waiting; do NOT resolve yet.
-   - **Once the answer arrives, incorporate it into the artifact being written** in the same session — do not defer to a later run. Mark inline at the point of use in prose (e.g., "(per human direction)") or with an HTML comment like \`<!-- source: human -->\`. Do not invent a question-number identifier; the thread itself is the audit trail.
-   - **Close the thread** via \`resolveQuestionThread\` with a one-line decision summary.
+For each uncertain choice you identified, dispatch one sub-agent. The sub-agent owns the entire Linear conversation for its question:
 
-c. **Provenance tagging.** Any decision in your artifacts that came from a human answer must be traceable to that answer (the inline comment above suffices). Any decision you made by defensible default may be tagged \`<!-- source: agent -->\` but doesn't have to be.
+1. **Pre-investigate** the codebase + ticket + existing artifacts per the [[sub-agent investigation discipline]] (below). If the sub-agent finds a defensible answer without asking, it returns \`answer-found\` with the rationale and citations — no Linear post happens. You incorporate this answer the same way you'd incorporate a human reply.
+2. **Otherwise the sub-agent asks the human directly** via the ask-question MCP:
+   a. Call \`createQuestionThread\` ONCE — one thread per sub-agent. Capture the returned \`threadId\`. The sub-agent is the only writer on that thread for the lifetime of the question.
+   b. **Question format — terse on purpose:**
+      - Lead with the question itself in one or two sentences.
+      - List concrete options as a tight bulleted enumeration when the answer is a choice. One short clause per option.
+      - Answerable in a few words (a letter, an option name, a short phrase). Anything that needs an essay to answer is multiple questions — split into multiple sub-agents.
+   c. **Do NOT include:** the ticket title, a "Why it matters" / "Background" / "Context" section, code excerpts from the prototype, "what we tried", or a "Recommendation (non-binding)" pre-bake. The thread is already attached to the ticket; the human is the project owner.
+   d. May attach a supporting artifact (screenshot, static-site snapshot) only when the human cannot meaningfully answer without seeing it. Use s3-upload, local-deploy, or the Linear attachment MCP.
+   e. **Block on \`waitQuestionThread\` with \`threadIds: [<your threadId>]\`** — pass the filter so the MCP routes only your thread's reply back to you. Other sub-agents waiting on their own threads concurrently are fine; the MCP dispatches replies in FIFO order by thread.
+   f. If the reply is ambiguous, call \`replyQuestionThread\` to clarify and \`waitQuestionThread\` again with the same filter. Do NOT resolve yet.
+   g. **Call \`resolveQuestionThread\` exactly once** when the answer is final, with a one-line decision summary. Failing to resolve leaves the thread dangling.
+3. **The sub-agent returns to you** with: the final answer text, the threadId (for your audit), and whether the answer came from \`source: human\` (Linear reply) or \`source: agent\` (codebase-derived).
+
+### Your responsibilities (NOT the sub-agents')
+
+- **You decide which questions are uncertain enough to dispatch a sub-agent for.** A sub-agent runs only when the decision threshold says "ask, don't pick".
+- **You incorporate the returned answers into the artifacts** (\`${prdPath}\`, \`${uiDesignPath}\`, \`${techPlanPath}\`, code) in your main session. Sub-agents do NOT write to artifact files — file-write concurrency is the reason for this split.
+- **Inline provenance tag** at the point of use: prose like "(per human direction)" or an HTML comment \`<!-- source: human -->\`. Don't invent a question-number identifier; the thread itself is the audit trail. Defensible-default decisions may carry \`<!-- source: agent -->\` but it's optional.
+
+### Parallelism
+
+Dispatch sub-agents concurrently — that's the point. With ${"`waitQuestionThread`"} filtering on each sub-agent's own thread, three sub-agents waiting in parallel on three different threads do not steal each other's replies. The MCP will dispatch each reply to the sub-agent that filtered for that thread.
 
 ## 7. git commit and push, return JSON
 
