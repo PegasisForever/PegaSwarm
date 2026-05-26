@@ -41,7 +41,7 @@ function angleSpecificChecks(angle: DeepReviewAngle): string {
 
 Verify the rendered UX against \`docs/<ticket>/prd.md\`: every acceptance criterion that names a visible affordance, copy, or interaction should be observable in the running app. A criterion that no walkthrough touches is a finding.
 
-**Contrast scope.** Only enforce the WCAG AA 4.5:1 rule on active interaction states (\`default\`, \`hover\`, \`focus\`, \`active\`, or any design-declared state the user reads or interacts with). Skip contrast measurement on inactive states (\`disabled\`, \`loading\`, \`error\`, \`empty\`, or anything semantically similar) — those surfaces are intentionally muted, transient, or non-textual. **Measure on the settled state only** — wait for any entrance / hover / focus animation or transition to complete before sampling; mid-animation frames (opacity / color tweens, keyframe pulses) are not defects even if they dip below 4.5:1.
+**Contrast scope.** Apply the correct WCAG threshold per element type: body text (≤18pt regular / ≤14pt bold) ≥ 4.5:1; large text (>18pt or >14pt bold) ≥ 3:1; **non-text elements — icons, glyphs, focus rings, UI affordances, graphical objects, button borders — ≥ 3:1 per WCAG 2.5.5, NOT 4.5:1**. Applying the body-text bar to a graphical element is a false positive. Only enforce on active interaction states (\`default\`, \`hover\`, \`focus\`, \`active\`, or any design-declared state the user reads or interacts with). Skip contrast measurement on inactive states (\`disabled\`, \`loading\`, \`error\`, \`empty\`, or anything semantically similar). **Measure on the settled state only** — wait for any entrance / hover / focus animation or transition to complete before sampling; mid-animation frames (opacity / color tweens, keyframe pulses) are not defects.
 
 - ui-walkthrough
 - visual-regression
@@ -56,7 +56,9 @@ Verify the rendered UX against \`docs/<ticket>/prd.md\`: every acceptance criter
 
 Verify the rendered mobile UX against \`docs/<ticket>/prd.md\`: every acceptance criterion that names a visible affordance, copy, or interaction should be observable in the mobile rendering, including any criteria specific to small-viewport behavior.
 
-**Contrast scope.** Same rule as desktop-ux — active states only, settled-after-animation frame only. Skip contrast on inactive states (disabled / loading / error / empty etc.) and on mid-animation frames.
+**Contrast scope.** Apply the correct WCAG threshold per element type: body text (≤18pt regular / ≤14pt bold) ≥ 4.5:1; large text (>18pt or >14pt bold) ≥ 3:1; **non-text elements — icons, glyphs, focus rings, UI affordances, graphical objects, button borders — ≥ 3:1 per WCAG 2.5.5, NOT 4.5:1**. Active states only, settled-after-animation frame only. Skip contrast on inactive states (disabled / loading / error / empty etc.) and on mid-animation frames.
+
+**Touch-target severity calibration.** Before classifying a sub-44 measurement as BLOCKER, compare against same-family neighbors in the surrounding component context. If the new element matches an established codebase pattern (same compact size as its same-family neighbors), classify as **WARNING** — an org-wide design-system convention to flag for follow-up, not a single-PR regression. If the new element is smaller than its same-family neighbors, or introduces a sub-44 surface where the existing family was ≥44, classify as **BLOCKER** — that's a real regression. Always record the comparison measurement.
 
 - ui-walkthrough-mobile
 - touch-target-sizing
