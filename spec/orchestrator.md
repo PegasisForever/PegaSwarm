@@ -73,7 +73,7 @@ Both follow the [review agent discipline](#review-agent-discipline-anti-bias-ant
 ### 4. Router agentRun
 Qualitative routing authority for the prototype loop **and** for the post-deep-review decision (step 8 is a second invocation of this same agent). Operates in two modes:
 
-- **Mode A — Reviewer-finding routing** (triggered after steps 2+3 or after step 7). Aggregation rule: any BLOCKER forces `loop-back`. On the prototype invocation `proceed` runs the human-approval gate inline — publishes the current PRD, Tech Plan, and Storybook as three separate browseable surfaces (full PRD and Tech Plan via comment-md MCP; Storybook URL re-used verbatim from `ui-design.md`), posts one Linear question linking to the three, blocks on the human reply, and only returns the final verdict once approved (or `loop-back` if change-requested). May skip the gate when it judges the change small enough (copy fix, isolated typo, etc.) — in that case posts a Linear FYI via the Linear MCP instead and returns `proceed` immediately.
+- **Mode A — Reviewer-finding routing** (triggered after steps 2+3 or after step 7). Aggregation rule: any BLOCKER forces `loop-back`. **Oscillation analysis runs on every invocation regardless of the aggregation verdict** — only the approval gate is skipped on `loop-back`. Persistent oscillation (≥ 3 consecutive loop-backs to the same layer on the same root cause; ≥ 3 reversals on the same finding ID; ≥ 5 iterations or passes without convergence) overrides the aggregation verdict with `status: BLOCKED` so the orchestrator escalates via Mode B. On the prototype invocation `proceed` runs the human-approval gate inline — publishes the current PRD, Tech Plan, and Storybook as three separate browseable surfaces (full PRD and Tech Plan via comment-md MCP; Storybook URL re-used verbatim from `ui-design.md`), posts one Linear question linking to the three, blocks on the human reply, and only returns the final verdict once approved (or `loop-back` if change-requested). May skip the gate when it judges the change small enough (copy fix, isolated typo, etc.) — in that case posts a Linear FYI via the Linear MCP instead and returns `proceed` immediately.
 - **Mode B — Error escalation** (triggered by orchestrator on iteration cap, non-Router `BLOCKED`, invariant violations). Asks the human on Linear what to do.
 
 (The former Mode A — open-questions handling — has been removed; open questions are asked directly by the Planning agent at step 1, not consolidated by the Router on a separate step. What used to be Mode B is now Mode A, and what used to be Mode C is now Mode B.)
@@ -172,7 +172,7 @@ See [agent-description.md § Steps 4 and 8](agent-description.md).
 ## Finalize
 
 ### 9. PR agentRun (long-lived)
-Opens a PR against the original base branch and **keeps running until the PR is merged or closed**. Monitors PR state. For each PR event (comment, requested change, CI failure), classifies the required work as either:
+Opens a PR against the original base branch and **keeps running until the PR is merged or closed**. Before `gh pr create`, runs the **artifact-cleanup commit**: writes `summary.md` consolidating ui-design / tech-plan / tasks / reviewer findings / pipeline metadata, then deletes every other file under `docs/<ticket>/` so the merged PR carries only `prd.md` + `summary.md`. Re-runs the cleanup after any direct-fix invocation that re-introduces intermediate artifacts. Also files Linear tickets (max 5 per PR, deduped against existing open issues) for any pre-existing / shared-infrastructure / out-of-scope bugs surfaced during the run, linking them from both `summary.md` and the PR description. Monitors PR state. For each PR event (comment, requested change, CI failure), classifies the required work as either:
 
 - **Small** — commits the fix directly to the PR branch (with local sanity checks), no pipeline restart.
 - **Substantive** — returns `verdict: loop-back` + `jumpTo`, restarting the pipeline at the appropriate step. Re-invoked once the change is pushed; resumes monitoring.
@@ -193,6 +193,7 @@ Because the PR agent can route back into the pipeline based on human feedback, i
 | Step 1 Planning | `BLOCKED` (e.g., missing-prerequisite: storybook) | Router Mode B |
 | Step 4 Router (Mode A) | `verdict: loop-back` (reviewer findings or human change-request from inline gate) | 1 (Planning) |
 | Step 4 Router (Mode A) | `verdict: proceed` (human-approval gate, if any, already handled inline by Router) | 5 |
+| Step 4 / 8 Router (Mode A) | `status: BLOCKED` (persistent-oscillation thresholds crossed) | Router Mode B |
 | Step 6a Task agent | `BLOCKED` | 6b |
 | Step 6a Task agent | `FAILED` | retry 6a (same args) |
 | Step 6b Shallow Review | `pass` or `continue-with-fix` | 6a (next iteration) |
@@ -342,16 +343,19 @@ These represent the *current state* of the design. Latest version is what matter
 
 | Path | Owner | Notes |
 |---|---|---|
-| `project-context.md` | Planning agent (step 1) | Written on fresh-project discovery; long-lived across pipeline runs |
-| `prd.md` | Planning agent (step 1) | |
-| `ui-design.md` | Planning agent (step 1) | Notes only — actual UI lives in component source |
-| `tech-plan.md` | Planning agent (step 1) | |
-| `tasks.md` | Task Creation (step 5); Task agents (step 6a append discoveries, mark done) | Living task list |
+| `project-context.md` | Planning agent (step 1) | Written on fresh-project discovery; long-lived across pipeline runs. **Deleted by PR agent at merge time** (rolled into `summary.md`). |
+| `prd.md` | Planning agent (step 1) | Preserved into the merged PR alongside `summary.md`. |
+| `ui-design.md` | Planning agent (step 1) | Notes only — actual UI lives in component source. **Deleted by PR agent at merge time** (rolled into `summary.md`). |
+| `tech-plan.md` | Planning agent (step 1) | **Deleted by PR agent at merge time** (architectural decisions rolled into `summary.md`). |
+| `tasks.md` | Task Creation (step 5); Task agents (step 6a append discoveries, mark done) | Living task list. **Deleted by PR agent at merge time** (the PR's `Test plan` derives from PRD acceptance criteria instead). |
+| `summary.md` | PR agent (step 9) | Written by the PR agent on first invocation, before `gh pr create`. Consolidates ui-design / tech-plan / tasks / reviewer findings / pipeline metadata into one human-readable digest that survives into the merged PR alongside `prd.md`. |
 | Component source + `*.stories.tsx` | Planning agent (step 1); Task agents may extend per minor-UI-delta allowance | Real production code |
 
 ### Category B: Diagnostic artifacts (per-iteration / per-invocation paths, never overwritten)
 
 These are *evidence frozen at a point in time*. An iteration's findings stay valuable even after the next iteration fixes them — they document what was wrong, and the next reviewer can cite the prior finding ID (`F-014`) to verify the fix.
+
+**Lifetime ends at the PR-cleanup commit.** All Category-B files live as long as the pipeline is running, but the PR agent's artifact-cleanup commit (run before `gh pr create`, and again after every direct-fix that re-introduced intermediate artifacts) deletes everything under `docs/<ticket>/` except `prd.md` + `summary.md`. The cumulative read happens before deletion: the PR agent reads every findings file's Summary / verdict / BLOCKER + WARNING text and skims every log for load-bearing content, folding what matters into `summary.md`. After merge, the diagnostic trail lives in git history, not in the working tree.
 
 | Path pattern | Source | Lifecycle |
 |---|---|---|
