@@ -1,0 +1,504 @@
+#!/usr/bin/env python3
+"""external-communications: CLI wrapper for the PegaSwarm question-thread HTTP API
+plus a GitHub PR polling loop.
+
+Replaces the cursor MCP path for long-blocking ask-question / wait-for-reply
+calls. The cursor MCP transport has a ~60s per-tool-call cap and an agent that
+mis-interprets the `pending` heartbeat as a timeout can silently auto-default
+instead of looping. This CLI does the blocking outside the cursor session — the
+agent calls one of the subcommands as a subprocess, blocks on stdout, and gets
+a single JSON result when something actionable happens.
+
+Subcommands:
+  create-question-thread          create a Linear question thread
+  reply-question-thread           append a reply to an open thread
+  resolve-question-thread         post the decision summary + mark resolved
+  wait-question-thread-or-github-activity
+                                   block until EITHER a Linear reply lands
+                                   on one of the named threads OR new
+                                   activity appears on one of the named PRs
+
+For wait-*, state per PR is persisted to a tmp file so that activity occurring
+between successive script invocations (e.g., while the LLM is thinking) is not
+lost. First-time observation of a PR captures a silent baseline.
+
+Output: one JSON object on stdout for successful returns. Errors go to stderr
+with a non-zero exit code.
+
+Backend URL defaults to http://localhost:3000. Override with BACKEND_URL env.
+GitHub auth via the gh CLI's existing credentials.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+from urllib import error as urlerror
+from urllib import request as urlrequest
+
+
+BACKEND_URL = os.environ.get("BACKEND_URL", "http://localhost:3000")
+STATE_DIR = Path(os.environ.get("EXTCOMM_STATE_DIR", "/tmp/external-communications"))
+STATE_FILE = STATE_DIR / "pr-state.json"
+
+GITHUB_POLL_INTERVAL_SEC = 30  # cadence at which we re-check PRs
+BACKEND_WAIT_MS = 30_000  # per-call long-poll window on the backend wait endpoint
+HTTP_TIMEOUT_SEC = 60  # urlopen timeout (must exceed BACKEND_WAIT_MS / 1000)
+
+
+# ----------------------------------------------------------------------
+# HTTP
+# ----------------------------------------------------------------------
+
+
+def _http_post(path: str, body: dict[str, Any], timeout_sec: int = HTTP_TIMEOUT_SEC) -> Any:
+    url = f"{BACKEND_URL}{path}"
+    data = json.dumps(body).encode("utf-8")
+    req = urlrequest.Request(
+        url,
+        data=data,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urlrequest.urlopen(req, timeout=timeout_sec) as resp:
+            raw = resp.read().decode("utf-8")
+            return json.loads(raw) if raw else {}
+    except urlerror.HTTPError as e:
+        try:
+            err_body = json.loads(e.read().decode("utf-8"))
+        except Exception:
+            err_body = None
+        msg = err_body if err_body else f"HTTP {e.code}"
+        raise RuntimeError(f"{path} returned HTTP {e.code}: {msg}") from e
+    except urlerror.URLError as e:
+        raise RuntimeError(f"{path} network error: {e.reason}") from e
+
+
+# ----------------------------------------------------------------------
+# State (PR snapshot persistence)
+# ----------------------------------------------------------------------
+
+
+def _load_state() -> dict[str, Any]:
+    if not STATE_FILE.exists():
+        return {}
+    try:
+        return json.loads(STATE_FILE.read_text())
+    except json.JSONDecodeError:
+        return {}
+
+
+def _save_state(state: dict[str, Any]) -> None:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = STATE_FILE.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(state, indent=2, sort_keys=True))
+    tmp.replace(STATE_FILE)  # atomic on POSIX
+
+
+# ----------------------------------------------------------------------
+# GitHub helpers
+# ----------------------------------------------------------------------
+
+
+def _gh_json(args: list[str]) -> Any:
+    """Run gh CLI returning parsed JSON. Raises on non-zero exit."""
+    result = subprocess.run(
+        ["gh", *args],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"gh {' '.join(args)} failed (exit {result.returncode}): {result.stderr.strip()}"
+        )
+    out = result.stdout.strip()
+    return json.loads(out) if out else None
+
+
+def _parse_pr_url(url: str) -> tuple[str, int]:
+    """Parse https://github.com/<owner>/<repo>/pull/<n>."""
+    parts = url.rstrip("/").split("/")
+    if len(parts) < 7 or parts[-2] != "pull":
+        raise ValueError(f"not a valid github PR URL: {url}")
+    try:
+        num = int(parts[-1])
+    except ValueError as e:
+        raise ValueError(f"PR number not an integer in URL {url}") from e
+    return f"{parts[-4]}/{parts[-3]}", num
+
+
+def _fetch_pr_snapshot(pr_url: str) -> dict[str, Any]:
+    """Fetch the fields we use to detect activity. Returns a normalized dict."""
+    repo, num = _parse_pr_url(pr_url)
+    raw = _gh_json(
+        [
+            "pr",
+            "view",
+            str(num),
+            "--repo",
+            repo,
+            "--json",
+            "state,mergeable,headRefOid,statusCheckRollup,comments,reviews",
+        ]
+    )
+    return {
+        "state": raw.get("state"),
+        "mergeable": raw.get("mergeable"),
+        "head_sha": raw.get("headRefOid"),
+        "checks_signature": _checks_signature(raw.get("statusCheckRollup")),
+        "comment_ids": sorted(
+            [c.get("id") for c in (raw.get("comments") or []) if c.get("id")]
+        ),
+        "review_ids": sorted(
+            [r.get("id") for r in (raw.get("reviews") or []) if r.get("id")]
+        ),
+        # Keep the raw payload so the diff can include rich detail on new events.
+        "_raw_comments": raw.get("comments") or [],
+        "_raw_reviews": raw.get("reviews") or [],
+        "_raw_checks": raw.get("statusCheckRollup") or [],
+    }
+
+
+def _checks_signature(rollup: Any) -> str:
+    if not rollup:
+        return "none"
+    items = []
+    for c in rollup:
+        items.append(
+            (
+                c.get("name") or c.get("context") or "?",
+                c.get("conclusion") or c.get("status") or "?",
+            )
+        )
+    items.sort()
+    return json.dumps(items)
+
+
+def _diff_pr_snapshot(
+    prior: dict[str, Any], current: dict[str, Any]
+) -> dict[str, Any] | None:
+    """Return the diff between two snapshots, or None if nothing changed."""
+    changes: dict[str, Any] = {}
+
+    if prior.get("state") != current.get("state"):
+        changes["state"] = {"from": prior.get("state"), "to": current.get("state")}
+    if prior.get("mergeable") != current.get("mergeable"):
+        changes["mergeable"] = {
+            "from": prior.get("mergeable"),
+            "to": current.get("mergeable"),
+        }
+    if prior.get("head_sha") != current.get("head_sha"):
+        changes["head_sha"] = {"from": prior.get("head_sha"), "to": current.get("head_sha")}
+
+    prior_comment_ids = set(prior.get("comment_ids") or [])
+    new_comments = [
+        c
+        for c in (current.get("_raw_comments") or [])
+        if c.get("id") and c["id"] not in prior_comment_ids
+    ]
+    if new_comments:
+        changes["new_comments"] = [
+            {
+                "id": c.get("id"),
+                "author": (c.get("author") or {}).get("login"),
+                "body": (c.get("body") or "")[:2000],
+                "createdAt": c.get("createdAt"),
+            }
+            for c in new_comments
+        ]
+
+    prior_review_ids = set(prior.get("review_ids") or [])
+    new_reviews = [
+        r
+        for r in (current.get("_raw_reviews") or [])
+        if r.get("id") and r["id"] not in prior_review_ids
+    ]
+    if new_reviews:
+        changes["new_reviews"] = [
+            {
+                "id": r.get("id"),
+                "author": (r.get("author") or {}).get("login"),
+                "state": r.get("state"),
+                "body": (r.get("body") or "")[:2000],
+            }
+            for r in new_reviews
+        ]
+
+    if prior.get("checks_signature") != current.get("checks_signature"):
+        changes["checks"] = {
+            "current": [
+                {
+                    "name": c.get("name") or c.get("context"),
+                    "status": c.get("status"),
+                    "conclusion": c.get("conclusion"),
+                }
+                for c in (current.get("_raw_checks") or [])
+            ],
+        }
+
+    return changes or None
+
+
+def _slim_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Drop the heavy `_raw_*` fields before saving — diffing only needs the
+    flat fields + ID sets."""
+    return {k: v for k, v in snapshot.items() if not k.startswith("_raw_")}
+
+
+# ----------------------------------------------------------------------
+# Subcommand handlers
+# ----------------------------------------------------------------------
+
+
+def _emit(obj: dict[str, Any]) -> None:
+    json.dump(obj, sys.stdout, indent=2, ensure_ascii=False)
+    sys.stdout.write("\n")
+    sys.stdout.flush()
+
+
+def cmd_create_question_thread(args: argparse.Namespace) -> None:
+    result = _http_post(
+        "/api/question-threads/create",
+        {
+            "sessionId": args.session_id,
+            "linearChannelId": args.linear_channel_id,
+            "content": args.content,
+        },
+    )
+    _emit(result)
+
+
+def cmd_reply_question_thread(args: argparse.Namespace) -> None:
+    result = _http_post(
+        "/api/question-threads/reply",
+        {
+            "sessionId": args.session_id,
+            "linearChannelId": args.linear_channel_id,
+            "threadId": args.thread_id,
+            "content": args.content,
+        },
+    )
+    _emit(result)
+
+
+def cmd_resolve_question_thread(args: argparse.Namespace) -> None:
+    result = _http_post(
+        "/api/question-threads/resolve",
+        {
+            "sessionId": args.session_id,
+            "linearChannelId": args.linear_channel_id,
+            "threadId": args.thread_id,
+            "decisionSummary": args.decision_summary,
+        },
+    )
+    _emit(result)
+
+
+def cmd_wait(args: argparse.Namespace) -> None:
+    """Block until EITHER a Linear thread reply lands OR a watched PR has new
+    activity since the last call. State per PR is persisted across script
+    invocations so events that arrive while the LLM is thinking are not lost.
+    """
+    thread_ids: list[str] = list(args.thread_ids or [])
+    pr_urls: list[str] = list(args.pr_urls or [])
+
+    if not thread_ids and not pr_urls:
+        raise RuntimeError(
+            "wait-question-thread-or-github-activity: at least one of --thread-ids or --pr-urls must be non-empty"
+        )
+
+    state = _load_state()
+
+    # Baseline pass: capture initial snapshots for any PRs we've never seen
+    # before. Don't report the first-sighting; the agent has presumably already
+    # called `gh pr view` to know the PR's current state.
+    for pr_url in pr_urls:
+        if pr_url not in state:
+            try:
+                snapshot = _fetch_pr_snapshot(pr_url)
+                state[pr_url] = _slim_snapshot(snapshot)
+            except Exception as e:
+                # Non-fatal: record the failure but don't crash the wait loop.
+                # The next polling iteration will retry.
+                print(
+                    f"[external-communications] baseline fetch failed for {pr_url}: {e}",
+                    file=sys.stderr,
+                )
+    _save_state(state)
+
+    last_github_poll = 0.0
+
+    while True:
+        now = time.monotonic()
+
+        # ---- GitHub poll (every ~30s) ----
+        if pr_urls and (now - last_github_poll) >= GITHUB_POLL_INTERVAL_SEC:
+            last_github_poll = now
+            for pr_url in pr_urls:
+                try:
+                    current = _fetch_pr_snapshot(pr_url)
+                except Exception as e:
+                    print(
+                        f"[external-communications] poll failed for {pr_url}: {e}",
+                        file=sys.stderr,
+                    )
+                    continue
+
+                prior = state.get(pr_url)
+                if prior is not None:
+                    delta = _diff_pr_snapshot(prior, current)
+                    if delta:
+                        state[pr_url] = _slim_snapshot(current)
+                        _save_state(state)
+                        _emit(
+                            {
+                                "source": "github",
+                                "pr_url": pr_url,
+                                "changes": delta,
+                            }
+                        )
+                        return
+                # Either first sighting (handled in baseline above), or no change.
+                # Refresh the saved snapshot so the next call diffs against the latest.
+                state[pr_url] = _slim_snapshot(current)
+            _save_state(state)
+
+        # ---- Backend wait (long-poll up to ~30s) ----
+        if thread_ids:
+            try:
+                result = _http_post(
+                    "/api/question-threads/wait",
+                    {
+                        "sessionId": args.session_id,
+                        "linearChannelId": args.linear_channel_id,
+                        "threadIds": thread_ids,
+                        "maxWaitMs": BACKEND_WAIT_MS,
+                    },
+                )
+                if result.get("status") == "reply":
+                    _emit(
+                        {
+                            "source": "linear",
+                            "thread_id": result["threadId"],
+                            "user_response": result["userResponse"],
+                            "unresolved_questions": result.get("unresolvedQuestions"),
+                        }
+                    )
+                    return
+                # status == "pending" → loop around to poll GitHub then re-call wait
+            except Exception as e:
+                print(
+                    f"[external-communications] backend wait failed: {e}",
+                    file=sys.stderr,
+                )
+                time.sleep(5)  # back off on backend transients
+        else:
+            # No threads to wait on — just pace ourselves to GITHUB_POLL_INTERVAL_SEC
+            # so we don't busy-loop.
+            time.sleep(GITHUB_POLL_INTERVAL_SEC)
+
+
+# ----------------------------------------------------------------------
+# CLI
+# ----------------------------------------------------------------------
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="external-communications",
+        description="CLI wrapper for question-thread + GitHub PR polling.",
+    )
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    def add_envelope(p: argparse.ArgumentParser) -> None:
+        p.add_argument(
+            "--session-id",
+            required=True,
+            help="Session ID (mirrors the MCP mcp-session-id header).",
+        )
+        p.add_argument(
+            "--linear-channel-id",
+            required=True,
+            help="Linear channel ID, e.g. linear:<issueId>.",
+        )
+
+    p_create = sub.add_parser(
+        "create-question-thread",
+        help="Create a new Linear question thread.",
+    )
+    add_envelope(p_create)
+    p_create.add_argument("--content", required=True, help="Markdown content of the question.")
+    p_create.set_defaults(func=cmd_create_question_thread)
+
+    p_reply = sub.add_parser(
+        "reply-question-thread",
+        help="Post a reply to an existing thread.",
+    )
+    add_envelope(p_reply)
+    p_reply.add_argument("--thread-id", required=True)
+    p_reply.add_argument("--content", required=True)
+    p_reply.set_defaults(func=cmd_reply_question_thread)
+
+    p_resolve = sub.add_parser(
+        "resolve-question-thread",
+        help="Post decision summary + mark the thread resolved.",
+    )
+    add_envelope(p_resolve)
+    p_resolve.add_argument("--thread-id", required=True)
+    p_resolve.add_argument("--decision-summary", required=True)
+    p_resolve.set_defaults(func=cmd_resolve_question_thread)
+
+    p_wait = sub.add_parser(
+        "wait-question-thread-or-github-activity",
+        help=(
+            "Block until EITHER a Linear thread reply lands OR a watched PR "
+            "has new activity since the last call."
+        ),
+    )
+    add_envelope(p_wait)
+    p_wait.add_argument(
+        "--thread-ids",
+        nargs="*",
+        default=[],
+        help="Linear thread IDs to wait on (empty = none).",
+    )
+    p_wait.add_argument(
+        "--pr-urls",
+        nargs="*",
+        default=[],
+        help=(
+            "GitHub PR URLs to poll for new comments / reviews / state / commits / "
+            "CI checks. Polled every ~30s. State persisted between calls."
+        ),
+    )
+    p_wait.set_defaults(func=cmd_wait)
+
+    return parser
+
+
+def main() -> None:
+    parser = _build_parser()
+    args = parser.parse_args()
+    try:
+        args.func(args)
+    except KeyboardInterrupt:
+        print(
+            json.dumps({"error": "interrupted"}),
+            file=sys.stderr,
+        )
+        sys.exit(130)
+    except Exception as e:
+        print(json.dumps({"error": str(e)}), file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

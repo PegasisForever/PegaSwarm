@@ -57,6 +57,13 @@ RUN curl -L -o ~/.local/bin/local-deploy-mcp \
 https://github.com/PegasisForever/local-deploy/releases/latest/download/local-deploy-mcp && \
 chmod +x ~/.local/bin/local-deploy-mcp
 
+# external-communications: Python CLI for question-thread + GitHub-PR polling.
+# Replaces the cursor MCP path for long-blocking ask-question / wait-for-reply
+# calls — the cursor MCP transport's ~60s per-tool-call cap makes those
+# unreliable. Agents run this as a subprocess and block on stdout.
+COPY --chown=kasm-user:kasm-user external-communications /home/kasm-user/.local/bin/external-communications
+RUN chmod +x /home/kasm-user/.local/bin/external-communications
+
 # portable node 24 (used by chrome-devtools-mcp wrapper)
 RUN mkdir -p ~/.local/lib/node24 \
     && curl -fsSL https://nodejs.org/dist/v24.15.0/node-v24.15.0-linux-x64.tar.xz \
