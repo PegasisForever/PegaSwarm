@@ -380,6 +380,7 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
           taskIds: [t.taskId],
           discoveredTaskIds: t.discoveredTasks.map((d) => d.id),
           parallelBranches: [],
+          baseCommitSha,
         })
         initBranch = sr.branch
         if (sr.result.verdict === "pass") {
@@ -519,6 +520,7 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
           d.discoveredTasks.map((t) => t.id),
         ),
         parallelBranches: srParallelBranches,
+        baseCommitSha,
       })
       initBranch = sr.branch
 

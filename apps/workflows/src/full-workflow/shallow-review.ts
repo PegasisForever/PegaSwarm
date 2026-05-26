@@ -76,9 +76,15 @@ export function buildShallowReviewPostDonePrompt(args: {
    * step 0 with abort-on-conflict (source-code union would break syntax).
    */
   parallelBranches: string[]
+  /**
+   * SHA the pipeline started from (target-repo's pre-pipeline HEAD).
+   * Used by the unit-test scoping rule and the unrelated-failure
+   * classification rule (`git diff <baseCommitSha>..HEAD --name-only`).
+   */
+  baseCommitSha: string
   seq: number
 }): string {
-  const { ticketLabel, iteration, taskIds, discoveredTaskIds, parallelBranches, seq } = args
+  const { ticketLabel, iteration, taskIds, discoveredTaskIds, parallelBranches, baseCommitSha, seq } = args
   const findingsPath = FILES.implShallowReviewFindings.path(ticketLabel, iteration)
   const batchSummary =
     taskIds.length === 1
@@ -99,6 +105,16 @@ This batch ran ${taskIds.length} Task agents concurrently. Once you've merged th
 
 ` : ""}
 
+# Sandbox pre-flight (do this BEFORE any mechanical check)
+**Your worker container is a fresh clone — \`node_modules/\` is absent.** Running \`pnpm build\` / \`pnpm test\` / \`pnpm lint\` against an uninstalled tree will exit non-zero with "command not found" or "Cannot find module" noise that has nothing to do with the diff. Install first:
+
+- pnpm projects: \`pnpm install --frozen-lockfile\` (or fall back to \`pnpm install\` if no lockfile)
+- yarn projects: \`yarn install --immutable\` (or \`yarn install\`)
+- npm projects: \`npm ci\` (or \`npm install\`)
+- cargo / go / other ecosystems: equivalent dependency-fetch step
+
+If \`node_modules/\` (or the ecosystem equivalent) already exists when you arrive — unlikely on a fresh worker but possible across retries — skip the install. Do NOT run a build/test/lint command and then react to its failure by running install; that wastes ~30–60s per cycle and pollutes your reasoning about whether failures are real. **Install first, every time, before anything else.**
+
 # What you read
 - The just-completed task entry in \`${FILES.tasks.path(ticketLabel)}\`.
 - Diff since the previous task's commit (latest HEAD vs. prior-iteration's task commit).
@@ -106,17 +122,40 @@ This batch ran ${taskIds.length} Task agents concurrently. Once you've merged th
 - ALL prior iteration findings: \`docs/${ticketLabel}/findings/implementation/iteration-*/shallow-review.md\` (for oscillation detection).
 - Any \`logs/\` entries you find useful (routing-authority privilege).
 
-# Mechanical checks (any failure auto-fails)
+# Partial-batch shortcut (skip the expensive sweep when more work is coming)
+After installing deps, **read \`${FILES.tasks.path(ticketLabel)}\` and count remaining \`status: pending\` tasks that are NOT in your just-completed batch.** If any pending tasks remain, the implementation loop is going to fan out at least one more batch after you; running a full build + full unit-test suite right now means you'll re-run them all again on the final-batch review. That's the dominant time sink in the implementation loop on a multi-batch ticket.
+
+When pending tasks remain:
+- Run \`type-check\` and \`secrets-scan\` (cheap, narrow).
+- Set \`build\`, \`unit-tests\`, \`lint\` to \`skip\` in your \`mechanicalChecks\` map; note "deferred to final-batch review — N pending tasks remain" in the corresponding findings rows.
+- Still run the qualitative adversarial review and oscillation detection — a regression in this batch must still loop-back early.
+- Still run \`diff-scope\`, \`acceptance-test-mapping\`, \`dep-manifest\` (cheap, batch-scoped).
+
+When zero pending tasks remain (you're the **final-batch review** for this iteration), run the full mechanical sweep below.
+
+# Mechanical checks (any failure on a non-\`skip\` row auto-fails)
 | Check | What it asserts |
 |---|---|
 | build | Project still builds (e.g., \`yarn build\` or equivalent) |
 | type-check | No new type errors |
-| lint | Linter passes on changed files |
-| unit-tests | Full unit test suite passes |
+| lint | Linter passes on **files in the diff** (use \`git diff --name-only\` to scope, e.g. \`pnpm lint <changed-files>\` or the project's per-file lint invocation). Skip whole-tree lint on a fresh-cloned tree — most of the wall-clock would be spent linting unchanged code, and unrelated pre-existing lint errors aren't yours to fix. |
+| unit-tests | **Tests covering the files in the diff pass**, not the full suite. Compute \`git diff ${baseCommitSha}..HEAD --name-only\` → derive the matching test files (sibling \`*.test.ts(x)\` or co-located \`__tests__/\`) → run only those (e.g. \`pnpm run test:quiet <files>\`). The diff-scoped run is the gate. Run the full suite at most ONCE, only on the final-batch review when zero pending tasks remain, as a final guard — and apply the unrelated-failure rule below to any failures it surfaces. |
 | diff-scope | Files modified match the task's declared context — flag scope creep |
 | acceptance-test-mapping | Every acceptance checkbox in the task has a corresponding test exercising it |
 | secrets-scan | No credentials / keys / tokens in the diff (gitleaks-style) |
 | dep-manifest | If manifest files changed, list new deps (caller will surface for human judgment) |
+
+# Unrelated test / lint failures classify as \`pass\` (with evidence)
+
+A test or lint failure that the diff didn't cause is NOT this iteration's defect. **Don't re-run the full suite to "be sure"** — derive the answer from the diff. Procedure:
+
+1. \`failingPaths\` = the file paths reported by the failing tests / lint rules.
+2. \`changedPaths\` = output of \`git diff ${baseCommitSha}..HEAD --name-only\`.
+3. If \`failingPaths ∩ changedPaths = ∅\`, classify the failure as **unrelated** and mark the check \`pass\`. In your findings, cite the empty intersection as evidence (list both sets explicitly), and add a one-line WARNING noting the pre-existing failure so a human can spot the broader project drift.
+4. If \`failingPaths ∩ changedPaths ≠ ∅\`, the failure is yours: mark the check \`fail\` and treat it as a BLOCKER.
+5. If a failure's path is plausibly transitively-impacted (e.g. a snapshot test in an unchanged file that depends on a changed component), spend ONE isolated re-run on it to confirm. If the isolated re-run passes, classify as **flaky** and mark the check \`pass\` with a one-line WARNING. Do not re-run the full suite.
+
+The wrong move — and the most common one — is re-running \`pnpm test\` three times across the whole project to "confirm" the failures are flaky. That's a ~10-minute wall-clock cost that the empty-intersection proof would have given you in seconds.
 
 **Tools.**
 - Mechanical checks execute through the shell (the project's \`yarn\` / \`pnpm\` / \`cargo\` scripts, the project's secrets scanner (e.g., \`gitleaks\`) or equivalent, manifest diff via \`git diff\`).
@@ -180,9 +219,10 @@ export async function runShallowReviewPostDone(args: {
    * with abort-on-conflict.
    */
   parallelBranches: string[]
+  baseCommitSha: string
 }): Promise<RunAgentWithHookResult<ShallowReviewResult>> {
   "use workflow"
-  const { ctx, iteration, taskIds, discoveredTaskIds, parallelBranches } = args
+  const { ctx, iteration, taskIds, discoveredTaskIds, parallelBranches, baseCommitSha } = args
   return runAgentWithHook<ShallowReviewResult>({
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
@@ -195,6 +235,7 @@ export async function runShallowReviewPostDone(args: {
       taskIds,
       discoveredTaskIds,
       parallelBranches,
+      baseCommitSha,
       seq: ctx.logSeq,
     }),
     resultSchema: z.toJSONSchema(shallowReviewResultSchema),
