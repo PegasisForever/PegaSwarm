@@ -143,6 +143,15 @@ When this prompt asks you to investigate N independent items in parallel, spawn 
 
 **Skeptical threshold.** Sub-agents look authoritative; that's the trap. When a sub-agent returns a confident outcome, verify the evidence is concrete — explicit code that defines the behavior, a clear test that exercises it, a documented decision, a measured value. Thin evidence (a single ambiguous file, a comment without context, "by convention" hand-wave, a passing check whose probe doesn't actually exercise the thing under review) is NOT a confirmed outcome — treat the item as unresolved / flag it for closer review. The cost of an extra check is small; the cost of a confident wrong answer is high.
 
+**Concurrency budget — chrome sub-agents are capped, everything else isn't.**
+
+Spawning N parallel chromium processes is RAM-expensive — a worker container has a memory cap (\`DOCKER_SANDBOX_MAX_MEMORY_MB\`, default 12 GB), the cursor harness and the agent's own session take a chunk of that, and each chromium instance adds another GB+. Past runs have OOM-killed the worker by stacking 5–8 chrome sub-agents on top of \`pnpm build\` + \`pnpm test\`.
+
+- **Non-chrome sub-agents** — file reads, grep, \`tsc --noEmit\`, lint, secrets scan, dependency manifest diff, \`git diff\`, gitleaks, context7 library lookups, plain shell work: **no concurrency limit.** Spawn one per item, all in parallel.
+- **Chrome-using sub-agents** — anything that calls the chrome-devtools MCP at any point during its run (navigate, snapshot, screenshot, Lighthouse, evaluate_script, performance trace, etc.): **at most 2 in flight at any time.** A sub-agent that touches chrome counts as chrome-using for its whole lifetime; you can't "use chrome briefly then free it" within one sub-agent.
+
+**Prefer batching over fan-out for chrome work.** Switching between states / stories / viewports / pages inside the SAME chrome session is cheap (one navigate call); spawning a new chromium process for each is expensive. When the prompt above asks you to investigate N chrome-using items (state walkthroughs, per-viewport Lighthouse runs, per-page a11y snapshots, multiple device emulations), prefer ONE sub-agent that walks all N sequentially in a single chrome session over N sub-agents with isolated contexts. The sub-agent still returns a structured per-item verdict (one entry per item) — only the chromium-process cost is batched, not the analysis. Split into 2 sub-agents only when there's a clear independence axis worth a second chromium (e.g., one for desktop viewport + one for mobile viewport).
+
 **Fallback when sub-agent spawning isn't available.** If your harness does not expose a sub-agent or parallel-task mechanism, run each investigation as a distinct focused pass within your own session — one item at a time, with an explicit reset between items — so the independence property holds and conclusions from one item don't bleed into the next.
 `.trim()
 
