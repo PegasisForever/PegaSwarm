@@ -306,6 +306,21 @@ def cmd_wait(args: argparse.Namespace) -> None:
     """Block until EITHER a Linear thread reply lands OR a watched PR has new
     activity since the last call. State per PR is persisted across script
     invocations so events that arrive while the LLM is thinking are not lost.
+
+    **GitHub activity is debounced across two consecutive polls.** When a poll
+    detects a change vs the last-reported (`committed`) snapshot, the script
+    does NOT emit yet — instead it stages the snapshot as `pending` and waits
+    for the next poll (~30s later). If the next poll matches `pending` (state
+    is stable), the script emits the diff vs `committed` and returns. If the
+    next poll differs from `pending`, the state is still in motion (e.g., CI
+    transitioning QUEUED → IN_PROGRESS → SUCCESS), `pending` is replaced with
+    the new snapshot, and we wait another poll. This avoids waking the agent
+    on every intermediate CI state transition.
+
+    `pending` is **not** persisted between script invocations — only `committed`
+    (the last-emitted snapshot) is. After a Linear-reply interrupt, the next
+    script invocation starts fresh and pays at most one extra poll-interval to
+    re-establish stability.
     """
     thread_ids: list[str] = list(args.thread_ids or [])
     pr_urls: list[str] = list(args.pr_urls or [])
@@ -315,7 +330,12 @@ def cmd_wait(args: argparse.Namespace) -> None:
             "wait-question-thread-or-github-activity: at least one of --thread-ids or --pr-urls must be non-empty"
         )
 
+    # Committed = last-emitted snapshot per PR. Persisted to disk so successive
+    # script invocations diff against the right baseline.
     state = _load_state()
+
+    # Pending = staged unstable snapshot per PR. In-memory only; lost on exit.
+    pending: dict[str, dict[str, Any]] = {}
 
     # Baseline pass: capture initial snapshots for any PRs we've never seen
     # before. Don't report the first-sighting; the agent has presumably already
@@ -339,7 +359,7 @@ def cmd_wait(args: argparse.Namespace) -> None:
     while True:
         now = time.monotonic()
 
-        # ---- GitHub poll (every ~30s) ----
+        # ---- GitHub poll (every ~30s, with two-consecutive debouncing) ----
         if pr_urls and (now - last_github_poll) >= GITHUB_POLL_INTERVAL_SEC:
             last_github_poll = now
             for pr_url in pr_urls:
@@ -352,24 +372,42 @@ def cmd_wait(args: argparse.Namespace) -> None:
                     )
                     continue
 
-                prior = state.get(pr_url)
-                if prior is not None:
-                    delta = _diff_pr_snapshot(prior, current)
-                    if delta:
-                        state[pr_url] = _slim_snapshot(current)
-                        _save_state(state)
-                        _emit(
-                            {
-                                "source": "github",
-                                "pr_url": pr_url,
-                                "changes": delta,
-                            }
-                        )
-                        return
-                # Either first sighting (handled in baseline above), or no change.
-                # Refresh the saved snapshot so the next call diffs against the latest.
-                state[pr_url] = _slim_snapshot(current)
-            _save_state(state)
+                committed = state.get(pr_url)
+                # If baseline failed earlier, retry it silently.
+                if committed is None:
+                    state[pr_url] = _slim_snapshot(current)
+                    _save_state(state)
+                    continue
+
+                delta_vs_committed = _diff_pr_snapshot(committed, current)
+                if delta_vs_committed is None:
+                    # No change vs last-reported state — drop any pending entry
+                    # (state bounced back to committed; the brief excursion
+                    # was not worth reporting).
+                    pending.pop(pr_url, None)
+                    continue
+
+                # There IS a change vs committed. Debounce: only emit if this
+                # poll's snapshot matches the prior (pending) snapshot.
+                pending_snap = pending.get(pr_url)
+                if pending_snap is not None and _diff_pr_snapshot(
+                    pending_snap, current
+                ) is None:
+                    # Two consecutive polls show the same changed state — stable.
+                    state[pr_url] = _slim_snapshot(current)
+                    _save_state(state)
+                    _emit(
+                        {
+                            "source": "github",
+                            "pr_url": pr_url,
+                            "changes": delta_vs_committed,
+                        }
+                    )
+                    return
+
+                # Either first-sighting of the change, or state still in motion.
+                # Stage as pending and wait for the next poll to confirm stability.
+                pending[pr_url] = current
 
         # ---- Backend wait (long-poll up to ~30s) ----
         if thread_ids:
