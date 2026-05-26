@@ -3,6 +3,7 @@ import { PassThrough } from "node:stream"
 import {
   agentImage,
   dockerSandboxHomeDir,
+  dockerSandboxMaxMemoryMb,
   isProduction,
 } from "../config.ts"
 import type { AgentCredentials } from "../agent/agent-params.ts"
@@ -102,6 +103,7 @@ export class DockerSandbox extends Sandbox {
       HostConfig: {
         ...(driNode ? { GroupAdd: [String(driNode.gid)] } : {}),
         Privileged: true,
+        Memory: dockerSandboxMaxMemoryMb * 1024 * 1024,
         Binds: [
           `${YARN_CACHE_VOLUME}:${yarnCachePath}`,
           `${PNPM_STORE_VOLUME}:${pnpmStorePath}`,

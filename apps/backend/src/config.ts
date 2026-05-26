@@ -62,3 +62,17 @@ export const maxConcurrentAgentRuns: number = readIntEnv(
   "MAX_CONCURRENT_AGENT_RUNS",
   8,
 )
+
+/**
+ * Per-worker container memory cap, in megabytes. Maps to Docker's
+ * `HostConfig.Memory` when creating sandbox containers. Bounds the
+ * blast radius of an agent that goes runaway (e.g., Shallow Review's
+ * parallel mechanical-checks fan-out stacking pnpm build + pnpm test +
+ * sub-agents + chrome on top of each other) — the worker gets
+ * OOM-killed at this ceiling instead of pulling the host down with it.
+ * Default 12288 (12 GB).
+ */
+export const dockerSandboxMaxMemoryMb: number = readIntEnv(
+  "DOCKER_SANDBOX_MAX_MEMORY_MB",
+  12288,
+)
