@@ -54,10 +54,13 @@ function createCursorClient(baseUrl: string): CursorClient {
   })
 }
 
+const CURSOR_SDK_SERVER_LOG_PATH = "/tmp/cursor-sdk-server.log"
+
 export class CursorHarness extends AgentHarness {
   private client: CursorClient | null = null
   sessionId: string | null = null
   private repoDir: string | null = null
+  private sandbox: Sandbox | null = null
   private modelID: string
   private modelParams: Record<string, string> | undefined
   private systemMessage: string | undefined
@@ -79,6 +82,7 @@ export class CursorHarness extends AgentHarness {
       throw new Error("CURSOR_API_KEY is required for CursorHarness.setup()")
 
     this.repoDir = repoDir
+    this.sandbox = sandbox
     this.systemMessage = systemMessage
 
     await this.startServer(sandbox, repoDir)
@@ -102,18 +106,32 @@ export class CursorHarness extends AgentHarness {
     const startScript = [
       "bash",
       "-c",
-      `nohup cursor-sdk-server --host 0.0.0.0 --port ${CURSOR_SDK_SERVER_PORT} >/tmp/cursor-sdk-server.log 2>&1 &
+      `nohup cursor-sdk-server --host 0.0.0.0 --port ${CURSOR_SDK_SERVER_PORT} >${CURSOR_SDK_SERVER_LOG_PATH} 2>&1 &
     for i in $(seq 1 30); do
-      grep -q '${CURSOR_SDK_SERVER_READY}' /tmp/cursor-sdk-server.log 2>/dev/null && exit 0
+      grep -q '${CURSOR_SDK_SERVER_READY}' ${CURSOR_SDK_SERVER_LOG_PATH} 2>/dev/null && exit 0
       sleep 1
     done
-    cat /tmp/cursor-sdk-server.log >&2
+    cat ${CURSOR_SDK_SERVER_LOG_PATH} >&2
     exit 1`,
     ]
 
     const { exitCode, stderr } = await sandbox.exec(startScript, cwd)
     if (exitCode !== 0)
       throw new Error(`cursor-sdk-server failed to start: ${stderr}`)
+  }
+
+  async collectServerLog(): Promise<string | null> {
+    if (!this.sandbox || !this.repoDir) return null
+    try {
+      const { stdout, exitCode } = await this.sandbox.exec(
+        ["cat", CURSOR_SDK_SERVER_LOG_PATH],
+        this.repoDir,
+      )
+      if (exitCode !== 0) return null
+      return stdout
+    } catch {
+      return null
+    }
   }
 
   private buildPrompt(userPrompt: string, schema: z.ZodType<unknown>): string {

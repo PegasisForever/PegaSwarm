@@ -61,6 +61,21 @@ export async function runAgent<T>(
 
     return { result, branch }
   } finally {
-    if (!interactive) await sandbox.dispose()
+    if (!interactive) {
+      if (hookToken) {
+        try {
+          const serverLog = await harness.collectServerLog()
+          if (serverLog && serverLog.trim()) {
+            await appendLogLine(
+              hookToken,
+              `\n=== cursor-sdk-server.log ===\n${serverLog}`,
+            )
+          }
+        } catch (err) {
+          console.error("[agent] failed to upload server log:", err)
+        }
+      }
+      await sandbox.dispose()
+    }
   }
 }

@@ -25,4 +25,15 @@ export abstract class AgentHarness {
   ): Promise<T>
 
   abstract attachCommand(): string
+
+  /**
+   * Return the harness's in-sandbox server log (e.g. cursor-sdk-server.log)
+   * so the caller can ship it to logs-drain before the sandbox is disposed.
+   * Returns null when there is no server log to collect, the sandbox is no
+   * longer reachable, or the harness type doesn't ship a server process.
+   * Default implementation: no-op.
+   */
+  collectServerLog(): Promise<string | null> {
+    return Promise.resolve(null)
+  }
 }
