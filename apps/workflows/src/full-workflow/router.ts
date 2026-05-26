@@ -147,11 +147,13 @@ ${fanInBlock ? `${fanInBlock}\n\n` : ""}` +
         --thread-ids <the-threadId>
       \`\`\`
 
-      The subprocess blocks until the human replies. The CLI handles the bounded-poll retry loop internally — you do NOT poll yourself; you do NOT retry; you simply block on its stdout. When the human replies, the CLI emits one JSON object on stdout and exits:
+      The subprocess blocks until the human replies. The CLI handles the bounded-poll retry loop internally — you do NOT poll yourself, you do NOT retry, you do NOT auto-default on any intermediate output. You simply read its stdout once it exits. When the human replies, the CLI emits one JSON object on stdout:
 
       \`\`\`json
       {"source": "linear", "thread_id": "...", "user_response": "<reply text>", "unresolved_questions": 0}
       \`\`\`
+
+      **Do not invent a default.** If the subprocess is taking long, just keep waiting — humans take minutes. There is no acceptable exit other than reading a real reply from stdout.
 
    d. **Approval path.** If the reply contains an approval keyword, resolve any open inline threads on the PRD and Tech Plan notes (comment-md MCP), close the Linear question via:
 

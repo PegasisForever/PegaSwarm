@@ -210,6 +210,8 @@ Reviewers sometimes surface bugs that are **real but outside the scope of this P
 
 **Critical:** Do NOT implement your own polling loop with the \`gh\` CLI. The \`external-communications\` CLI (baked into the worker image at \`~/.local/bin/external-communications\`) does the polling + debouncing for you. You simply shell out and block on its stdout. When the subprocess returns, exactly one of two events happened: a human reply on Linear, or stabilized GitHub activity on the PR.
 
+**Idle is NOT a valid exit reason.** The subprocess blocks indefinitely until something actionable happens — no human reply yet, no PR activity yet, means you keep waiting. Do NOT return \`status: BLOCKED\` because "no activity arrived this invocation"; the BLOCKED schema is reserved for infrastructure failures (no-remote / missing-auth / branch-protection). Returning BLOCKED on idle would trigger a Router Mode B escalation and post a Linear question; combined with PR-agent re-invocation that produces an unbounded auto-loop. Just block on the subprocess until it returns a real event.
+
 \`\`\`bash
 external-communications wait-question-thread-or-github-activity \\
   --linear-channel-id ${linearChannelId} \\
