@@ -116,13 +116,20 @@ Read existing \`${prdPath}\` (if present). Write / update it per the template. A
 
   c. **Required state stories per interactive component.** Ship \`default\`, \`hover\`, \`focus\`, \`active\`, \`disabled\`, \`loading\`, \`error\`, \`empty\` (omit any state that genuinely doesn't apply to the component, but the UI Reviewer will check). Each must render visually distinctly from siblings.
 
-  d. **Post-publish self-verification gate (load-bearing — do not skip).** Before declaring this iteration done, open the *published* Storybook URL via the chrome-devtools MCP (rewrite to \`local-deploy:11000\` per the host-rewrite note below) and walk every state story you committed. For each state — Default, Hover, Focus, Active, Disabled, Loading, Error, Empty (where applicable):
-  - Take a screenshot.
-  - Capture the rendered a11y snapshot.
-  - Use \`evaluate_script\` to read the computed \`outline\`, \`outline-color\`, \`box-shadow\`, \`background-color\`, \`color\`, etc. on the focused / hovered / active element, and compute the contrast ratio against the surrounding background.
-  - Confirm the rendered result matches what your \`${uiDesignPath}\` claims for that state (token used, contrast achieved, outline width, visual distinctness from Default).
+  d. **Post-publish self-verification gate (BLOCKING — do not skip, do not let observed failures slide).** Before declaring this iteration \`DONE\`, open the *published* Storybook URL via the chrome-devtools MCP (rewrite to \`local-deploy:11000\` per the host-rewrite note below) and walk every state story you committed. For each state — Default, Hover, Focus, Active, Disabled, Loading, Error, Empty (where applicable):
 
-  If any rendered state is **visually indistinguishable from Default** (state-coverage failure), or any **contrast measurement is below the threshold your \`${uiDesignPath}\` committed to** (non-text UI elements / focus rings ≥ 3:1 per WCAG 2.5.5, body text ≥ 4.5:1), HALT and diagnose before declaring done. The downstream UI Reviewer at step 3 will catch these and force a loop-back; you can save ~10 min of pipeline wall-clock by catching them yourself.
+  1. Take a screenshot. Capture the rendered a11y snapshot.
+  2. Use \`evaluate_script\` to read the computed \`outline\`, \`outline-color\`, \`box-shadow\`, \`background-color\`, \`color\` etc. on the focused / hovered / active element, and compute the contrast ratio against the surrounding background.
+  3. **Pairwise comparison vs Default (mandatory for every interactive state — Hover, Focus, Active, Copied, etc.).** Explicitly diff this state's screenshot against the Default story's screenshot using \`evaluate_script\` (canvas-based pixel diff, or sample representative pixels on the affordance and compare RGB values), OR confirm via the rendered a11y tree + computed-style snapshot that there is a meaningful visual delta. If the state renders pixel-identical to Default, it is **not a real state** — the story is decorative-only and the user will see no feedback for that interaction. This is a state-coverage failure regardless of what \`${uiDesignPath}\` claims.
+  4. Confirm the rendered result matches what your \`${uiDesignPath}\` claims for that state (token used, contrast achieved, outline width).
+
+  **Hard-stop conditions — if ANY of the following are true, you MUST NOT return \`status: DONE\`. Fix the code, re-publish, and re-walk:**
+
+  - Any interactive state (Hover, Focus, Active, Copied, …) renders pixel-identical to Default after the play function / decorator settles.
+  - Any contrast measurement is below the threshold your \`${uiDesignPath}\` committed to. Defaults to: non-text UI elements / focus rings ≥ 3:1 per WCAG 2.5.5; body text ≥ 4.5:1; large text ≥ 3:1. Active states only; settled-after-animation frame only.
+  - The published Storybook didn't load, a state story errored, or a chrome-devtools call failed — you can't claim verification on something you didn't actually verify.
+
+  **Returning \`DONE\` while knowing one of these conditions is true is a prompt violation.** The downstream UI Reviewer at step 3 will catch them anyway and the Router will force a loop-back — the gate exists so you catch them yourself and save the ~10 min of wall-clock per loop-back. "I noticed Hover looked like Default but published anyway and let the reviewer catch it" is exactly the failure mode this gate is meant to prevent.
 
   **Also self-detect story-vs-production divergence (the #1 source of multi-iteration loop-backs on visual issues).** Story CSS modules — files matching \`*.stories.module.css\` — apply ONLY to the story isolate. The production component imports its own (separate) CSS module or uses component-level CSS-in-JS. If you fix a focus ring / hover style by editing \`*.stories.module.css\`, the production component will render WITHOUT those styles when actually wired into a page.
 

@@ -88,7 +88,7 @@ export function buildPrAgentPrompt(args: {
   const prSetup = existingPrUrl
     ? `An existing PR is open at ${existingPrUrl}. Push any new commits on the working branch to update it. Do NOT open a new PR.
 
-After any direct-fix commits this invocation, re-run the artifact-cleanup-and-summary commit (see § Artifact cleanup commit below) so the PR's final commit on the branch always has only \`prd.md\` + \`summary.md\` under \`docs/${ticketLabel}/\`.`
+**This is invocation ${invocationIndex} (NOT the first).** The cleanup commit is no longer optional — it runs at the END of every invocation regardless of whether a direct-fix landed. See § Artifact cleanup commit below for the full lifecycle. After your poll → classify → act phase completes, you must: write your own findings/log → run the cleanup find command → commit → push → return. The branch should leave this invocation with exactly \`prd.md\` + \`summary.md\` under \`docs/${ticketLabel}/\`, same as the state in which it arrived.`
     : githubRemoteUrl
       ? `1. **First** — run the artifact cleanup commit (see § Artifact cleanup commit below). This must happen BEFORE \`gh pr create\` so the PR opens with the consolidated docs already in place.
 2. **Then** — file Linear tickets for out-of-scope bugs (see § Out-of-scope follow-ups below). Capture the new ticket IDs for the PR description.
@@ -106,39 +106,67 @@ You are a routing-authority agent. You open the PR (on first invocation) or upda
 # PR setup
 ${prSetup}
 
-# Artifact cleanup commit (load-bearing — runs on first invocation, and after every direct-fix invocation)
+# Artifact cleanup commit (load-bearing — runs at the END of EVERY invocation, no exceptions)
 
 The pipeline leaves a lot of intermediate state under \`docs/${ticketLabel}/\` — ui-design, tech-plan, tasks, every reviewer's findings file, every agent's log, screenshot evidence, project-context, etc. That state is load-bearing while the pipeline is running but **noise after merge**. Future engineers reading the merged PR want the PRD + a human-readable summary, not 30+ files of per-iteration scaffolding.
 
-**Final state under \`docs/${ticketLabel}/\` must be exactly two files**:
+**Final state under \`docs/${ticketLabel}/\` after EVERY invocation must be exactly two files**:
 
 1. \`docs/${ticketLabel}/prd.md\` — unchanged (Planning's product spec).
-2. \`docs/${ticketLabel}/summary.md\` — written by YOU, consolidating everything else into one human-readable document. Template at the bottom of this prompt.
+2. \`docs/${ticketLabel}/summary.md\` — written / updated by YOU, consolidating everything into one human-readable document. Template at the bottom of this prompt.
 
-## How to do this commit
+**Why every invocation, not just first / direct-fix:** the PR-agent monitor loop can fire many times across the PR's lifetime (BLOCKED returns, idle polls, escalation re-invokes, direct-fix invocations). Each one writes its own \`findings/pr/<isoTs>.md\` + \`logs/<seq>-step-9-pr-invocation-N.md\` log, and a Router Mode B escalation between them writes its own \`findings/escalations/<isoTs>.md\` + log. If cleanup only runs on first/direct-fix, those records accumulate on the branch across the lifecycle and slowly re-pollute \`docs/${ticketLabel}/\`. Running cleanup at the END of every invocation keeps the branch consistently at "prd + summary" — the operator can always merge from a known-clean state.
 
-1. **Read every artifact you're about to delete** so the summary doesn't lose anything irrecoverable:
-   - \`docs/${ticketLabel}/prd.md\` — keep
-   - \`docs/${ticketLabel}/ui-design.md\` — read, then delete
-   - \`docs/${ticketLabel}/tech-plan.md\` — read, then delete (architectural decisions go into summary)
-   - \`docs/${ticketLabel}/tasks.md\` — read, then delete
-   - \`docs/${ticketLabel}/project-context.md\` (if present) — read, then delete
-   - Every file under \`docs/${ticketLabel}/findings/**\` — read each findings file's Summary + verdict + any BLOCKER/WARNING text; delete after reading
-   - Every file under \`docs/${ticketLabel}/logs/**\` — these are diagnostic; skim for anything load-bearing the summary should capture; delete
-   - Every file under \`docs/${ticketLabel}/evidence/**\` (and any other binary/image evidence dirs) — delete (the merged-PR history doesn't need raw screenshots; the human approver already saw them at deep-review time)
-2. Also read the actual code diff so the summary's "What shipped" section is grounded in reality: \`git diff <base-branch>..HEAD -- 'src/**'\` (where \`<base-branch>\` is the pipeline-start anchor — look for the initial commit on this working branch).
-3. **Write \`docs/${ticketLabel}/summary.md\`** following the template at the bottom of this prompt. Be concise — this is a digest, not a re-narration.
-4. **Delete every other file under \`docs/${ticketLabel}/\`**:
+## When the cleanup runs in your invocation lifecycle
 
-   \`\`\`bash
-   find docs/${ticketLabel} -type f \\! -name prd.md \\! -name summary.md -delete
-   find docs/${ticketLabel} -mindepth 1 -type d -empty -delete
-   \`\`\`
+**On the first invocation** (no existing PR — you'll be opening it):
 
-5. Verify: \`ls docs/${ticketLabel}/\` should list exactly \`prd.md\` and \`summary.md\`.
-6. Commit + push with message \`docs(${ticketLabel}): consolidate pipeline artifacts into summary\`. This is the last commit on the branch before the PR opens.
+1. Read every artifact under \`docs/${ticketLabel}/\` (see read-list below) so the summary doesn't lose anything irrecoverable.
+2. Write \`docs/${ticketLabel}/summary.md\` per the template at the bottom.
+3. Run cleanup (delete-everything-except-prd-and-summary, see commands below).
+4. Commit with message \`docs(${ticketLabel}): consolidate pipeline artifacts into summary\`.
+5. File OOS Linear tickets per the next section.
+6. \`gh pr create\` against \`${baseBranch}\` using the PR description template.
+7. Start the monitor loop (poll for events, classify, act).
+8. Before returning your verdict: write your own \`docs/${ticketLabel}/findings/pr/<isoTs>.md\` + agent log → re-run the cleanup find command → commit with message \`docs(${ticketLabel}): cleanup after PR-agent invocation 1\` → push → return.
 
-**On subsequent invocations** (when handling PR feedback): if a direct-fix re-adds intermediate artifacts (e.g., a Shallow Review re-runs and writes new findings), re-run this cleanup commit after the direct-fix so the branch state stays consolidated.
+**On invocations 2+** (PR is already open, you're monitoring):
+
+1. Poll the PR for events. Classify. Act on small/substantive (commit any direct-fix changes; on substantive, prepare to return loop-back).
+2. If a direct-fix landed: read the freshly re-generated artifacts (Shallow Review's new findings, etc.) and **update \`summary.md\`** with the new verdicts / WARNINGs / fix-task IDs.
+3. Write your own \`docs/${ticketLabel}/findings/pr/<isoTs>.md\` (the event-record findings file) + agent log.
+4. **Re-run cleanup** — delete everything under \`docs/${ticketLabel}/\` except \`prd.md\` + (updated) \`summary.md\`. This sweeps:
+   - Your own freshly-written findings/log (they were captured in summary.md and via logs-drain; safe to drop from git).
+   - Any Mode B escalation findings/logs from the prior cycle.
+   - Any Shallow Review / Deep Review / Task / reviewer artifacts that the most-recent loop-back re-added.
+5. Commit with message \`docs(${ticketLabel}): cleanup after PR-agent invocation N\` (substitute N).
+6. Push → return verdict.
+
+## The cleanup command
+
+\`\`\`bash
+find docs/${ticketLabel} -type f \\! -name prd.md \\! -name summary.md -delete
+find docs/${ticketLabel} -mindepth 1 -type d -empty -delete
+\`\`\`
+
+Verify: \`ls docs/${ticketLabel}/\` should list exactly \`prd.md\` and \`summary.md\`.
+
+## Read-list when consolidating into summary.md
+
+Read everything below into your context before deleting. The summary captures whatever signal is worth preserving for a future engineer reading the merged PR — verdicts, architectural decisions, open WARNINGs, OOS tickets.
+
+- \`docs/${ticketLabel}/prd.md\` — keep
+- \`docs/${ticketLabel}/ui-design.md\` — read, then delete
+- \`docs/${ticketLabel}/tech-plan.md\` — read, then delete (architectural decisions distilled into summary)
+- \`docs/${ticketLabel}/tasks.md\` — read, then delete
+- \`docs/${ticketLabel}/project-context.md\` (if present) — read, then delete
+- Every file under \`docs/${ticketLabel}/findings/**\` — read each findings file's Summary + verdict + any BLOCKER/WARNING text; delete after reading
+- Every file under \`docs/${ticketLabel}/logs/**\` — diagnostic; skim for anything load-bearing the summary should capture; delete
+- Every file under \`docs/${ticketLabel}/evidence/**\` (and any other binary/image evidence dirs) — delete (the merged-PR history doesn't need raw screenshots; the human approver already saw them at deep-review time)
+
+Also read the actual code diff so the summary's "What shipped" section is grounded in reality: \`git diff <base-branch>..HEAD -- 'src/**'\` (where \`<base-branch>\` is the pipeline-start anchor — look for the initial commit on this working branch).
+
+**Important:** your own findings file and agent log for THIS invocation are also deleted by the cleanup (you wrote them just before running the cleanup, so they exist on disk for the duration of the invocation but never reach a committed git object). That is intentional — your runtime trace is already in logs-drain via the cursor session. The git side keeps only the consolidated summary.
 
 # Out-of-scope follow-ups (file Linear tickets for pre-existing bugs caught during the run)
 
