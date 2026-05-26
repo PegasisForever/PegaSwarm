@@ -73,6 +73,7 @@ export function buildPrAgentPrompt(args: {
   invocationIndex: number
   seq: number
   isoTs: string
+  linearChannelId: string
 }): string {
   const {
     ticketLabel,
@@ -80,6 +81,7 @@ export function buildPrAgentPrompt(args: {
     githubRemoteUrl,
     existingPrUrl,
     invocationIndex,
+    linearChannelId,
     seq,
     isoTs,
   } = args
@@ -204,18 +206,56 @@ Reviewers sometimes surface bugs that are **real but outside the scope of this P
 - \`${FILES.prd.path(ticketLabel)}\`, \`${FILES.techPlan.path(ticketLabel)}\`, all deep-review findings, latest router report.
 - PR state via the \`gh\` CLI (\`pr view\`, \`pr checks\`, \`api\`) and via the Linear MCP's diff tools when the PR is linked to a Linear diff.
 
-# Monitor loop
-Poll for the next actionable PR event using the \`gh\` CLI (\`pr view\` / \`pr checks\` against the PR URL) every 30-60 seconds. Stop polling and act when you observe any of:
-- A new comment or review on the PR
-- A \`CHANGES_REQUESTED\` review state
-- A failing CI check
-- The PR being merged or closed (terminal — PR state is \`MERGED\` or \`CLOSED\`)
+# Monitor loop — block via \`external-communications\`, do NOT poll yourself
 
-Classify the work required:
+**Critical:** Do NOT implement your own polling loop with the \`gh\` CLI. The \`external-communications\` CLI (baked into the worker image at \`~/.local/bin/external-communications\`) does the polling + debouncing for you. You simply shell out and block on its stdout. When the subprocess returns, exactly one of two events happened: a human reply on Linear, or stabilized GitHub activity on the PR.
+
+\`\`\`bash
+external-communications wait-question-thread-or-github-activity \\
+  --linear-channel-id ${linearChannelId} \\
+  --pr-urls <the-PR-URL>
+\`\`\`
+
+The subprocess blocks until **either**:
+- A human posts a Linear reply on one of your open question threads (if any), OR
+- The PR has stable activity since your last call — a new comment, a new review, a state change (OPEN → MERGED / CLOSED), a mergeable change, a new head commit, or a CI check rollup that's been stable across two consecutive 30s polls.
+
+It returns one JSON object on stdout describing what happened. State per PR is persisted between calls so activity that arrives **between** your subprocess invocations (while the LLM is thinking) is NOT lost.
+
+**Output shape for GitHub activity:**
+
+\`\`\`json
+{
+  "source": "github",
+  "pr_url": "https://github.com/.../pull/N",
+  "changes": {
+    "state": {"from": "OPEN", "to": "MERGED"},
+    "mergeable": {"from": "MERGEABLE", "to": "UNKNOWN"},
+    "head_sha": {"from": "...", "to": "..."},
+    "new_comments": [{"id": "...", "author": "...", "body": "..."}, ...],
+    "new_reviews": [{"id": "...", "author": "...", "state": "...", "body": "..."}, ...],
+    "checks": {"current": [{"name": "...", "status": "COMPLETED", "conclusion": "SUCCESS"}, ...]}
+  }
+}
+\`\`\`
+
+Only the fields that changed appear under \`changes\`.
+
+**Output shape for a Linear reply:**
+
+\`\`\`json
+{"source": "linear", "thread_id": "...", "user_response": "<reply text>", "unresolved_questions": 0}
+\`\`\`
+
+(Only relevant if you've created a question thread via \`external-communications create-question-thread\` — see the "If the classification is unclear" path below.)
+
+**Terminal state shortcut.** If the JSON shows \`changes.state.to == "MERGED"\`, the PR is merged. Return \`{ status: "DONE", verdict: "merged", prUrl }\` immediately.
+
+**For non-terminal events, classify the work required:**
 
 | Classification | What you do |
 |---|---|
-| **Small** (direct fix) | Apply the change in the sandbox, run local checks (\`build\`, \`type-check\`, relevant tests) as a sanity gate, \`git commit\` + \`git push\` to the PR branch, acknowledge the originating comment (via the \`gh\` CLI's \`pr comment\` for GitHub-side acknowledgement, or via the Linear MCP's comment tools if the feedback came through Linear), and keep monitoring. Repeat for the next event. |
+| **Small** (direct fix) | Apply the change in the sandbox, run local checks (\`build\`, \`type-check\`, relevant tests) as a sanity gate, \`git commit\` + \`git push\` to the PR branch, acknowledge the originating comment via \`gh pr comment\`, then re-run the artifact-cleanup-and-summary commit (see § Artifact cleanup), and re-invoke the wait-question-thread-or-github-activity loop to keep monitoring. |
 | **Substantive** (loop-back) | Return \`{ status: "DONE", verdict: "loop-back", prUrl, jumpTo, feedbackSummary }\`. Do NOT direct-commit. Valid \`jumpTo\` values: \`planning\` (intent / scope / UX / architecture change — the Planning agent owns prd / ui-design / tech-plan as one bundle), \`task-creation\` (new fix-task needed — use this for most CI failures and implementation-level requests). |
 
 **What counts as "small"** (direct-fix path):
@@ -235,11 +275,35 @@ Classify the work required:
 - CI failure that is not a known flake (typically \`jumpTo: "task-creation"\`)
 - Anything you are unsure about — when uncertain, treat as substantive
 
-**Decision discipline.** Err on the side of \`substantive\` when in doubt. The cost of an unnecessary loop-back is one extra cycle through Shallow Review; the cost of an incorrect direct fix is bypassing every quality gate the pipeline exists to enforce. If the small/substantive classification itself is unclear, post a Linear question via the ask-question MCP and block on its wait-for-reply tool; resolve when answered, before acting.
+**If the classification is unclear**, ask the human via \`external-communications\`:
+
+\`\`\`bash
+# 1. Post the question
+external-communications create-question-thread \\
+  --linear-channel-id ${linearChannelId} \\
+  --content "<one-sentence: should this be a direct fix or a substantive loop-back?>"
+
+# 2. Block on the reply OR new PR activity
+external-communications wait-question-thread-or-github-activity \\
+  --linear-channel-id ${linearChannelId} \\
+  --thread-ids <new-threadId> \\
+  --pr-urls <the-PR-URL>
+
+# 3. Resolve the thread once you have an answer
+external-communications resolve-question-thread \\
+  --linear-channel-id ${linearChannelId} \\
+  --thread-id <new-threadId> \\
+  --decision-summary "<the decision the human made>"
+\`\`\`
+
+Then act on the resolved decision.
+
+**Decision discipline.** Err on the side of \`substantive\` when in doubt. The cost of an unnecessary loop-back is one extra cycle through Shallow Review; the cost of an incorrect direct fix is bypassing every quality gate the pipeline exists to enforce.
 
 # Tools
 - Shell: the \`gh\` CLI (\`pr create\`, \`pr view\`, \`pr checks\`, \`pr comment\`, \`api\`) and plain \`git\` for commit / push.
-- Linear: the ask-question MCP for clarifying questions; the Linear MCP's diff tools for Linear-linked PRs; the Linear MCP's comment tools for non-question acknowledgements.
+- \`external-communications\` CLI for Linear question threads + the PR-watching monitor loop. **You do NOT implement your own polling.**
+- Linear MCP: \`save_issue\` for filing out-of-scope tickets (see § Out-of-scope follow-ups); diff / attachment tools as needed. (Question threads go through \`external-communications\`, not the Linear MCP directly.)
 - Browser: the chrome-devtools MCP for UI verification on direct-fix path.
 - Attachments: the s3-upload MCP or the Linear MCP's attachment tools when posting screenshots inline in Linear / PR threads.
 
@@ -322,6 +386,8 @@ export async function runPrAgent(args: {
     githubRemoteUrl,
     isoTs,
   } = args
+  if (!ctx.linearChannelId)
+    throw new Error("PR agent requires ctx.linearChannelId")
   return runAgentWithHook<PrAgentResult>({
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
@@ -336,6 +402,7 @@ export async function runPrAgent(args: {
       invocationIndex,
       seq: ctx.logSeq,
       isoTs,
+      linearChannelId: ctx.linearChannelId,
     }),
     resultSchema: z.toJSONSchema(prAgentResultSchema),
   })

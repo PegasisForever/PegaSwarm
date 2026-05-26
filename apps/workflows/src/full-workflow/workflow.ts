@@ -48,10 +48,10 @@ type ReentryStep = "planning" | "task-creation"
  *   - Deep review (step 7) + post-deep-review Router (step 8)
  *   - Long-lived PR (step 9)
  *
- * The Planning agent at step 1 asks the human directly via the ask-question
- * MCP whenever uncertainty survives the decision threshold — there is no
- * `open-questions.md` intermediary and no separate open-questions consolidation
- * step (the former Router Mode A has been removed).
+ * The Planning agent at step 1 asks the human directly via the
+ * `external-communications` CLI whenever uncertainty survives the decision
+ * threshold — there is no `open-questions.md` intermediary and no separate
+ * open-questions consolidation step (the former Router Mode A has been removed).
  *
  * State (branch chain, iteration counters, gate state) lives as plain
  * mutable locals; the workflow framework replays deterministically.

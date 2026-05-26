@@ -25,7 +25,7 @@ These rules apply across multiple agents and are documented once in `orchestrato
 
 ## Step 1 — Planning agentRun
 
-The Planning agent produces all the prototype planning artifacts (`prd.md`, `ui-design.md`, `tech-plan.md`, and `project-context.md` on a fresh project) in a single session, publishes a long-living Storybook deploy, and — when uncertainty survives the decision threshold — asks the human directly via the ask-question MCP and incorporates the answer inline. There is no `open-questions.md` intermediary.
+The Planning agent produces all the prototype planning artifacts (`prd.md`, `ui-design.md`, `tech-plan.md`, and `project-context.md` on a fresh project) in a single session, publishes a long-living Storybook deploy, and — when uncertainty survives the decision threshold — asks the human directly via the `external-communications` CLI and incorporates the answer inline. There is no `open-questions.md` intermediary.
 
 **Input**
 - Initial prompt: the Linear ping (initial run) or the loop-back reason (subsequent runs).
@@ -57,7 +57,7 @@ The Planning agent produces all the prototype planning artifacts (`prd.md`, `ui-
   - If the project requires UI but Storybook is not on the branch: returns `BLOCKED` with `reason: "missing-prerequisite: storybook"`. Does not attempt to set up Storybook itself.
 - **Tech plan authoring.** Reflects what was actually committed in this session — every file in the diff, the intent of each change, integration risks.
 - **Cross-artifact self-coherence.** Because all three primary artifacts are written in one session, locale IDs / component names / scope tags must agree exactly across them — this is the agent's own responsibility, not a downstream reviewer's job. Greps its own diff before committing.
-- **Asks the human directly when needed.** For choices where the [[decision threshold]] favors asking, posts each question as its own thread via the ask-question MCP (one thread per question — bundling breaks reply correlation), blocks on the reply, incorporates the answer into the artifact being written in the same session, and closes the thread with a decision summary. Tags human-sourced decisions inline so they're traceable.
+- **Asks the human directly when needed.** For choices where the [[decision threshold]] favors asking, posts each question as its own thread via the `external-communications` CLI (one thread per question — bundling breaks reply correlation), blocks on the reply, incorporates the answer into the artifact being written in the same session, and closes the thread with a decision summary. Tags human-sourced decisions inline so they're traceable.
 - **No `open-questions.md`.** Uncertainty is either resolved by the agent (defensible default + inline rationale) or surfaced to the human inline. There is no deferred-question audit log.
 
 **Orchestrator response**
@@ -90,7 +90,7 @@ The Planning agent produces all the prototype planning artifacts (`prd.md`, `ui-
   - **Pre-implementation architecture review** of the tech plan: Security, API surface, Migration safety, Performance posture, Constitution / `project-context.md` compliance
 - BLOCKER / WARNING classification; zero findings requires explicit justification.
 - **No oscillation check** — that responsibility is now in the Router (step 4). The reviewer commits its findings and exits.
-- **Tools.** Drives Storybook via the chrome-devtools MCP when needed to verify claims in `ui-design.md` against the rendered components. May use the context7 MCP to verify external API / library assumptions in `tech-plan.md`. Per [review agent discipline](orchestrator.md#review-agent-discipline-anti-bias): does NOT use the Linear or ask-question MCPs, and does not read any other agent's logs / findings.
+- **Tools.** Drives Storybook via the chrome-devtools MCP when needed to verify claims in `ui-design.md` against the rendered components. May use the context7 MCP to verify external API / library assumptions in `tech-plan.md`. Per [review agent discipline](orchestrator.md#review-agent-discipline-anti-bias): does NOT use the Linear MCP or the `external-communications` CLI, and does not read any other agent's logs / findings.
 
 **Orchestrator response**
 - Findings consumed by Router (Mode A) in step 4.
@@ -130,7 +130,7 @@ The Planning agent produces all the prototype planning artifacts (`prd.md`, `ui-
 - Optional: persona walkthroughs (5 fixed archetypes) as scripted browser sessions driven via the chrome-devtools MCP.
 - Zero findings requires explicit justification.
 - **No oscillation check** — that responsibility is now in the Router (step 4). The reviewer commits its findings and exits.
-- Per [review agent discipline](orchestrator.md#review-agent-discipline-anti-bias): does NOT use the Linear or ask-question MCPs, and does not read any other agent's logs / findings.
+- Per [review agent discipline](orchestrator.md#review-agent-discipline-anti-bias): does NOT use the Linear MCP or the `external-communications` CLI, and does not read any other agent's logs / findings.
 
 **Orchestrator response**
 - Findings consumed by Router (Mode A) in step 4.
@@ -197,12 +197,12 @@ Triggered after the parallel reviewers run (step 4) or after deep review (step 8
       - **Storybook** — re-use the long-living URL recorded in the `## Storybook URL` section of `ui-design.md` verbatim (the Planning agent published it via the local-deploy MCP). The Storybook *is* the UI design surface; there is no separate UI design summary note.
 
       All three URLs go into `router.md` for audit.
-   b. Posts ONE Linear question via the ask-question MCP listing the three links. Terse — one sentence plus the bulleted links plus reply instructions. The human replies with an approval keyword (`approve` / `ok` / `lgtm` / `ship`) or describes the changes needed for a loop-back.
-   c. Blocks on the ask-question MCP's wait-for-reply tool until the human replies.
-   d. **Approval path.** If the reply contains an approval keyword, the Router resolves any open inline threads on the PRD and Tech Plan notes via the comment-md MCP, resolves the Linear question via the ask-question MCP with a decision summary, and returns `verdict: proceed`.
+   b. Posts ONE Linear question via the `external-communications` CLI listing the three links. Terse — one sentence plus the bulleted links plus reply instructions. The human replies with an approval keyword (`approve` / `ok` / `lgtm` / `ship`) or describes the changes needed for a loop-back.
+   c. Blocks on `external-communications wait-question-thread-or-github-activity` until the human replies.
+   d. **Approval path.** If the reply contains an approval keyword, the Router resolves any open inline threads on the PRD and Tech Plan notes via the comment-md MCP, resolves the Linear question via the `external-communications` CLI with a decision summary, and returns `verdict: proceed`.
    e. **Change-request path.** If the reply requests changes, the Router emits `verdict: loop-back` (the change-request text becomes the Planning agent's loop-back reason on re-run). Resolves the Linear question with a decision summary; leaves the comment-md notes in place for the next iteration to reuse or supersede.
    f. **Inline note comments.** While the Linear question is open, the human may leave inline comments on either the PRD note or the Tech Plan note. The Router reads / replies on both via the comment-md MCP for clarification, folds them into routing context, and resolves any threads addressed by the eventual decision before returning. The Storybook is a static deploy and has no comment surface.
-5. **Tools.** Step 4 Mode A without the gate, and step 8 Mode A, are primarily reasoning steps over committed files — the Router reads findings files, planning artifacts, and (per routing-authority privilege) all `logs/` entries directly from the branch, with no external integrations. The inline gate at sub-step 4 above (pipeline step 4 only, when approval is required) additionally uses the comment-md MCP, the ask-question MCP, and (on the small-change skip path) the Linear MCP. May attach supporting screenshots / static-site exports via the s3-upload or local-deploy MCP and link them from the note body.
+5. **Tools.** Step 4 Mode A without the gate, and step 8 Mode A, are primarily reasoning steps over committed files — the Router reads findings files, planning artifacts, and (per routing-authority privilege) all `logs/` entries directly from the branch, with no external integrations. The inline gate at sub-step 4 above (pipeline step 4 only, when approval is required) additionally uses the comment-md MCP, the `external-communications` CLI, and (on the small-change skip path) the Linear MCP. May attach supporting screenshots / static-site exports via the s3-upload or local-deploy MCP and link them from the note body.
 
 **Files written**
 - `findings/prototype/iteration-<N>/router.md` (step 4)
@@ -216,8 +216,8 @@ Triggered by the orchestrator on error conditions: iteration cap exceeded, non-R
 - Pointer to a context blob describing the error condition + the current branch state.
 
 **Behavior**
-- Posts progress summary + the failure to Linear via the ask-question MCP. May attach supporting artifacts via the s3-upload, local-deploy, or Linear MCP (whichever fits the artifact type).
-- Asks the human what to do. Blocks on the ask-question MCP's wait-for-reply tool, then resolves the thread once the human responds.
+- Posts progress summary + the failure to Linear via the `external-communications` CLI. May attach supporting artifacts via the s3-upload, local-deploy, or Linear MCP (whichever fits the artifact type).
+- Asks the human what to do. Blocks on `external-communications wait-question-thread-or-github-activity`, then resolves the thread once the human responds.
 - Returns `status: DONE` plus the chosen `action`:
 
 | `action` | meaning | required fields | typical use |
@@ -242,7 +242,7 @@ Triggered by the orchestrator on error conditions: iteration cap exceeded, non-R
 
 ## Step 4.5 — Human Gate (handled inline by Router)
 
-No longer a standalone orchestrator step. The Router (step 4, Mode A prototype invocation) runs the gate inline whenever it decides approval is required — creating a markdown note via the comment-md MCP carrying the PRD + Storybook URL + tech plan + Router report, posting a Linear question via the ask-question MCP linking to the note, and blocking on its wait-for-reply tool until the human replies. An approval keyword in the reply resolves the thread and emits `verdict: proceed`; a change request emits `verdict: loop-back` with `jumpTo` derived from the human's feedback (default: step 1). See [Steps 4 and 8 § Mode A — Inline human-approval gate](#mode-a---reviewer-finding-routing).
+No longer a standalone orchestrator step. The Router (step 4, Mode A prototype invocation) runs the gate inline whenever it decides approval is required — creating a markdown note via the comment-md MCP carrying the PRD + Storybook URL + tech plan + Router report, posting a Linear question via the `external-communications` CLI linking to the note, and blocking on its wait-for-reply tool until the human replies. An approval keyword in the reply resolves the thread and emits `verdict: proceed`; a change request emits `verdict: loop-back` with `jumpTo` derived from the human's feedback (default: step 1). See [Steps 4 and 8 § Mode A — Inline human-approval gate](#mode-a---reviewer-finding-routing).
 
 Skipped when the Router (Mode A) judges the change small enough to skip approval — in that case the Router posts a Linear FYI via the Linear MCP and returns `proceed` immediately.
 
@@ -265,7 +265,7 @@ Skipped when the Router (Mode A) judges the change small enough to skip approval
 **Behavior**
 - Each task entry contains: `id` (hash-based for collision safety), `status` (`pending` / `done` / `cancelled` / `superseded`), `priority`, `description`, `blocked_by` (acyclic), `discovered_from` (optional), `supersedes` (optional, atomically transitions target to `superseded`), `context` (pre-cited excerpts with `[Source: path#section]` citations — bare pointers not acceptable), `acceptance` (observable, mechanically-checkable criteria).
 - On loop-back: may transition obsolete tasks to `status: cancelled`.
-- **Tools.** May consult the context7 MCP when drafting `context` excerpts that depend on external library APIs. Does not use the chrome-devtools, ask-question, or Linear MCPs — this agent only reads existing artifacts and writes `tasks.md`.
+- **Tools.** May consult the context7 MCP when drafting `context` excerpts that depend on external library APIs. Does not use the chrome-devtools or Linear MCPs and does not shell out to the `external-communications` CLI — this agent only reads existing artifacts and writes `tasks.md`.
 
 **Orchestrator response**
 - `DONE` / `NO_OP` → enter implementation loop (step 6a).
@@ -299,7 +299,7 @@ Skipped when the Router (Mode A) judges the change small enough to skip approval
 - **No-progress detection:** if every pending task is blocked but no cycle is present → `BLOCKED` with `reason: "all-tasks-blocked-no-progress"`.
 - **Minor UI delta allowance:** may make small mechanical UI changes (adding states to existing components, copy fixes, props for new data shapes) without loop-back. May NOT create new components, change layouts, or modify design tokens — those return `BLOCKED` with `reason: "ui-delta-out-of-scope"`.
 - Returns `NO_OP` only if `tasks.md` has no `pending` items AND no outstanding review findings (both conditions explicitly verified).
-- **Does not post Linear questions.** Ambiguities surface as `BLOCKED` with a reason; routing happens via step 6b. Does not use the ask-question or Linear MCPs.
+- **Does not post Linear questions.** Ambiguities surface as `BLOCKED` with a reason; routing happens via step 6b. Does not use the Linear MCP and does not shell out to the `external-communications` CLI.
 - **Tools.** For UI verification while implementing or extending components, drives Storybook / the dev server via the chrome-devtools MCP (navigation, snapshots, interaction, viewport emulation). For library API lookups, may use the context7 MCP. Falls back to the computer-use MCP only when the target cannot be rendered in a browser.
 
 **Orchestrator response**
@@ -347,7 +347,7 @@ Shallow Review in this mode is a hybrid: it both reviews the diff (a reviewer ta
      - Acceptance → test mapping (every acceptance checkbox has a corresponding test exercising it)
      - Secrets / credentials scan (gitleaks-style)
      - Dependency manifest diff (new deps surfaced for reviewer judgment)
-   - **Tools.** All mechanical checks execute through the shell (the project's `yarn` / `pnpm` / `cargo` scripts, `gitleaks` or equivalent, manifest diff via `git diff`). UI smoke checks of the new diff, when the diff touches rendered UI, drive the running app via the chrome-devtools MCP. Does not use the ask-question or Linear MCPs.
+   - **Tools.** All mechanical checks execute through the shell (the project's `yarn` / `pnpm` / `cargo` scripts, `gitleaks` or equivalent, manifest diff via `git diff`). UI smoke checks of the new diff, when the diff touches rendered UI, drive the running app via the chrome-devtools MCP. Does not use the Linear MCP and does not shell out to the `external-communications` CLI.
    - **Adversarial qualitative review:** BLOCKER/WARNING classification; zero findings requires justification.
 2. **Oscillation detection (routing work).** Compares current findings to prior implementation-loop iterations. Position reversals (`BLOCKER`↔`pass` on the same point, repeated loop-backs to the same layer ≥3 times) are documented in a `## Position changes vs. prior iterations` section. Persistent oscillation biases toward escalating via Router Mode B rather than continuing the loop.
 3. **Routing decision** based on findings + oscillation evidence.
@@ -437,7 +437,7 @@ Step 7 spawns multiple agentRuns: one coordinator + one per `(angle × area)` co
 
 **Production-walkthrough environmental-block skip (desktop-ux / mobile-ux only).** The production app sometimes can't be loaded inside the worker sandbox — backend API unreachable, CORS-blocked, no auth session. When that happens: try once, capture concrete evidence of the block (e.g., `ERR_CONNECTION_REFUSED`, CORS error, login screen that doesn't auth); mark `production-walkthrough` (or `production-walkthrough-mobile`) `skip` with a one-line reason; **do NOT file a WARNING or BLOCKER about the environmental block itself** (a WARNING about "the worker sandbox can't reach the backend" is not actionable code-review signal); fall back to the published Storybook (`local-deploy:11000` URL from `ui-design.md`) plus integration-site source-reading. The other checks (`state-transitions`, `prd-conformance`, `keyboard-flow`, `integration-context`) can usually be exercised against the Storybook + source-read fallback; mark an individual check `skip` only if it specifically requires the live production app and has no Storybook-side approximation. `skip` is for environmental blocks, not difficulty.
 
-Plus angle-specific qualitative review. Zero findings requires explicit justification. **No oscillation check** — Router (step 8) handles cross-pass oscillation detection for deep review. Per [review agent discipline](orchestrator.md#review-agent-discipline-anti-bias): does NOT use the Linear or ask-question MCPs, and does not read any other agent's logs / findings.
+Plus angle-specific qualitative review. Zero findings requires explicit justification. **No oscillation check** — Router (step 8) handles cross-pass oscillation detection for deep review. Per [review agent discipline](orchestrator.md#review-agent-discipline-anti-bias): does NOT use the Linear MCP or the `external-communications` CLI, and does not read any other agent's logs / findings.
 
 **The per-angle check lists above are a baseline, not a ceiling.** They name the mandatory floor of mechanical work each angle owes. If the reviewer notices something the listed checks don't cover but that clearly belongs to its angle — a perf concern on a code path the listed checks didn't sample, a UX failure mode the listed checks would have missed, an a11y regression specific to this feature, an unusual data-flow gap — it must flag a finding under the adversarial rules and MAY append a new entry to `mechanicalChecks` with a descriptive name (e.g., `form-resubmission-race`, `session-fixation`, `memo-cache-eviction`). The mandate is to find what's wrong with the diff from the angle's perspective; the listed checks exist so reviewers don't miss the obvious, not to bound the search.
 
@@ -462,7 +462,7 @@ Plus angle-specific qualitative review. Zero findings requires explicit justific
 
 Constitution compliance is no longer a cross-cutting check — it now lives inside the `correctness` angle. Migration safety and public-API surface remain cross-cutting because they are not area-scoped (migrations and the public API are global concerns).
 
-Cross-cutting reviewers rely on file reads + shell tooling; they do not use the chrome-devtools, Linear, ask-question, or other external MCPs. Per [review agent discipline](orchestrator.md#review-agent-discipline-anti-bias): does not read any other agent's logs / findings.
+Cross-cutting reviewers rely on file reads + shell tooling; they do not use the chrome-devtools MCP, the Linear MCP, the `external-communications` CLI, or other external integrations. Per [review agent discipline](orchestrator.md#review-agent-discipline-anti-bias): does not read any other agent's logs / findings.
 
 **Orchestrator response (all step 7 reviewers)**
 - After all parallel reviewers complete: pass the list of reviewer branches to Router (step 8, Mode A). The Router merges them as its own step 0 — there is no longer a dedicated Merge Findings helper.
@@ -510,7 +510,7 @@ The PR agentRun opens the PR and **keeps running until merged or closed**. It is
 - **Out-of-scope follow-ups (Linear tickets for pre-existing / shared-infrastructure / out-of-scope bugs surfaced during the run).** Before opening the PR, the agent walks every findings file collecting findings flagged out-of-scope (phrases like "pre-existing", "shared infrastructure", "design-system", "out of scope for this ticket"). For each, it searches Linear (via `list_issues` / `search_documentation`) for an existing open ticket on the same root cause to avoid duplicates; if none exists, files a new ticket via the Linear MCP (team derived from the current ticket's prefix; title action-shaped; description includes the originating finding's location, evidence excerpt, suggested fix, and a link back to this PR). Maximum 5 new tickets per PR; related ones bundle into a single ticket with checklist items if the deep review surfaced more than 5. Captured ticket IDs go into both the PR description's `## Out-of-scope follow-ups` section and `summary.md`'s out-of-scope section. If zero out-of-scope findings, the section is omitted from both.
 - Opens PR via shell (`gh pr create` or equivalent). PR description distilled from `prd.md` + `summary.md` + the new Linear-ticket IDs; sections are `## Summary` (PRD-derived), `## Implementation notes` (summary-derived architectural decisions), `## Test plan` (bulleted checklist derived from the PRD acceptance criteria — `tasks.md` is gone by this point), `## Review summary` (one line per deep-review angle), `## Open WARNINGs` (non-blocking WARNINGs with file:line locations; omitted if zero), `## Out-of-scope follow-ups` (Linear ticket links; omitted if none), and `## Full context` (links to `prd.md` + `summary.md`). May attach supporting screenshots via the s3-upload MCP and inline-link them in the description.
 - Monitors PR state (CI checks, review comments, requested changes) via shell (`gh pr view`, `gh pr checks`, `gh api …`) and via the Linear MCP's diff tools when the PR is linked to a Linear diff.
-- May post Linear questions to clarify ambiguous PR feedback via the ask-question MCP (blocking on its wait-for-reply tool, then resolving the thread once resolved). May attach supporting screenshots via the s3-upload MCP or the Linear MCP's attachment tools.
+- May post Linear questions to clarify ambiguous PR feedback via the `external-communications` CLI (blocking on its wait-for-reply tool, then resolving the thread once resolved). May attach supporting screenshots via the s3-upload MCP or the Linear MCP's attachment tools.
 
 **Per-event decision: direct fix vs. loop-back.**
 

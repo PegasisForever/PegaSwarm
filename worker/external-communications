@@ -37,6 +37,7 @@ import os
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 from urllib import error as urlerror
@@ -46,6 +47,7 @@ from urllib import request as urlrequest
 BACKEND_URL = os.environ.get("BACKEND_URL", "http://localhost:3000")
 STATE_DIR = Path(os.environ.get("EXTCOMM_STATE_DIR", "/tmp/external-communications"))
 STATE_FILE = STATE_DIR / "pr-state.json"
+SESSION_ID_FILE = STATE_DIR / "session-id"
 
 GITHUB_POLL_INTERVAL_SEC = 30  # cadence at which we re-check PRs
 BACKEND_WAIT_MS = 30_000  # per-call long-poll window on the backend wait endpoint
@@ -100,6 +102,31 @@ def _save_state(state: dict[str, Any]) -> None:
     tmp = STATE_FILE.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(state, indent=2, sort_keys=True))
     tmp.replace(STATE_FILE)  # atomic on POSIX
+
+
+def _get_or_create_session_id(override: str | None = None) -> str:
+    """Resolve the session ID. Precedence:
+    1. CLI `--session-id` override (when explicitly passed).
+    2. `EXTCOMM_SESSION_ID` env var (when explicitly set).
+    3. The cached session ID in `SESSION_ID_FILE`, creating it on first use.
+
+    Auto-management via the cached file means the agent never has to thread a
+    UUID through multiple subprocess calls — the first call seeds the file,
+    every subsequent call inside the same sandbox reuses it.
+    """
+    if override:
+        return override
+    env = os.environ.get("EXTCOMM_SESSION_ID")
+    if env:
+        return env
+    if SESSION_ID_FILE.exists():
+        cached = SESSION_ID_FILE.read_text().strip()
+        if cached:
+            return cached
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    fresh = str(uuid.uuid4())
+    SESSION_ID_FILE.write_text(fresh)
+    return fresh
 
 
 # ----------------------------------------------------------------------
@@ -265,10 +292,11 @@ def _emit(obj: dict[str, Any]) -> None:
 
 
 def cmd_create_question_thread(args: argparse.Namespace) -> None:
+    session_id = _get_or_create_session_id(args.session_id)
     result = _http_post(
         "/api/question-threads/create",
         {
-            "sessionId": args.session_id,
+            "sessionId": session_id,
             "linearChannelId": args.linear_channel_id,
             "content": args.content,
         },
@@ -277,10 +305,11 @@ def cmd_create_question_thread(args: argparse.Namespace) -> None:
 
 
 def cmd_reply_question_thread(args: argparse.Namespace) -> None:
+    session_id = _get_or_create_session_id(args.session_id)
     result = _http_post(
         "/api/question-threads/reply",
         {
-            "sessionId": args.session_id,
+            "sessionId": session_id,
             "linearChannelId": args.linear_channel_id,
             "threadId": args.thread_id,
             "content": args.content,
@@ -290,10 +319,11 @@ def cmd_reply_question_thread(args: argparse.Namespace) -> None:
 
 
 def cmd_resolve_question_thread(args: argparse.Namespace) -> None:
+    session_id = _get_or_create_session_id(args.session_id)
     result = _http_post(
         "/api/question-threads/resolve",
         {
-            "sessionId": args.session_id,
+            "sessionId": session_id,
             "linearChannelId": args.linear_channel_id,
             "threadId": args.thread_id,
             "decisionSummary": args.decision_summary,
@@ -412,10 +442,11 @@ def cmd_wait(args: argparse.Namespace) -> None:
         # ---- Backend wait (long-poll up to ~30s) ----
         if thread_ids:
             try:
+                session_id = _get_or_create_session_id(args.session_id)
                 result = _http_post(
                     "/api/question-threads/wait",
                     {
-                        "sessionId": args.session_id,
+                        "sessionId": session_id,
                         "linearChannelId": args.linear_channel_id,
                         "threadIds": thread_ids,
                         "maxWaitMs": BACKEND_WAIT_MS,
@@ -459,8 +490,15 @@ def _build_parser() -> argparse.ArgumentParser:
     def add_envelope(p: argparse.ArgumentParser) -> None:
         p.add_argument(
             "--session-id",
-            required=True,
-            help="Session ID (mirrors the MCP mcp-session-id header).",
+            default=None,
+            help=(
+                "Session ID. Optional — if omitted, the script reads "
+                f"$EXTCOMM_SESSION_ID, falls back to {SESSION_ID_FILE}, "
+                "and creates a fresh UUID there on first use. So the agent "
+                "almost never needs to pass this; the cached file means "
+                "every subprocess call inside the same sandbox shares the "
+                "same session."
+            ),
         )
         p.add_argument(
             "--linear-channel-id",

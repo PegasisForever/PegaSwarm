@@ -80,7 +80,7 @@ Check: **${checkName}**
 ${crossCuttingCheckDescription(checkName)}
 
 # Tools
-Cross-cutting reviewers rely on file reads + shell tooling; they do not call the chrome-devtools MCP, Linear MCP, ask-question MCP, or other external integrations.
+Cross-cutting reviewers rely on file reads + shell tooling; they do not call the chrome-devtools MCP, Linear MCP, the \`external-communications\` CLI, or other external integrations.
 
 # Output
 - Write findings to \`${findingsPath}\` (always).

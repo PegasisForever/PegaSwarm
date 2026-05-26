@@ -51,8 +51,9 @@ export function buildPlanningAgentPrompt(args: {
   iteration: number
   loopBackReason: string | null
   seq: number
+  linearChannelId: string
 }): string {
-  const { ticketLabel, iteration, loopBackReason, seq } = args
+  const { ticketLabel, iteration, loopBackReason, seq, linearChannelId } = args
   const prdPath = FILES.prd.path(ticketLabel)
   const uiDesignPath = FILES.uiDesign.path(ticketLabel)
   const techPlanPath = FILES.techPlan.path(ticketLabel)
@@ -157,7 +158,7 @@ For choices where the decision threshold fails (genuinely uncertain — typicall
 
 ### Dispatch all uncertainty in one parallel batch
 
-**Do not ask the human serially.** Whenever you encounter an uncertain choice while drafting an artifact, **note it and keep going with a placeholder / best-guess assumption marked \`TBD: <one-line description>\`**. Once your initial PRD / UI design / tech plan drafts are complete, you'll have an explicit list of all open TBDs. Dispatch one sub-agent per TBD **in a single batch so they run in parallel** — each waits on its own Linear thread independently via the per-thread \`waitQuestionThread\` filter. Three uncertain choices → three sub-agents fired concurrently → ~one human round-trip in wall-clock time (the slowest reply gates the batch), not three.
+**Do not ask the human serially.** Whenever you encounter an uncertain choice while drafting an artifact, **note it and keep going with a placeholder / best-guess assumption marked \`TBD: <one-line description>\`**. Once your initial PRD / UI design / tech plan drafts are complete, you'll have an explicit list of all open TBDs. Dispatch one sub-agent per TBD **in a single batch so they run in parallel** — each waits on its own Linear thread independently by running \`external-communications wait-question-thread-or-github-activity --thread-ids <its-threadId>\`. Three uncertain choices → three sub-agents fired concurrently → ~one human round-trip in wall-clock time (the slowest reply gates the batch), not three.
 
 Only fall back to a sequential single sub-agent when you genuinely have just one open question, or when a later question's framing depends on the answer to an earlier one (rare — say so in your log if you take this path).
 
@@ -166,17 +167,72 @@ Only fall back to a sequential single sub-agent when you genuinely have just one
 For each uncertain choice you identified, dispatch one sub-agent. The sub-agent owns the entire Linear conversation for its question:
 
 1. **Pre-investigate** the codebase + ticket + existing artifacts per the [[sub-agent investigation discipline]] (below). If the sub-agent finds a defensible answer without asking, it returns \`answer-found\` with the rationale and citations — no Linear post happens. You incorporate this answer the same way you'd incorporate a human reply.
-2. **Otherwise the sub-agent asks the human directly** via the ask-question MCP:
-   a. Call \`createQuestionThread\` ONCE — one thread per sub-agent. Capture the returned \`threadId\`. The sub-agent is the only writer on that thread for the lifetime of the question.
+2. **Otherwise the sub-agent asks the human directly** by shelling out to the \`external-communications\` CLI (baked into the worker image at \`~/.local/bin/external-communications\`). All Linear thread state is managed by the CLI; you do NOT need to call any Linear MCP tools for the question-thread lifecycle.
+
+   a. **Create the question thread** ONCE per sub-agent:
+
+      \`\`\`bash
+      external-communications create-question-thread \\
+        --linear-channel-id ${linearChannelId} \\
+        --content "<the question content>"
+      \`\`\`
+
+      Capture the returned \`threadId\` from the stdout JSON (\`{"threadId": "..."}\`). You'll need it for the wait + resolve calls. The sub-agent is the only writer on that thread for the lifetime of the question.
+
    b. **Question format — terse on purpose:**
       - Lead with the question itself in one or two sentences.
       - List concrete options as a tight bulleted enumeration when the answer is a choice. One short clause per option.
       - Answerable in a few words (a letter, an option name, a short phrase). Anything that needs an essay to answer is multiple questions — split into multiple sub-agents.
+
    c. **Do NOT include:** the ticket title, a "Why it matters" / "Background" / "Context" section, code excerpts from the prototype, "what we tried", or a "Recommendation (non-binding)" pre-bake. The thread is already attached to the ticket; the human is the project owner.
-   d. May attach a supporting artifact (screenshot, static-site snapshot) only when the human cannot meaningfully answer without seeing it. Use s3-upload, local-deploy, or the Linear attachment MCP.
-   e. **Block on \`waitQuestionThread\` with \`threadIds: [<your threadId>]\`** — pass the filter so the MCP routes only your thread's reply back to you. Other sub-agents waiting on their own threads concurrently are fine; the MCP dispatches replies in FIFO order by thread. The tool has a bounded server-side wait window (~30s) and returns a discriminated union: \`{ status: "reply", ... }\` when the human replies, or \`{ status: "pending", unresolvedQuestions }\` when the window elapses. **On \`status: "pending"\`, call \`waitQuestionThread\` again IMMEDIATELY with the same \`threadIds\` and keep looping until you get \`status: "reply"\`** — replies are queued server-side between calls, so the retry is loss-free; you may see several \`pending\` responses before the real reply since humans typically take minutes.
-   f. If the reply is ambiguous, call \`replyQuestionThread\` to clarify and \`waitQuestionThread\` again with the same filter (same retry loop on \`pending\`). Do NOT resolve yet.
-   g. **Call \`resolveQuestionThread\` exactly once** when the answer is final, with a one-line decision summary. Failing to resolve leaves the thread dangling.
+
+   d. May attach a supporting artifact (screenshot, static-site snapshot) only when the human cannot meaningfully answer without seeing it. Use s3-upload, local-deploy, or the Linear MCP's attachment tools — these are separate from \`external-communications\` and don't need a session ID.
+
+   e. **Block on the reply** by running:
+
+      \`\`\`bash
+      external-communications wait-question-thread-or-github-activity \\
+        --linear-channel-id ${linearChannelId} \\
+        --thread-ids <your-threadId>
+      \`\`\`
+
+      This blocks the subprocess until the human replies on Linear. The CLI handles the bounded-poll retry loop internally — you do NOT poll yourself; you do NOT retry; you simply block on its stdout. When the human replies, the CLI emits one JSON object on stdout and exits:
+
+      \`\`\`json
+      {
+        "source": "linear",
+        "thread_id": "linear:...",
+        "user_response": "<the human's reply text>",
+        "unresolved_questions": 0
+      }
+      \`\`\`
+
+      (The CLI can ALSO emit \`{"source": "github", ...}\` for PR activity if you pass \`--pr-urls\` — irrelevant for Planning; you only use \`--thread-ids\` here.)
+
+   f. **If the reply is ambiguous**, post a clarifying follow-up:
+
+      \`\`\`bash
+      external-communications reply-question-thread \\
+        --linear-channel-id ${linearChannelId} \\
+        --thread-id <your-threadId> \\
+        --content "<one-sentence clarification>"
+      \`\`\`
+
+      Then re-run \`external-communications wait-question-thread-or-github-activity --thread-ids <your-threadId>\` and block again. Do NOT resolve yet.
+
+   g. **Resolve the thread** exactly once when the final answer is in, with a one-line decision summary:
+
+      \`\`\`bash
+      external-communications resolve-question-thread \\
+        --linear-channel-id ${linearChannelId} \\
+        --thread-id <your-threadId> \\
+        --decision-summary "<one-line summary of the agreed answer>"
+      \`\`\`
+
+      Failing to resolve leaves the thread dangling. Resolve exactly once after the final answer; do not resolve mid-clarification.
+
+   **Session management note:** \`external-communications\` auto-manages the session ID via a cached file on the sandbox (\`/tmp/external-communications/session-id\`). You do NOT need to pass \`--session-id\` — every CLI invocation in the same sandbox shares the same session automatically, so threads you create are visible to your subsequent wait / reply / resolve calls.
+
 3. **The sub-agent returns to you** with: the final answer text, the threadId (for your audit), and whether the answer came from \`source: human\` (Linear reply) or \`source: agent\` (codebase-derived).
 
 ### Your responsibilities (NOT the sub-agents')
@@ -250,6 +306,8 @@ export async function runPlanningAgent(args: {
   "use workflow"
 
   const { ctx, iteration, loopBackReason } = args
+  if (!ctx.linearChannelId)
+    throw new Error("Planning agent requires ctx.linearChannelId")
   return runAgentWithHook<PlanningAgentResult>({
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
@@ -261,6 +319,7 @@ export async function runPlanningAgent(args: {
       iteration,
       loopBackReason,
       seq: ctx.logSeq,
+      linearChannelId: ctx.linearChannelId,
     }),
     resultSchema: z.toJSONSchema(planningAgentResultSchema),
   })

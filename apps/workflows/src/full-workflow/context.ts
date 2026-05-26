@@ -13,9 +13,12 @@ export type AgentRunContext = {
   initBranch: string | undefined
   /**
    * Linear channel id. Set ONLY for agents allowed to interact with Linear:
-   * the Planning agent (context reads + direct ask-question), the Router
-   * (approval gate + error escalation), and the PR agent (post-merge follow-ups).
-   * `undefined` locks down all Linear MCP tools for the agentRun.
+   * the Planning agent (context reads + direct question threads via the
+   * `external-communications` CLI), the Router (approval gate + error
+   * escalation), and the PR agent (post-PR-open monitor loop + clarifying
+   * questions). `undefined` locks down all Linear interaction for the
+   * agentRun — both the Linear MCP and the `external-communications` CLI
+   * paths are off-limits.
    */
   linearChannelId: string | undefined
   /** Deterministic, unique-per-spawn key used to mint the hook token. */

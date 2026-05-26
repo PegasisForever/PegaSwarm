@@ -1,7 +1,3 @@
-- ask-question_createQuestionThread — Create a new question thread to ask the user.
-- ask-question_replyQuestionThread — Reply to an existing question thread.
-- ask-question_resolveQuestionThread — Post a decision summary and resolve a Linear thread.
-- ask-question_waitQuestionThread — Block until a user replies in an open question thread.
 - chrome-devtools_click — Click an element on the page.
 - chrome-devtools_close_page — Close a browser page.
 - chrome-devtools_drag — Drag one element onto another.
@@ -88,3 +84,12 @@
 - local-deploy_allocate_subpath — Allocate a unique deployment subpath for a static site.
 - local-deploy_upload_website — Upload a local folder as a static website.
 - s3-upload_upload_file — Upload a local file to S3 and return a public URL.
+
+In addition, the worker image ships a Python CLI at `~/.local/bin/external-communications`. It is NOT an MCP — the agent shells out to it as a subprocess and blocks on stdout. Subcommands:
+
+- `external-communications create-question-thread --linear-channel-id <id> --content <markdown>` — open a new Linear question thread.
+- `external-communications reply-question-thread --linear-channel-id <id> --thread-id <id> --content <markdown>` — append a clarifying reply to an open thread.
+- `external-communications resolve-question-thread --linear-channel-id <id> --thread-id <id> --decision-summary <one-line>` — post the final decision and mark the thread resolved.
+- `external-communications wait-question-thread-or-github-activity --linear-channel-id <id> [--thread-ids T1 T2 ...] [--pr-urls URL1 URL2 ...]` — block until EITHER a Linear reply lands on one of the named threads OR a watched PR has stable activity (new comment, new review, state change, mergeable change, new commit, or settled CI rollup) since the last invocation. Per-PR state is persisted to disk so activity between calls is not lost. GitHub activity is debounced across two consecutive 30s polls so intermediate CI transitions don't wake the agent.
+
+Session ID is auto-managed by the CLI (cached at `/tmp/external-communications/session-id`) so prompts only ever need to pass `--linear-channel-id` + the per-call args.

@@ -25,11 +25,11 @@ import {
 //          authority, or invariant violation.
 //
 // (The former Mode A — open-questions handling — has been removed. The
-// Planning agent at step 1 now asks the human directly via the ask-question
-// MCP whenever uncertainty survives the decision threshold; there is no
-// longer an open-questions.md intermediary for the Router to consolidate.
-// What used to be Mode B is now Mode A, and what used to be Mode C is now
-// Mode B.)
+// Planning agent at step 1 now asks the human directly (via the
+// `external-communications` CLI baked into the worker image) whenever
+// uncertainty survives the decision threshold; there is no longer an
+// open-questions.md intermediary for the Router to consolidate. What used
+// to be Mode B is now Mode A, and what used to be Mode C is now Mode B.)
 //
 // Both modes return through the same agentRun primitive but use mode-specific
 // prompts and result schemas; the workflow file picks the runRouterModeX
@@ -67,8 +67,9 @@ export function buildRouterModeAPrototypePrompt(args: {
   iteration: number
   parallelBranches: string[]
   seq: number
+  linearChannelId: string
 }): string {
-  const { ticketLabel, iteration, parallelBranches, seq } = args
+  const { ticketLabel, iteration, parallelBranches, seq, linearChannelId } = args
   const findingsPath = FILES.protoRouterFindings.path(ticketLabel, iteration)
   const fanInBlock = buildFanInMergeStep({
     branches: parallelBranches,
@@ -117,18 +118,66 @@ ${fanInBlock ? `${fanInBlock}\n\n` : ""}` +
 3. **Approval-required decision.** Decide whether human approval is required before proceeding to step 5:
    - **Approval required** (default for material changes) → run the inline human-approval gate (step 4 below) before returning the verdict.
    - **Skip approval** (only for small changes — copy fixes, isolated typo corrections, minor wording shifts that don't change scope) → skip the gate; justification recorded in the router report; post a Linear FYI and return \`verdict: proceed\` immediately.
-4. **Inline human-approval gate** (only when approval is required). Runs BEFORE returning the final verdict:
+4. **Inline human-approval gate** (only when approval is required). Runs BEFORE returning the final verdict. All Linear thread state is managed via the \`external-communications\` CLI (baked into the worker image at \`~/.local/bin/external-communications\`); session ID is auto-managed via a cached file, so you only ever pass \`--linear-channel-id\` + the per-call args.
+
    a. Publish three browseable artifacts for the human to review:
       - **Full PRD** — read the current \`${FILES.prd.path(ticketLabel)}\` from the working branch and push its full content (no summarization, no Router commentary, no front-matter additions) into a fresh comment-md note via the comment-md MCP. Capture the returned URL.
       - **Full Tech Plan** — same shape, with the current \`${FILES.techPlan.path(ticketLabel)}\` content. Capture its URL.
       - **Storybook** — read the long-living URL from the \`## Storybook URL\` section of \`${FILES.uiDesign.path(ticketLabel)}\` (the Planning agent published it via the local-deploy MCP; the URL survives that agent's sandbox shutdown). Use it verbatim — do not re-upload or summarize.
 
       Commit all three URLs into the router report at \`${findingsPath}\` so the audit trail captures them. **Do NOT bundle PRD + tech plan + Storybook into a single combined note.** Three links → three distinct surfaces the human can open independently. The Storybook is the UI design surface, so there is no separate "UI design summary" note — if the human wants UI design rationale beyond what they can see in Storybook, they will ask in the thread.
-   b. Post a Linear question via the ask-question MCP. Per the question-format rules above, keep the post terse — one sentence stating the iteration is ready for approval, then a bulleted list with the three links (labelled \`PRD\` / \`Tech plan\` / \`Storybook\`), then the reply instructions. No "review package" prose, no recap of what changed, no summary of findings. Invite the human to reply with an approval keyword (\`approve\` / \`ok\` / \`lgtm\` / \`ship\`) or describe the changes needed for a loop-back.
-   c. Block on the ask-question MCP's wait-for-reply tool until the human replies.
-   d. **Approval path.** If the reply contains an approval keyword, resolve any open inline threads on the PRD and Tech Plan notes (comment-md MCP), close the Linear question via the ask-question MCP with a decision summary, and return \`verdict: proceed\`.
-   e. **Change-request path.** If the reply requests changes, emit \`verdict: loop-back\`. Close the Linear thread with a decision summary; leave the comment-md notes in place for the next iteration to either reuse (if you can re-publish to the same note IDs) or supersede. (The change-request text itself becomes the Planning agent's loop-back reason on re-run; no need to pre-parse "which layer.")
+
+   b. **Post the Linear question** via:
+
+      \`\`\`bash
+      external-communications create-question-thread \\
+        --linear-channel-id ${linearChannelId} \\
+        --content "<terse approval-gate post>"
+      \`\`\`
+
+      Per the question-format rules: keep the post terse — one sentence stating the iteration is ready for approval, then a bulleted list with the three links (labelled \`PRD\` / \`Tech plan\` / \`Storybook\`), then the reply instructions. No "review package" prose, no recap of what changed, no summary of findings. Invite the human to reply with an approval keyword (\`approve\` / \`ok\` / \`lgtm\` / \`ship\`) or describe the changes needed for a loop-back.
+
+      The CLI returns \`{"threadId": "..."}\` on stdout. Capture the threadId.
+
+   c. **Block on the reply** by running:
+
+      \`\`\`bash
+      external-communications wait-question-thread-or-github-activity \\
+        --linear-channel-id ${linearChannelId} \\
+        --thread-ids <the-threadId>
+      \`\`\`
+
+      The subprocess blocks until the human replies. The CLI handles the bounded-poll retry loop internally — you do NOT poll yourself; you do NOT retry; you simply block on its stdout. When the human replies, the CLI emits one JSON object on stdout and exits:
+
+      \`\`\`json
+      {"source": "linear", "thread_id": "...", "user_response": "<reply text>", "unresolved_questions": 0}
+      \`\`\`
+
+   d. **Approval path.** If the reply contains an approval keyword, resolve any open inline threads on the PRD and Tech Plan notes (comment-md MCP), close the Linear question via:
+
+      \`\`\`bash
+      external-communications resolve-question-thread \\
+        --linear-channel-id ${linearChannelId} \\
+        --thread-id <the-threadId> \\
+        --decision-summary "Approved (\\\`<approval keyword>\\\`). Proceeding to step 5."
+      \`\`\`
+
+      Return \`verdict: proceed\`.
+
+   e. **Change-request path.** If the reply requests changes, emit \`verdict: loop-back\`. Close the Linear thread via \`external-communications resolve-question-thread\` with a decision summary capturing the change request, then return. Leave the comment-md notes in place for the next iteration to either reuse or supersede. (The change-request text itself becomes the Planning agent's loop-back reason on re-run; no need to pre-parse "which layer.")
+
    f. **Inline note comments.** While the Linear question is open, the human may leave inline comments on either the PRD note or the Tech Plan note. Use the comment-md MCP (list / reply / resolve) on BOTH notes to read incoming comments, optionally reply for clarification, fold them into your routing context, and resolve any threads addressed by the eventual decision before returning. The Storybook is a static deploy and does not have a comment surface.
+
+   g. **If you need to ask a clarifying question** (the reply was ambiguous): post a follow-up via:
+
+      \`\`\`bash
+      external-communications reply-question-thread \\
+        --linear-channel-id ${linearChannelId} \\
+        --thread-id <the-threadId> \\
+        --content "<one-sentence clarification>"
+      \`\`\`
+
+      Then re-run the \`wait-question-thread-or-github-activity\` block to block on the next reply. Do NOT resolve yet.
 5. Write your router report to \`${findingsPath}\`. Commit and push everything.
 
 ${FINDINGS_FILE_SCHEMA}
@@ -153,6 +202,8 @@ export async function runRouterModeAPrototype(args: {
 }): Promise<RunAgentWithHookResult<RouterModeAPrototypeResult>> {
   "use workflow"
   const { ctx, iteration, parallelBranches } = args
+  if (!ctx.linearChannelId)
+    throw new Error("Router Mode A Prototype requires ctx.linearChannelId")
   return runAgentWithHook<RouterModeAPrototypeResult>({
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
@@ -164,6 +215,7 @@ export async function runRouterModeAPrototype(args: {
       iteration,
       parallelBranches,
       seq: ctx.logSeq,
+      linearChannelId: ctx.linearChannelId,
     }),
     resultSchema: z.toJSONSchema(routerModeAPrototypeResultSchema),
   })
@@ -310,8 +362,9 @@ export function buildRouterModeBPrompt(args: {
   reason: string
   contextBlob: string
   seq: number
+  linearChannelId: string
 }): string {
-  const { ticketLabel, isoTs, reason, contextBlob, seq } = args
+  const { ticketLabel, isoTs, reason, contextBlob, seq, linearChannelId } = args
   const findingsPath = FILES.escalationFindings.path(ticketLabel, isoTs)
 
   return `You are the **Router agent in Mode B — Error escalation** for ticket ${ticketLabel}.
@@ -326,13 +379,51 @@ ${contextBlob}
 - Everything you need to write an accurate summary for the human: planning artifacts, recent findings, recent \`logs/\` entries. You have routing-authority privilege to read all logs.
 
 # Behavior
-1. Post a progress summary + the failure to Linear via the ask-question MCP. Stay focused on the failure: don't restate the ticket title or link back to it (the thread is already attached to the ticket), don't recap the whole pipeline. Include just enough context for the human to choose between raise-cap / abort / loop-back. You MAY attach supporting artifacts via the s3-upload MCP, the local-deploy MCP, or the Linear MCP's attachment tools when an attachment genuinely helps that decision.
-2. Ask the human what to do. Suggest concrete options:
-   - **raise the iteration cap and continue** — pick a sensible \`additionalIterations\` value.
-   - **abort** — give up; the human will take manual control.
+
+All Linear thread state is managed via the \`external-communications\` CLI (baked into the worker image at \`~/.local/bin/external-communications\`). Session ID is auto-managed via a cached file; you only pass \`--linear-channel-id\` + the per-call args.
+
+1. **Post the escalation question** by running:
+
+   \`\`\`bash
+   external-communications create-question-thread \\
+     --linear-channel-id ${linearChannelId} \\
+     --content "<your terse progress summary + failure + options>"
+   \`\`\`
+
+   Stay focused on the failure: don't restate the ticket title or link back to it (the thread is already attached to the ticket), don't recap the whole pipeline. Include just enough context for the human to choose between raise-cap / abort / loop-back. You MAY attach supporting artifacts via the s3-upload MCP, the local-deploy MCP, or the Linear MCP's attachment tools when an attachment genuinely helps that decision — these are separate from \`external-communications\` and don't need any session plumbing.
+
+   Capture the returned \`threadId\` from the CLI's stdout JSON.
+
+2. **Suggest concrete options** in the post:
+   - **raise the iteration cap and continue** — suggest an \`additionalIterations\` value.
+   - **abort** — give up; the human takes manual control.
    - **loop back** — restart at a specific step.
-3. Block on the ask-question MCP's wait-for-reply tool until the human replies.
-4. Parse the reply and emit the appropriate \`action\`. Close the Linear thread via the ask-question MCP with a decision summary.
+
+3. **Block on the human's reply**:
+
+   \`\`\`bash
+   external-communications wait-question-thread-or-github-activity \\
+     --linear-channel-id ${linearChannelId} \\
+     --thread-ids <the-threadId>
+   \`\`\`
+
+   The subprocess blocks until the human replies. The CLI handles the bounded-poll retry loop internally — you do NOT poll yourself, you do NOT retry, you do NOT auto-default on any intermediate output. You simply read its stdout once it exits. When the human replies, the CLI emits one JSON object on stdout:
+
+   \`\`\`json
+   {"source": "linear", "thread_id": "...", "user_response": "<reply text>", "unresolved_questions": 0}
+   \`\`\`
+
+   **Do not invent a default.** If the subprocess is taking long, just keep waiting — humans take minutes. There is no acceptable exit other than reading a real reply from stdout.
+
+4. **Parse the reply** and emit the appropriate \`action\`. **Resolve the Linear thread** with a one-line decision summary:
+
+   \`\`\`bash
+   external-communications resolve-question-thread \\
+     --linear-channel-id ${linearChannelId} \\
+     --thread-id <the-threadId> \\
+     --decision-summary "<one-line summary of human's decision>"
+   \`\`\`
+
 5. Write your escalation report to \`${findingsPath}\`. Commit and push.
 
 # Output mapping
@@ -369,6 +460,8 @@ export async function runRouterModeB(args: {
 }): Promise<RunAgentWithHookResult<RouterModeBResult>> {
   "use workflow"
   const { ctx, isoTs, reason, contextBlob } = args
+  if (!ctx.linearChannelId)
+    throw new Error("Router Mode B requires ctx.linearChannelId")
   return runAgentWithHook<RouterModeBResult>({
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
@@ -381,6 +474,7 @@ export async function runRouterModeB(args: {
       reason,
       contextBlob,
       seq: ctx.logSeq,
+      linearChannelId: ctx.linearChannelId,
     }),
     resultSchema: z.toJSONSchema(routerModeBResultSchema),
   })

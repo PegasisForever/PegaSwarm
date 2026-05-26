@@ -3,13 +3,13 @@ import { z } from "zod"
 import { getOrCreateSession } from "../linear/question-threads.ts"
 
 /**
- * Plain HTTP routes that wrap the `QuestionThreadSession` machinery. These
- * mirror the four tools exposed by the `ask-question` MCP server but are
- * callable from any HTTP client — in particular, from a Python CLI script
- * inside the worker sandbox. The cursor MCP transport's ~60s per-tool-call
- * cap makes long-blocking calls (like `waitQuestionThread`) unreliable, so
- * the script polls these routes from outside the cursor session and feeds
- * results back to the agent on stdout when something happens.
+ * Plain HTTP routes that wrap the `QuestionThreadSession` machinery,
+ * callable from any HTTP client — in particular, from the
+ * `external-communications` Python CLI baked into the worker sandbox.
+ * The cursor MCP transport's ~60s per-tool-call cap made long-blocking
+ * calls like waitQuestionThread unreliable; running the wait outside the
+ * cursor session lets us block as long as needed, and the agent simply
+ * subprocess's the CLI and reads its stdout when the human replies.
  *
  * All four routes are POST with a JSON body. They share `sessionId` +
  * `linearChannelId` envelope fields — same semantics as the MCP headers.

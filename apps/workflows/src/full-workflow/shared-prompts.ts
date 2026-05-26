@@ -25,7 +25,7 @@ export const PIPELINE_OVERVIEW = `
 
 You are one agent in a multi-step pipeline. You only see your own prompt and the working branch's file system — never any other agent's prompt. For context:
 
-- **Step 1 Planning agent** writes \`prd.md\`, \`ui-design.md\`, \`tech-plan.md\` (and \`project-context.md\` on a fresh project) in one session. It also publishes a long-living Storybook deploy and asks the human directly (via the ask-question MCP) for any uncertainty that survives the decision-threshold test.
+- **Step 1 Planning agent** writes \`prd.md\`, \`ui-design.md\`, \`tech-plan.md\` (and \`project-context.md\` on a fresh project) in one session. It also publishes a long-living Storybook deploy and asks the human directly (via the \`external-communications\` CLI) for any uncertainty that survives the decision-threshold test.
 - **Steps 2 + 3 Consistency Reviewer + UI Reviewer** review the prototype artifacts in parallel (pure reviewers).
 - **Step 4 Router** routes after reviews (Mode A) and owns the inline human-approval gate. Mode B is error escalation triggered by the orchestrator.
 - **Step 5 Task Creation** decomposes the work into \`tasks.md\` entries with cited \`context\` excerpts and mechanically-checkable \`acceptance\` criteria.
@@ -56,7 +56,7 @@ Where prompts say "use the X MCP", that means: explore the MCP's tool inventory 
 - **local-deploy MCP** — allocate a UUID subpath and upload a static-site bundle. Used to publish Storybook builds and other static artifacts so reviewers and humans can browse them without the agent's sandbox staying alive.
 - **s3-upload MCP** — upload an individual file and get back a public URL. Used to attach supporting evidence (screenshots, logs).
 - **linear MCP** — read issues, projects, milestones, documents, comments, attachments. The Planning agent, Router, and PR agent may WRITE (post comments / create attachments); downstream reviewers and the Task agent get read-only access.
-- **ask-question MCP** — create / wait-on / resolve a Linear question thread. Used by the Planning agent (direct human questions), the Router (approval gate and error escalation), and the PR agent (post-merge follow-ups).
+- **\`external-communications\` CLI** (NOT an MCP — a Python subprocess at \`~/.local/bin/external-communications\` baked into the worker image) — create / reply / resolve a Linear question thread, and block on the next reply OR new PR activity (via \`wait-question-thread-or-github-activity\`). Used by the Planning agent (direct human questions), the Router (approval gate at step 4, error escalation Mode B), and the PR agent (post-PR-open monitor loop + clarifying questions). The CLI handles long-blocking outside the cursor MCP transport's ~60s per-tool-call cap. Session ID is auto-managed via a cached file on the sandbox; only \`--linear-channel-id\` + per-call args are required from prompts.
 - **context7 MCP** — resolve a library identifier and query versioned API / convention docs. Used to confirm framework behavior before claiming it in artifacts.
 
 If a runtime tool has a different prefix or concrete name (e.g., \`mcp__claude_ai_*\`), use whichever one serves the same purpose — the contract is behavior, not the literal name.
@@ -138,7 +138,7 @@ When this prompt asks you to investigate N independent items in parallel, spawn 
 **Sub-agent boundaries (strict).** Sub-agents are pure investigators:
 
 - They MAY read source files, run grep, drive read-only MCP tools (chrome-devtools snapshots / Lighthouse, context7 library lookups, file-only shell commands), and run shell commands that do not mutate the working tree (\`yarn lint\`, \`tsc --noEmit\`, \`git diff\`, \`gitleaks\`, etc.).
-- They MUST NOT post to Linear, call the ask-question MCP, edit planning artifacts, edit any committed file, push to git, mark statuses, or otherwise communicate with the human. Only YOU (the main agent) do those things.
+- They MUST NOT post to Linear, shell out to the \`external-communications\` CLI, edit planning artifacts, edit any committed file, push to git, mark statuses, or otherwise communicate with the human. Only YOU (the main agent) do those things.
 - Each sub-agent returns a structured verdict for the one item it was given — a clear outcome (\`pass\`/\`fail\`/\`answer-found\`/etc. as appropriate for the item shape) plus the concrete evidence supporting it (file paths + line numbers, command output, screenshot paths). No essay; the verdict feeds your synthesis step.
 
 **Skeptical threshold.** Sub-agents look authoritative; that's the trap. When a sub-agent returns a confident outcome, verify the evidence is concrete — explicit code that defines the behavior, a clear test that exercises it, a documented decision, a measured value. Thin evidence (a single ambiguous file, a comment without context, "by convention" hand-wave, a passing check whose probe doesn't actually exercise the thing under review) is NOT a confirmed outcome — treat the item as unresolved / flag it for closer review. The cost of an extra check is small; the cost of a confident wrong answer is high.
