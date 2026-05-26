@@ -112,35 +112,62 @@ export class QuestionThreadSession {
   }
 
   /**
-   * Wait for a reply on one of the listed threads. If `threadIds` is empty
-   * or omitted, wait on any open thread (the legacy single-session
-   * behavior). Multiple concurrent `waitQuestionThread` calls per session
-   * are supported and resolved in FIFO order — the longest-waiting filter
-   * that matches an incoming reply wins; non-matching replies queue until
-   * a matching wait registers.
+   * Wait for a reply on one of the listed threads, with a bounded
+   * server-side timeout. If `threadIds` is empty or omitted, wait on any
+   * open thread in the session. Multiple concurrent `waitQuestionThread`
+   * calls per session are supported and resolved in FIFO order — the
+   * longest-waiting filter that matches an incoming reply wins;
+   * non-matching replies queue until a matching wait registers.
+   *
+   * Returns a discriminated union:
+   *   - `{ status: "reply", ... }` when a user reply arrives within
+   *     `maxWaitMs`.
+   *   - `{ status: "pending", unresolvedQuestions }` when the wait window
+   *     elapses without a matching reply. The still-pending waiter is
+   *     removed server-side before the sentinel is returned, so no
+   *     orphan accumulates. The caller is expected to re-call immediately
+   *     with the same `threadIds`; replies that arrive between calls are
+   *     queued and dispatched to the next caller, so the retry is
+   *     loss-free.
+   *
+   * The bounded server timeout exists to stay under the cursor MCP
+   * client's per-tool-call timeout (~60s). Without it, a long human
+   * delay causes the client to time out and close the HTTP connection;
+   * a reply that arrives between client-side timeout and the next retry
+   * gets dispatched into a dead socket and is lost.
    *
    * Errors immediately when:
    *   - `threadIds` contains a thread this session never owned.
    *   - After dropping already-resolved threads from the filter, no open
    *     threads remain to wait on.
    */
-  async waitQuestionThread(threadIds?: string[]): Promise<{
-    threadId: string
-    userResponse: string
-    unresolvedQuestions: number
-  }> {
+  async waitQuestionThread(
+    threadIds?: string[],
+    maxWaitMs: number = 30_000,
+  ): Promise<
+    | {
+        status: "reply"
+        threadId: string
+        userResponse: string
+        unresolvedQuestions: number
+      }
+    | { status: "pending"; unresolvedQuestions: number }
+  > {
     const filter = this.normalizeFilter(threadIds)
-    const reply = await this.dequeueOrWait(filter)
+    const reply = await this.dequeueOrWait(filter, maxWaitMs)
+    if (reply === null) {
+      return {
+        status: "pending",
+        unresolvedQuestions: this.countUnresolvedInFilter(filter),
+      }
+    }
     try {
       await bot.thread(reply.threadId).createSentMessageFromMessage(reply.message).addReaction("👀")
     } catch (err) {
       console.error("failed to add 👀 reaction:", err)
     }
-    // `unresolvedQuestions` reports how many threads the caller was waiting
-    // on are still open. When the caller passed an explicit filter the
-    // count is scoped to that filter; otherwise (wait-on-any) the count is
-    // across every still-open thread in the session.
     return {
+      status: "reply",
       threadId: reply.threadId,
       userResponse: reply.userResponse,
       unresolvedQuestions: this.countUnresolvedInFilter(filter),
@@ -198,7 +225,10 @@ export class QuestionThreadSession {
     return kept
   }
 
-  private async dequeueOrWait(filter: Set<string> | null): Promise<QueuedReply> {
+  private async dequeueOrWait(
+    filter: Set<string> | null,
+    maxWaitMs: number,
+  ): Promise<QueuedReply | null> {
     const idx = this.replyQueue.findIndex(
       (r) => !filter || filter.has(r.threadId),
     )
@@ -206,8 +236,24 @@ export class QuestionThreadSession {
       const [queued] = this.replyQueue.splice(idx, 1)
       return queued!
     }
-    return new Promise<QueuedReply>((resolve, reject) => {
-      this.waiters.push({ filter, resolve, reject })
+    return new Promise<QueuedReply | null>((resolve, reject) => {
+      const waiter: Waiter = {
+        filter,
+        resolve: (reply) => {
+          clearTimeout(timer)
+          resolve(reply)
+        },
+        reject: (err) => {
+          clearTimeout(timer)
+          reject(err)
+        },
+      }
+      this.waiters.push(waiter)
+      const timer = setTimeout(() => {
+        const i = this.waiters.indexOf(waiter)
+        if (i >= 0) this.waiters.splice(i, 1)
+        resolve(null)
+      }, maxWaitMs)
     })
   }
 

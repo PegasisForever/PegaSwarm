@@ -97,11 +97,16 @@ function buildMcpServer(): McpServer {
     "waitQuestionThread",
     {
       description:
-        "Block until a user replies in one of the open question threads. " +
+        "Wait for a user reply on one of the open question threads, with a bounded server-side timeout (~30s). " +
         "Pass `threadIds` to wait only on a specific subset of threads — useful when multiple sub-agents own different threads and each only cares about its own. " +
         "Omit `threadIds` (or pass an empty array) to wait on any open thread in this session. " +
         "Multiple `waitQuestionThread` calls per session may be in flight concurrently and overlap on the threads they cover; replies are dispatched in FIFO order — the longest-waiting compatible call wins. " +
-        "Returns `{ threadId, userResponse, unresolvedQuestions }`. `unresolvedQuestions` is scoped to the threads YOU were waiting on: when you passed an explicit `threadIds` filter, it counts only the filter entries still open; when you waited on any, it counts every still-open thread in the session. " +
+        "**Returns a discriminated union — handle BOTH shapes:** " +
+        "(a) `{ status: \"reply\", threadId, userResponse, unresolvedQuestions }` when a user reply arrives, OR " +
+        "(b) `{ status: \"pending\", unresolvedQuestions }` when no reply arrived within the server's wait window. " +
+        "**On `status: \"pending\"`, call this tool again IMMEDIATELY with the same `threadIds` and continue looping until you get `status: \"reply\"`.** " +
+        "Replies that arrive between calls are queued server-side and dispatched to the next caller, so the retry is loss-free — humans take many minutes to reply and you may see multiple `pending` responses before the real reply. " +
+        "`unresolvedQuestions` is scoped to the threads YOU were waiting on: when you passed an explicit `threadIds` filter, it counts only the filter entries still open; when you waited on any, it counts every still-open thread in the session. " +
         "Errors if `threadIds` contains a thread this session does not own. Already-resolved threads in the list are silently ignored; the call errors only when the resulting filter has no open threads to listen on.",
       inputSchema: {
         threadIds: z
@@ -120,9 +125,15 @@ function buildMcpServer(): McpServer {
         } (blocking)`,
       )
       const result = await session.waitQuestionThread(threadIds)
-      console.log(
-        `[MCP] waitQuestionThread -> threadId=${result.threadId} response=${JSON.stringify(result.userResponse)} unresolved=${result.unresolvedQuestions}`,
-      )
+      if (result.status === "reply") {
+        console.log(
+          `[MCP] waitQuestionThread -> reply threadId=${result.threadId} response=${JSON.stringify(result.userResponse)} unresolved=${result.unresolvedQuestions}`,
+        )
+      } else {
+        console.log(
+          `[MCP] waitQuestionThread -> pending unresolved=${result.unresolvedQuestions}`,
+        )
+      }
       return { content: [{ type: "text", text: JSON.stringify(result) }] }
     },
   )
