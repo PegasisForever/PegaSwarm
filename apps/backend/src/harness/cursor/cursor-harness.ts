@@ -14,6 +14,8 @@ import type { Sandbox } from "../../sandbox/sandbox.ts"
 
 const MAX_RETRIES = 5
 const POLL_INTERVAL_MS = 500
+const POLL_RETRY_ATTEMPTS = 10
+const POLL_RETRY_INTERVAL_MS = 3000
 const CURSOR_SDK_SERVER_PORT = 3847
 const CURSOR_SDK_SERVER_READY = "cursor-sdk-server listening on"
 
@@ -38,6 +40,23 @@ function extractJson(text: string): string {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function retry<T>(
+  fn: () => Promise<T>,
+  attempts: number,
+  intervalMs: number,
+): Promise<T> {
+  let lastErr: unknown
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await fn()
+    } catch (err) {
+      lastErr = err
+      if (i < attempts - 1) await sleep(intervalMs)
+    }
+  }
+  throw lastErr
 }
 
 function createCursorClient(baseUrl: string): CursorClient {
@@ -151,13 +170,18 @@ export class CursorHarness extends AgentHarness {
     if (!this.client || !this.sessionId)
       throw new Error("Agent not initialized. Call setup() first.")
 
-    const run = await this.client.run.start.mutate({
+    const client = this.client
+    const run = await client.run.start.mutate({
       agentId: this.sessionId,
       prompt,
     })
 
     while (true) {
-      const poll = await this.client.run.poll.mutate({ runId: run.runId })
+      const poll = await retry(
+        () => client.run.poll.mutate({ runId: run.runId }),
+        POLL_RETRY_ATTEMPTS,
+        POLL_RETRY_INTERVAL_MS,
+      )
 
       for (const message of poll.messages) {
         const text = message.content.trim()

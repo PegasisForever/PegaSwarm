@@ -68,27 +68,24 @@ function toStartAgentRunRequest(
 }
 
 /**
- * One bounded retry on transient cursor-harness failures.
+ * Bounded retry on any agent failure.
  *
  * The Vercel-Workflow SDK exposes per-step `maxRetries` and `RetryableError`,
- * but they don't fit cleanly here: the cursor failure arrives via the hook
+ * but they don't fit cleanly here: the agent failure arrives via the hook
  * payload (not a step throw), and `createHook` must live in a workflow
  * function, not a step. So we implement the retry as a workflow-level loop
  * with a fresh hook token per attempt. Each attempt is deterministic on
  * replay because the attempt counter is folded into the hookKey.
+ *
+ * We retry on every error — no classifier. Transient TRPC / network failures
+ * (`fetch failed`, `ECONNRESET`, `EPIPE`, transient backend 5xx) are by far
+ * the dominant failure mode and look identical to deterministic errors at
+ * this layer. Retrying everything wastes a few minutes per genuinely-broken
+ * reviewer in exchange for not killing the whole pipeline run on a one-off
+ * network blip. The wasted-retry cost is small; the lost-pipeline-run cost
+ * is large.
  */
 const MAX_AGENT_RUN_ATTEMPTS = 2
-
-/**
- * Cursor's worker reports `status: error` when the harness exits without
- * producing a structured result. Empirically this is transient — usually a
- * cursor-side hiccup that resolves on a clean session. The backend forwards
- * the string verbatim into the hook payload's `error` field. We retry on
- * that specific shape only; everything else is treated as terminal.
- */
-function isRetryableCursorError(error: string): boolean {
-  return /cursor run ended with status:\s*error/i.test(error)
-}
 
 /** Schedules an agent run, suspends on a hook, and returns the validated result. */
 export async function runAgentWithHook<T>(
@@ -124,10 +121,7 @@ export async function runAgentWithHook<T>(
     }
 
     lastError = payload.error
-    if (
-      attempt < MAX_AGENT_RUN_ATTEMPTS &&
-      isRetryableCursorError(payload.error)
-    ) {
+    if (attempt < MAX_AGENT_RUN_ATTEMPTS) {
       // Loop and try again on a fresh hook + fresh sandbox.
       continue
     }

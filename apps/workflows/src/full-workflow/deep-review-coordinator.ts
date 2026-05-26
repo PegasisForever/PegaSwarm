@@ -82,9 +82,21 @@ export function buildDeepReviewCoordinatorPrompt(args: {
 2. Identify which **cross-cutting checks** are relevant given the diff. Available checks: ${CROSS_CUTTING_CHECKS.map((c) => `\`${c}\``).join(", ")}. Include only the ones that actually have work to evaluate (e.g., include \`migration-safety\` only if migrations were touched). \`constitution-compliance\` runs unless the diff is trivially empty.
 3. Return JSON conforming to the output schema. Do NOT write any files this step — the orchestrator routes the per-area / per-check reviewers based on your return.
 
+# Area sizing heuristic
+**Each area should be roughly one day of work for a senior human engineer to fully review in detail** (read every line of the diff in that area, trace integration sites, run the relevant tools, write a thoughtful review). Use this as your sizing anchor:
+
+- A small, single-component feature (~few hundred LOC, one folder, no cross-module concerns) is **one area** — do not split it by sub-folder, by component-vs-integration-site, or by file just because the diff has multiple files. Splitting a single coherent feature into 2 areas multiplies reviewer count without adding analytical depth — the per-angle reviewers will end up duplicating work and converging on the same findings.
+- A larger feature that genuinely spans multiple concerns (e.g., new UI surface + new backend endpoint + new migration; or a refactor touching auth + routing + theming) is **multiple areas**, sized so each one is ~1 day for a human.
+- If you find yourself drafting an area whose review would take under a few hours, that area is too small — fold it into a sibling area or drop it. Conversely if an area would take multiple days, split it along a real seam (different module, different concern, different code-owner).
+
+A useful self-check: if you can't imagine a human reviewer being meaningfully busier reviewing area X separately than they would be reviewing X-as-part-of-its-natural-parent, X shouldn't be its own area.
+
+The matrix multiplies — each area you create spawns 6 angle reviewers (one per \`desktop-ux\`, \`mobile-ux\`, \`security\`, \`performance\`, \`correctness\`, \`simplify\`). Two areas means 12 reviewer agentRuns. Spend areas like a budget.
+
 # Notes
 - Empty \`areas\` is allowed; in that case only cross-cutting reviewers will run.
 - Choose area boundaries so each (angle × area) reviewer can read a focused subset of the diff without overlap. If two areas share a file, that's OK — note it in the description.
+- It is the **reviewer's** job to detect when its angle has nothing meaningful to evaluate (no auth touched → \`security\` will \`skip\` all its checks; no new chunks / no SQL → \`performance\` will \`skip\` likewise). Do NOT pre-prune the angle list to "save reviewer time" — every angle × area pair is spawned regardless, and reviewers who have nothing to review return \`pass\` quickly via \`skip\`. Your job here is sizing **areas**, not selecting **angles**.
 
 ${PIPELINE_OVERVIEW}
 

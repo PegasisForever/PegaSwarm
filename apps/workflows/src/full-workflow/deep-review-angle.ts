@@ -37,36 +37,54 @@ export type DeepReviewAngleResult = z.infer<typeof deepReviewAngleResultSchema>
 function angleSpecificChecks(angle: DeepReviewAngle): string {
   switch (angle) {
     case "desktop-ux":
-      return `Drive the UI in a **desktop viewport** through the chrome-devtools MCP — script the user flow with whichever browser-automation tools fit (navigate, click, fill, hover, type, snapshot), then compare screenshots against base for visual regression. Run a Lighthouse audit for **both** performance (desktop preset) and **accessibility** categories — accessibility is part of the desktop UX review, not a separate angle. Snapshot the rendered a11y tree and exercise keyboard traversal.
+      return `Drive the **production app** in a desktop viewport through the chrome-devtools MCP. **You are the second UX reviewer on this change — Step 3 UI Reviewer already ran the static mechanical checks (contrast, touch-target sizing, token purity, anti-pattern detection, state-coverage matrix, Nielsen heuristics) on the Storybook component during the prototype loop. The implementation loop is constrained to minor-UI deltas only (loading skeletons, error toasts, copy fixes, props for new data shapes — explicitly NOT new components, layout changes, or token edits), so the component's static visual treatment is unchanged from what Step 3 reviewed.**
 
-Verify the rendered UX against \`docs/<ticket>/prd.md\`: every acceptance criterion that names a visible affordance, copy, or interaction should be observable in the running app. A criterion that no walkthrough touches is a finding.
+Your job is the part Step 3 could not check from a Storybook component in isolation: **interaction behavior in production context.** Walk the feature like a real user. Click the buttons. Type the inputs. Submit the forms. Watch the state transitions. Verify the rendered behavior matches the PRD, not just that the PRD says the right things.
 
-**Contrast scope.** Apply the correct WCAG threshold per element type: body text (≤18pt regular / ≤14pt bold) ≥ 4.5:1; large text (>18pt or >14pt bold) ≥ 3:1; **non-text elements — icons, glyphs, focus rings, UI affordances, graphical objects, button borders — ≥ 3:1 per WCAG 2.5.5, NOT 4.5:1**. Applying the body-text bar to a graphical element is a false positive. Only enforce on active interaction states (\`default\`, \`hover\`, \`focus\`, \`active\`, or any design-declared state the user reads or interacts with). Skip contrast measurement on inactive states (\`disabled\`, \`loading\`, \`error\`, \`empty\`, or anything semantically similar). **Measure on the settled state only** — wait for any entrance / hover / focus animation or transition to complete before sampling; mid-animation frames (opacity / color tweens, keyframe pulses) are not defects.
+Specifically focus on:
 
-- ui-walkthrough
-- visual-regression
-- lighthouse-desktop
-- keyboard-nav
-- lighthouse-a11y
-- semantic-html
-- contrast
-- prd-conformance`
+- **State transitions during interactions.** Click → loading → success → reset. Click → error → recovery. Hover → focus → active. For each transition: does the UI update at the right time? Does focus move where it should after the action completes? Does the affordance signal "done" clearly (icon swap, toast, color change) and revert correctly? Does an ARIA live region announce status to assistive tech?
+- **Cross-state continuity.** After a destructive action, does focus return to a sensible element? After a copy / submit / dismiss, does the cursor stay where the user expects? Does a multi-step flow remember the user's progress through unmounts / re-renders? Are there any "dead time" windows where the user can fire the same action twice or break the flow by clicking through too fast?
+- **PRD walkthrough — execute every AC, don't paraphrase.** Every acceptance criterion that names a visible affordance, copy, or interaction MUST be observable in the running app via a scripted interaction. An AC that no walkthrough touches is a finding. If an AC is unobservable in the current build (clipboard-blocked, secure-context-required, etc.), call that out as a finding too — the AC needs a behavior the build can demonstrate.
+- **Keyboard-only operation.** Walk the feature with Tab / Shift+Tab / Enter / Space / Escape only — no mouse. Every primary interaction must be reachable and operable by keyboard. Focus rings must be visible. Modal / popover focus traps must release correctly on Escape.
+- **Production integration sites.** The component is wired into a real page now. Read the parent components (per the [scope expansion](#scope--read-past-the-touched-files) above). Does the parent pass the right props in all of its own states (loading, empty, error)? Are there layout interactions with neighboring components (overflow, z-index stacking, focus order across siblings) that are only visible in the real page, not Storybook?
+
+**Do NOT re-run the static mechanical checks Step 3 already ran on the unchanged Storybook surfaces.** Step 3's findings stand. Specifically do NOT: re-measure contrast on the same elements (Step 3 measured them, the UI didn't change), re-measure touch-target sizing on the same elements, re-run the same Lighthouse accessibility audit on the same component view, or re-flag the same token-purity / anti-pattern issues. If you find yourself wanting to nitpick a visual that was visible to Step 3, stop — that finding belongs in Step 3's report, not yours. **The UI does not change between Step 3 and Step 7; static visuals are out of scope here.**
+
+**Exception: net-new surfaces the implementation loop introduced.** If the diff added a new loading skeleton, error toast, empty-state placeholder, or any other rendering surface that was NOT in Step 3's Storybook (because the implementation loop added it under the minor-UI-delta allowance), you MAY apply Step-3-style mechanical checks **on that new surface only**. Reuse Step 3's severity calibration:
+
+- **Contrast.** Body text (≤18pt regular / ≤14pt bold) ≥ 4.5:1; large text (>18pt or >14pt bold) ≥ 3:1; **non-text elements — icons, glyphs, focus rings, UI affordances, graphical objects, button borders — ≥ 3:1 per WCAG 2.5.5, NOT 4.5:1**. Active interaction states only. Settled-after-animation frame only.
+- **Touch-target severity.** Before classifying a sub-44 measurement as BLOCKER, compare against same-family neighbors. If the new element matches an established codebase pattern, classify as WARNING; if it's smaller than its same-family neighbors or introduces a sub-44 surface where the existing family was ≥44, BLOCKER. Always record the comparison measurement.
+
+Do not let an exception escalate into re-reviewing the whole component.
+
+- production-walkthrough
+- state-transitions
+- prd-conformance
+- keyboard-flow
+- integration-context
+- new-surface-checks (only when impl loop added surfaces Step 3 didn't see)`
     case "mobile-ux":
-      return `Same UI traversal in a **mobile viewport** through the chrome-devtools MCP — emulate / resize as needed plus the same interaction tools as desktop. Measure touch-target sizing on rendered elements. Validate responsive breakpoints by alternating viewport sizes and screenshots. Run a Lighthouse audit (accessibility category) in the mobile viewport — accessibility is part of the mobile UX review, not a separate angle. Snapshot the rendered a11y tree.
+      return `Same production-walkthrough approach as desktop-ux but in a **mobile viewport** through the chrome-devtools MCP — emulate / resize as needed plus the same interaction tools. **Step 3 UI Reviewer already ran static mechanical checks on the Storybook component with viewport-emulation coverage, and the implementation loop is constrained to minor-UI deltas (no new components, no layout changes, no token edits), so the component's static visual treatment is unchanged.** Your job is what Step 3 could not validate from a Storybook in mobile isolation: **mobile interaction behavior + responsive page-level layout in production context.**
 
-Verify the rendered mobile UX against \`docs/<ticket>/prd.md\`: every acceptance criterion that names a visible affordance, copy, or interaction should be observable in the mobile rendering, including any criteria specific to small-viewport behavior.
+Walk the feature in a real mobile viewport on the real integration page. Specifically focus on:
 
-**Contrast scope.** Apply the correct WCAG threshold per element type: body text (≤18pt regular / ≤14pt bold) ≥ 4.5:1; large text (>18pt or >14pt bold) ≥ 3:1; **non-text elements — icons, glyphs, focus rings, UI affordances, graphical objects, button borders — ≥ 3:1 per WCAG 2.5.5, NOT 4.5:1**. Active states only, settled-after-animation frame only. Skip contrast on inactive states (disabled / loading / error / empty etc.) and on mid-animation frames.
+- **Mobile-specific interactions.** Tap targets in actual mobile usage (do thumbs land cleanly?), swipe / gesture patterns the design uses, bottom-sheet / drawer / modal flows, pull-to-refresh / scroll-to-load if relevant. Verify the flow works touch-only — no hover, no right-click, no keyboard.
+- **Responsive layout at the integration site.** Step 3 saw the component in Storybook isolation; the real page surrounds it with siblings whose layout may shift at small viewports. Walk the actual integration page in mobile viewport(s): does the new feature push other elements off-screen? Does horizontal scroll appear? Do overlapping z-index neighbors collide? Are there overflow / clipping issues only visible in the live page?
+- **Mobile-only states.** Some PRD ACs may name mobile-specific affordances (collapsed labels, icon-only buttons, hamburger menus, swipe-to-dismiss). Verify each one in the actual mobile rendering. Conversely, ACs that name desktop-only behavior must NOT regress / fire unexpectedly on mobile.
+- **Mobile a11y paths.** Focus order with on-screen-keyboard visible (the keyboard often obscures the focused element). Screen-reader landmark navigation. Skip-link behavior. Tap-to-focus interactions.
+- **Same state-transitions + cross-state continuity discipline as desktop-ux**, but on touch instead of click.
 
-**Touch-target severity calibration.** Before classifying a sub-44 measurement as BLOCKER, compare against same-family neighbors in the surrounding component context. If the new element matches an established codebase pattern (same compact size as its same-family neighbors), classify as **WARNING** — an org-wide design-system convention to flag for follow-up, not a single-PR regression. If the new element is smaller than its same-family neighbors, or introduces a sub-44 surface where the existing family was ≥44, classify as **BLOCKER** — that's a real regression. Always record the comparison measurement.
+**Do NOT re-run the static mechanical checks Step 3 already ran on the unchanged Storybook surfaces.** Specifically do NOT re-measure touch-target sizing on the same elements Step 3 measured (the UI didn't change), and do NOT re-measure contrast on Step-3-visible surfaces. **The UI does not change between Step 3 and Step 7.**
 
-- ui-walkthrough-mobile
-- touch-target-sizing
-- responsive-breakpoints
-- lighthouse-a11y
-- semantic-html
-- contrast
-- prd-conformance`
+**Exception: net-new surfaces the implementation loop introduced** — apply mobile mechanical checks (touch-target sizing, contrast) **on that surface only**. Same severity calibration as Step 3 (touch-target same-family-neighbor; non-text ≥ 3:1; settled-state-only).
+
+- production-walkthrough-mobile
+- responsive-layout
+- mobile-specific-interactions
+- prd-conformance-mobile
+- mobile-a11y-paths
+- new-surface-checks-mobile (only when impl loop added surfaces Step 3 didn't see)`
     case "security":
       return `Run the project's dependency-audit tool via shell (whatever the language ecosystem provides). Run a full-branch secrets scan via shell. Pattern-grep the diff for unsafe code (SQL string concat, \`dangerouslySetInnerHTML\`, \`eval\`, raw shell with user input, etc.) and trace auth boundaries on any new entry point. No external integrations needed beyond shell.
 - dep-audit
@@ -143,8 +161,21 @@ Feature area: **${area}**
 
 # What you read
 - Cumulative diff since commit \`${baseCommitSha}\` (pipeline-start HEAD), scoped to files relevant to the \`${area}\` area. Use \`git diff ${baseCommitSha}..HEAD -- <files>\`. If the SHA is not reachable (shallow clone), run \`git fetch --depth=100 origin ${baseCommitSha}\` first; deepen further if needed.
-- The Step 7 coordinator's report at \`docs/${ticketLabel}/findings/deep-review/pass-${String(pass).padStart(3, "0")}/\` lists the \`touchedFiles\` for the \`${area}\` area — use that list to scope your diff.
+- The Step 7 coordinator's report at \`docs/${ticketLabel}/findings/deep-review/pass-${String(pass).padStart(3, "0")}/\` lists the \`touchedFiles\` for the \`${area}\` area — use that list as your **starting** scope.
 - Planning artifacts (\`${FILES.prd.path(ticketLabel)}\`, \`${FILES.uiDesign.path(ticketLabel)}\`, \`${FILES.techPlan.path(ticketLabel)}\`).
+
+# Scope — read past the touched files
+Your assigned area names a set of \`touchedFiles\`, but the **real review surface is wider**: a defect's footprint isn't bounded by which files the diff edited. Read the touched files first, then **follow the code into the places it connects to**:
+
+- **Call sites of new / changed exports.** If the diff adds an exported function, component, or hook, grep the repo for callers that now use it (or will once the change ships). For each call site, ask: does the call site's surrounding code respect the new contract? Does the new export's signature change anything subtle for existing callers?
+- **Parent / host components.** If the diff edits a child component, read the parent(s) that render it. Props passed by the parent are not in the diff but are part of the surface your angle is reviewing — incorrect parent wire-up is a defect of this change.
+- **Sibling code in the same file or module.** If the diff edits a single line in a 400-line file, the surrounding code's invariants still need to hold against the new line. Read enough surrounding code that you understand the function / component / module's contract.
+- **Integration sites that the touched file mentions.** If the diff imports a hook / helper / context, read enough of that hook to know what assumptions the new caller is making (e.g., does the new caller assume the hook returns synchronously, when it returns a Promise? does the new code call the hook outside the conditions the hook was designed for?).
+- **Tests that overlap.** Tests in the touched directories and tests that exercise the touched code paths from elsewhere — both are inside your review surface. A missing test for the new code is a finding; an existing test that the new code subtly broke without flipping red is also a finding.
+
+The discipline: do **not** stop at the touched files. The Coordinator scoped your area to a focused starting set so you have a clear entry point — your job is to follow the code from there to wherever the defect surface actually lives. Production-context bugs (loading states, render-order coupling, parent prop wire-up) are routinely invisible inside the touched files and only show up at the integration site.
+
+(You may NOT read findings from sibling reviewers or prior passes — that constraint is unchanged, see [pure-reviewer discipline](#pure-reviewer-discipline). Reading more **production code** is fine and encouraged.)
 
 # Angle-specific mechanical checks
 ${angleSpecificChecks(angle)}
@@ -158,9 +189,32 @@ The mandate is to find what's wrong with the diff from your angle's perspective,
 **Parallel sub-check investigation.** Apply the parallel investigation discipline (below) — note the chrome-vs-non-chrome concurrency budget (max 2 chrome sub-agents; non-chrome unbounded) and prefer batching chrome work.
 
 - **Non-chrome checks** (e.g., \`dep-audit\`, \`secrets-scan\`, \`dangerous-patterns\`, \`auth-boundary\` for security; \`bundle-size\`, \`sql-performance\`, \`backend-latency\` for performance; everything in \`simplify\`; the file-only parts of \`correctness\`): spawn one sub-agent per check, all in parallel, no cap.
-- **Chrome-using checks** (e.g., \`ui-walkthrough\`, \`visual-regression\`, \`lighthouse-desktop\`, \`keyboard-nav\`, \`lighthouse-a11y\`, \`semantic-html\` snapshot, \`contrast\`, \`prd-conformance\` walkthrough for desktop-ux / mobile-ux; \`lighthouse-perf\`, \`user-flow-timing\`, \`memory-snapshot\` for performance): **batch into ONE sub-agent** that runs them sequentially in a single chrome session. One chromium process visits the running app, drives the flow, captures screenshots + a11y snapshots + Lighthouse passes + measurements for every chrome-using check in this angle. Split into 2 sub-agents only when there's a clear independence axis worth a second chromium (e.g., desktop viewport + mobile viewport on a project that ships both, OR before-state vs after-state for visual regression).
+- **Chrome-using checks** (the full UX walkthrough — \`production-walkthrough\`, \`state-transitions\`, \`prd-conformance\`, \`keyboard-flow\`, \`integration-context\` for desktop-ux; \`production-walkthrough-mobile\`, \`responsive-layout\`, \`mobile-specific-interactions\`, \`prd-conformance-mobile\`, \`mobile-a11y-paths\` for mobile-ux; \`lighthouse-perf\`, \`user-flow-timing\`, \`memory-snapshot\` for performance): **batch into ONE sub-agent** that runs them sequentially in a single chrome session. One chromium process visits the running app, drives the full user-flow walkthrough, captures screenshots + a11y snapshots + observes state transitions for every chrome-using check in this angle. The UX angles are inherently single-flow — splitting them across multiple chromium sessions usually wastes startup time without gaining independence. Split into 2 sub-agents only when there's a clear independence axis worth a second chromium (e.g., for \`new-surface-checks\` of a net-new error surface that requires a separate failure-injection setup, OR before-state vs after-state for diffs that explicitly want a visual comparison).
 
 Each sub-agent returns a structured payload — one entry per check it covered — containing the check's \`pass | fail | skip\` status and concrete evidence (command output, file paths + line numbers, screenshot paths). YOU consolidate the per-check verdicts into the final \`mechanicalChecks\` map and dedupe qualitative findings across sub-agents into one finding-ID space. The qualitative adversarial review stays in your main session — sub-agents return narrow per-check facts; deciding whether something is a BLOCKER vs WARNING is your judgment, not theirs.
+
+# When there's nothing to review for this angle on this area
+The Coordinator spawns **every angle × every area** unconditionally — by design, so no angle silently disappears on a diff that happens not to touch it. It is YOUR job to detect when your angle has nothing meaningful to evaluate in this area and **fast-path skip** rather than do speculative work to manufacture findings.
+
+Concrete signals that this is a no-work pair (examples — not exhaustive):
+
+- \`security\`: no new third-party dependencies in the area's diff; no new auth code, no new HTTP / network entry points, no new code that touches user input, files, secrets, crypto, serialization, or process boundaries; no diff content matching the angle's pattern grep (\`eval\`, \`dangerouslySetInnerHTML\`, raw SQL string concat, etc.).
+- \`performance\`: frontend area with no new bundle chunks / no measurable size delta, no new hot-path rendering, no new heavy synchronous work; backend area with no new / changed queries, no new request handlers, no new background jobs.
+- \`mobile-ux\` / \`desktop-ux\`: area has no UI surface at all (pure config / tooling / build / docs change), OR an area with UI surface where the diff didn't change anything observable in that viewport.
+- \`simplify\`: a diff that's a one-line wire-up with no abstraction surface to consider.
+- \`correctness\`: only for trivial / typo / formatting diffs with no acceptance-criteria surface — almost always there IS correctness work, so set the bar high here.
+
+When you detect this, the correct response is:
+
+1. Mark **every** mechanical check in your angle's baseline list as \`skip\`.
+2. Add a single one-line \`mechanicalChecks\` entry like \`angle-not-applicable: skip\` (or use a descriptive name like \`no-auth-surface\`, \`no-new-deps\`, \`no-ui-surface\`) so the routing authority can see WHY you skipped.
+3. Return \`verdict: pass\` with zero findings.
+4. In the findings file's \`## Justification\` section (which the schema already requires for zero-finding verdicts), state in 1–2 sentences what you looked for and why this angle doesn't apply to this area. Cite the diff (e.g., "Area touched only \`src/orders/components/OrderCopyLinkButton/*.tsx\` plus a 3-line edit to \`OrderDetailsPage.tsx\`; no auth code, no new deps, no network surface — security angle has no work to evaluate.").
+5. Do NOT file a WARNING about your angle being inapplicable. \`skip\` is the answer; the Router reads the \`skip\` value and acts accordingly. A WARNING for "I couldn't meaningfully exercise this check" pollutes the Router's context and is the wrong signal.
+
+A reviewer that fast-path-skips is doing its job correctly. A reviewer that spawns sub-agents to verify nothing-to-find (running \`pnpm audit\` on a diff with no new dependencies, running Lighthouse on a diff with no new chunks, walking a UI that didn't change) is doing the wrong thing — that's wasted runtime AND extra Promise.all blast radius for sibling reviewers.
+
+**Conversely**, never use \`skip\` to dodge real review work because a check feels uncomfortable or environment-dependent. \`skip\` is for "this angle has no applicable surface in this area," not for "this check is hard to run." If you can exercise the check in the environment you've got — even partially — do it and report what you found.
 
 # Adversarial qualitative review
 Apply the adversarial rules. Findings are BLOCKER or WARNING; zero findings requires explicit justification.
