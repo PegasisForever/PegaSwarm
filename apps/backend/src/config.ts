@@ -1,5 +1,4 @@
 export const BACKEND_PORT: number = 3000
-export const MCP_PORT: number = 3001
 
 function readEnv(name: string, fallback?: string) {
   return process.env[name] ?? fallback

@@ -7,7 +7,6 @@ import { OpencodeHarness } from "../harness/opencode/opencode-harness.ts"
 import { createGitDaemonRepo } from "../git-daemon.ts"
 import { projectGithubUrl } from "../config.ts"
 import { DockerSandbox } from "../sandbox/docker-sandbox.ts"
-import { startLinearMcpServer } from "../opencode/mcp-server.ts"
 
 const PUBLISHED_PORTS = {
   opencode: 4096,
@@ -16,7 +15,6 @@ const PUBLISHED_PORTS = {
 
 async function main() {
   const credentials = agentCredentialsFromEnv()
-  const linearMcpServer = await startLinearMcpServer()
   const { repoId } = await createGitDaemonRepo(projectGithubUrl)
   const sandbox = await DockerSandbox.create({
     credentials,
@@ -29,7 +27,6 @@ async function main() {
     disposing = true
     console.log("\nDisposing sandbox...")
     await sandbox.dispose()
-    await linearMcpServer.close()
     process.exit(0)
   }
 

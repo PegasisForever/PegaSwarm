@@ -14,7 +14,7 @@ export async function runAgent<T>(
   interactive?: boolean,
 ): Promise<AgentRunResult<T>> {
   try {
-    const mcpServers = await buildMcpServers(sandbox, params.linearChannelId)
+    const mcpServers = await buildMcpServers(sandbox)
 
     await sandbox.configureGitIdentity(gitUserEmail, gitUserName)
 

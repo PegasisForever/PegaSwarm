@@ -1,24 +1,14 @@
-import { randomUUID } from "node:crypto"
 import type { McpServerMap } from "./mcp-server-config.ts"
-import {
-  MCP_LINEAR_CHANNEL_ID_HEADER,
-  MCP_SESSION_ID_HEADER,
-} from "../opencode/mcp-headers.ts"
-import {
-  getBackendDockerNetworks,
-  pickPreferredNetworkAddress,
-} from "../sandbox/docker-utils.ts"
 import type { Sandbox } from "../sandbox/sandbox.ts"
 import {
   commentMdServerUrl,
   context7ApiKey,
   linearApiKey,
-  MCP_PORT,
 } from "../config.ts"
 
+// eslint-disable-next-line @typescript-eslint/require-await
 export async function buildMcpServers(
   sandbox: Sandbox,
-  linearChannelId?: string,
 ): Promise<McpServerMap> {
   const homeDir = sandbox.homeDir
 
@@ -71,20 +61,6 @@ export async function buildMcpServers(
         CONTEXT7_API_KEY: context7ApiKey,
       },
     },
-  }
-
-  if (linearChannelId) {
-    const backendIp = pickPreferredNetworkAddress(
-      await getBackendDockerNetworks(),
-    )
-    mcpServers["ask-question"] = {
-      type: "remote",
-      url: `http://${backendIp}:${MCP_PORT}/mcp`,
-      headers: {
-        [MCP_SESSION_ID_HEADER]: randomUUID(),
-        [MCP_LINEAR_CHANNEL_ID_HEADER]: linearChannelId,
-      },
-    }
   }
 
   return mcpServers

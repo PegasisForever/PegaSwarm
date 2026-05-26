@@ -1,11 +1,9 @@
-import type { FastifyInstance } from "fastify"
-import { afterAll, beforeAll, describe, it, expect } from "vitest"
+import { beforeAll, describe, it, expect } from "vitest"
 import { z } from "zod"
 import { runAgent } from "./run-agent.ts"
 import { CursorHarness } from "../harness/cursor/cursor-harness.ts"
 import { OpencodeHarness } from "../harness/opencode/opencode-harness.ts"
 import { createGitDaemonRepo } from "../git-daemon.ts"
-import { startLinearMcpServer } from "../opencode/mcp-server.ts"
 import { DockerSandbox } from "../sandbox/docker-sandbox.ts"
 
 function testHarness() {
@@ -25,15 +23,9 @@ function cursorTestHarness() {
 
 describe("runAgent (Docker)", () => {
   let repoId: string
-  let linearMcpServer: FastifyInstance
 
   beforeAll(async () => {
     repoId = (await createGitDaemonRepo("octocat/Hello-World")).repoId
-    linearMcpServer = await startLinearMcpServer()
-  })
-
-  afterAll(async () => {
-    await linearMcpServer.close()
   })
 
   it(
