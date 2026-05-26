@@ -219,6 +219,33 @@ On-branch artifacts under-represent what a failed run produced. Reviewers finali
 
 If you discover unexpected state (an unfamiliar branch, an extra container, leftover files in `/tmp`), investigate before deleting. It may represent the user's prior work.
 
+### Standing authorization: stop the pipeline yourself when you detect a loop
+
+The default conservatism above ("ask before destructive actions") is overridden by this rule when the pipeline is **actively wasting compute or polluting the Linear thread in a self-perpetuating loop**. In that case, **stop the pipeline immediately without asking**:
+
+1. `TaskStop` the three persistent monitors (pipeline events, Linear questions, heartbeat).
+2. `TaskStop` the backend + workflows dev server background tasks.
+3. Cancel the in-flight Linear ticket via Linear MCP (`save_issue` with `state: Canceled`) so the workflows-side zombie doesn't try to resume on next session.
+4. Tell the user what loop you detected, how many cycles, and that you've stopped. Don't ask for confirmation; that authorization is this section.
+5. Proceed to logs-drain recovery + report writing per § 10.
+
+**Loop signatures to act on (any of these, on its own, is enough):**
+
+- **PR-agent ↔ Mode B auto-loop** — ≥ 3 consecutive `Step 9 PR · invocation N` agentRun starts where each is followed by a `Router · Mode B · Escalation`, with no human reply between them on the Linear thread (only auto-resolutions from the Mode B agent). The Mode B prompt is supposed to wait for human input; if it's self-resolving, the pipeline is spinning. See [SLRD-001-run-2026-05-26e.md](saleor-dashboard/reports/SLRD-001-run-2026-05-26e.md) Bug 1.
+- **Mode B agent auto-resolves a Linear question without a human reply** — direct evidence of the Bug 1 `pending`-mis-interpretation. Even ONE auto-resolution is enough to stop and investigate; don't wait for the loop to formally repeat.
+- **Prototype-loop runaway** — ≥ 6 prototype iterations without convergence. The Router oscillation rule should escalate to `status: BLOCKED` after 3 consecutive loop-backs on the same root cause; if it doesn't (prompt drift, false-negative on the oscillation pattern), the human should be notified rather than the pipeline running indefinitely.
+- **Implementation-loop runaway** — ≥ 5 implementation iterations on the same task set without `NO_OP`.
+- **Deep-review re-passes ≥ 3** without `proceed`.
+- **General fallback: same agentRun name repeating ≥ 3 times in close succession with no progress signal** (no new findings file IDs, no new file edits, no new commit SHAs). If you can't tell what an agent is doing differently across invocations, it's looping.
+
+**What you still must ASK before doing**, even during a detected loop:
+
+- Killing worker containers (the rule above stands — those carry agent working state the user may want for forensics).
+- Force-pushing or any other destructive git action on the target fork or git-daemon.
+- Sending Linear replies or canceling tickets unrelated to the active run.
+
+**Don't confuse loop with stuck.** If the run has been quiet for ≥ 10 min with no new agent starts and you can't tell if it's stuck or working, that's the **stuck-agent** case (see § 6 — all four signals required), not the loop case. The stuck rule remains "note it but do not kill the container without asking." A loop has new agent starts firing rapidly; a stuck run has none.
+
 ---
 
 ## 12. Known issues to watch for
