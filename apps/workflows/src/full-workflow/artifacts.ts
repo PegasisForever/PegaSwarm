@@ -213,6 +213,63 @@ For each screen or surface touched:
   },
 
   /**
+   * Written by the PR agent on its first invocation, immediately before
+   * opening the PR. Consolidates every pipeline artifact (tech-plan, tasks,
+   * findings, logs) into one human-readable summary that lives alongside
+   * the PRD in the merged PR. After the PR agent's artifact-cleanup commit,
+   * \`docs/<ticketLabel>/\` contains only \`prd.md\` + \`summary.md\` — every
+   * other intermediate artifact is removed.
+   */
+  summary: {
+    path: (t: string) => `${docsRoot(t)}/summary.md`,
+    template: `# Summary: <ticket-id> — <feature name>
+
+## What shipped
+One short paragraph (3-5 sentences) distilling what the PR implements,
+in product terms. Read like a release-notes entry, not a tech narrative.
+
+## Architectural decisions (worth preserving)
+The 2-5 decisions a future engineer reading this PR would want to understand:
+- <decision>: <one-line rationale>
+- <decision>: <one-line rationale>
+
+(Omit "we used React" / "we used the existing useFoo hook" — keep only
+non-obvious or counterintuitive choices.)
+
+## Code changes
+- \`path/to/new-file.ts\` (new, NN lines) — one-line description
+- \`path/to/modified-file.ts\` (modified, +N/-M) — one-line description
+
+## Deep review verdicts
+- **Security**: pass / fail — one-line summary of substantive findings
+- **Performance**: pass / fail — one-line summary
+- **Correctness**: pass / fail — one-line summary
+- **Desktop UX**: pass / fail — one-line summary
+- **Mobile UX**: pass / fail — one-line summary
+- **Simplify**: pass / fail — one-line summary
+- **Migration safety** / **Public API surface** (cross-cutting, when run): pass / fail — one-line summary
+
+## Open WARNINGs (non-blocking)
+Brief list of WARNINGs from the deep review that did not block merge.
+These are visible to the human approver at PR review time; documented here
+so the merged history retains the context.
+
+## Out-of-scope follow-ups
+Linear tickets the PR agent filed for pre-existing or out-of-scope bugs
+discovered during this run:
+- [<TICKET-ID>](https://linear.app/...) — <one-line description, with link to the originating finding>
+
+(Omit this section entirely if no follow-ups were filed.)
+
+## Pipeline metadata
+- Prototype iterations: N
+- Implementation loop iterations: M
+- Deep review passes: K
+- Wall-clock: <trigger → PR open>
+`,
+  },
+
+  /**
    * Composed of repeated entries. Task Creation authors / merges; later
    * Task agents mark entries done, append discovered tasks, and transition
    * \`supersedes\`. Hash-based IDs prevent collisions.

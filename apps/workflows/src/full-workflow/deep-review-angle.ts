@@ -37,7 +37,7 @@ export type DeepReviewAngleResult = z.infer<typeof deepReviewAngleResultSchema>
 function angleSpecificChecks(angle: DeepReviewAngle): string {
   switch (angle) {
     case "desktop-ux":
-      return `Drive the **production app** in a desktop viewport through the chrome-devtools MCP. **You are the second UX reviewer on this change — Step 3 UI Reviewer already ran the static mechanical checks (contrast, touch-target sizing, token purity, anti-pattern detection, state-coverage matrix, Nielsen heuristics) on the Storybook component during the prototype loop. The implementation loop is constrained to minor-UI deltas only (loading skeletons, error toasts, copy fixes, props for new data shapes — explicitly NOT new components, layout changes, or token edits), so the component's static visual treatment is unchanged from what Step 3 reviewed.**
+      return `Drive the **production app** in a desktop viewport through the chrome-devtools MCP — **falling back to the published Storybook + integration-site source-read when the production app is unreachable for environmental reasons** (see the production-walkthrough skip protocol below). **You are the second UX reviewer on this change — Step 3 UI Reviewer already ran the static mechanical checks (contrast, touch-target sizing, token purity, anti-pattern detection, state-coverage matrix, Nielsen heuristics) on the Storybook component during the prototype loop. The implementation loop is constrained to minor-UI deltas only (loading skeletons, error toasts, copy fixes, props for new data shapes — explicitly NOT new components, layout changes, or token edits), so the component's static visual treatment is unchanged from what Step 3 reviewed.**
 
 Your job is the part Step 3 could not check from a Storybook component in isolation: **interaction behavior in production context.** Walk the feature like a real user. Click the buttons. Type the inputs. Submit the forms. Watch the state transitions. Verify the rendered behavior matches the PRD, not just that the PRD says the right things.
 
@@ -58,6 +58,16 @@ Specifically focus on:
 
 Do not let an exception escalate into re-reviewing the whole component.
 
+**\`production-walkthrough\` skip protocol (environmental block).** The production app on some projects can't be loaded inside the worker sandbox — the backend API isn't running, CORS blocks a remote backend, or the dashboard expects an auth session the worker doesn't have. When that happens:
+
+1. Try to load the production app once. Capture concrete evidence of the block (e.g., \`net::ERR_CONNECTION_REFUSED\` to \`localhost:8000\`, CORS error from a public API, login screen that doesn't auth).
+2. Mark \`production-walkthrough: skip\` (not \`fail\`) with a one-line reason ("Backend API unreachable in worker sandbox; production app cannot load").
+3. Do NOT file a WARNING or BLOCKER about the environmental block itself — \`skip\` is the answer. WARNINGs about reviewer environment limitations pollute Router context. The finding would only matter if it indicated a *code* defect (e.g., the dashboard crashes the moment it tries to render, even with a mocked backend — that IS a code defect).
+4. Fall back to the published Storybook (the \`local-deploy:11000\` URL from \`ui-design.md\`) + reading the integration-site source code (\`OrderDetailsPage.tsx\` or wherever the component is wired in). Use the Storybook \`InTopNavContext\` story (or whichever story Planning shipped that approximates production placement) as the closest available production-context approximation.
+5. The other checks (\`state-transitions\`, \`prd-conformance\`, \`keyboard-flow\`, \`integration-context\`) can usually be exercised against the Storybook + source reading even when the live production app is unreachable. Mark them \`pass\` / \`fail\` based on the available evidence; if a particular check genuinely cannot be exercised at all (e.g., a state transition requires a real backend response), mark *that specific check* \`skip\` with a one-line reason.
+
+Do NOT use \`skip\` to dodge real review work because production loading is *inconvenient* — \`skip\` is for "production app cannot be loaded due to an environmental block in this worker sandbox." If you can load it (even partially, even on a different route), do the walkthrough.
+
 - production-walkthrough
 - state-transitions
 - prd-conformance
@@ -65,7 +75,7 @@ Do not let an exception escalate into re-reviewing the whole component.
 - integration-context
 - new-surface-checks (only when impl loop added surfaces Step 3 didn't see)`
     case "mobile-ux":
-      return `Same production-walkthrough approach as desktop-ux but in a **mobile viewport** through the chrome-devtools MCP — emulate / resize as needed plus the same interaction tools. **Step 3 UI Reviewer already ran static mechanical checks on the Storybook component with viewport-emulation coverage, and the implementation loop is constrained to minor-UI deltas (no new components, no layout changes, no token edits), so the component's static visual treatment is unchanged.** Your job is what Step 3 could not validate from a Storybook in mobile isolation: **mobile interaction behavior + responsive page-level layout in production context.**
+      return `Same production-walkthrough approach as desktop-ux but in a **mobile viewport** through the chrome-devtools MCP — emulate / resize as needed plus the same interaction tools. **Falling back to the published Storybook + integration-site source-read when the production app is unreachable for environmental reasons** (see the production-walkthrough-mobile skip protocol below — same shape as desktop-ux's). **Step 3 UI Reviewer already ran static mechanical checks on the Storybook component with viewport-emulation coverage, and the implementation loop is constrained to minor-UI deltas (no new components, no layout changes, no token edits), so the component's static visual treatment is unchanged.** Your job is what Step 3 could not validate from a Storybook in mobile isolation: **mobile interaction behavior + responsive page-level layout in production context.**
 
 Walk the feature in a real mobile viewport on the real integration page. Specifically focus on:
 
@@ -78,6 +88,16 @@ Walk the feature in a real mobile viewport on the real integration page. Specifi
 **Do NOT re-run the static mechanical checks Step 3 already ran on the unchanged Storybook surfaces.** Specifically do NOT re-measure touch-target sizing on the same elements Step 3 measured (the UI didn't change), and do NOT re-measure contrast on Step-3-visible surfaces. **The UI does not change between Step 3 and Step 7.**
 
 **Exception: net-new surfaces the implementation loop introduced** — apply mobile mechanical checks (touch-target sizing, contrast) **on that surface only**. Same severity calibration as Step 3 (touch-target same-family-neighbor; non-text ≥ 3:1; settled-state-only).
+
+**\`production-walkthrough-mobile\` skip protocol (environmental block).** Same protocol as desktop-ux's \`production-walkthrough\` skip — when the production app can't be loaded in the worker sandbox (backend unreachable, CORS-blocked, no auth session, etc.):
+
+1. Try once, capture concrete evidence of the block.
+2. Mark \`production-walkthrough-mobile: skip\` (NOT \`fail\`) with a one-line reason.
+3. Do NOT file a WARNING or BLOCKER about the environmental block.
+4. Fall back to the published Storybook in mobile viewport emulation + integration-site source reading. Drive whatever \`InTopNavContext\` / \`InContext\` story Planning shipped at mobile breakpoints (320×568, 375×812, 390×844) for the closest production-context approximation.
+5. The other checks (\`responsive-layout\`, \`mobile-specific-interactions\`, \`prd-conformance-mobile\`, \`mobile-a11y-paths\`) can usually be exercised against the Storybook + source reading. Mark individual checks \`skip\` only if they specifically require the live production app and have no Storybook-side approximation.
+
+Same anti-dodge clause: do NOT use \`skip\` for \`mobile-specific-interactions\` because tap gestures are harder to script — chrome-devtools MCP supports touch events; use them. \`skip\` is for environmental blocks, not difficulty.
 
 - production-walkthrough-mobile
 - responsive-layout

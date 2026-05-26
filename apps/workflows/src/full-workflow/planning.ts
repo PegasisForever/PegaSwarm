@@ -116,6 +116,22 @@ Read existing \`${prdPath}\` (if present). Write / update it per the template. A
 
   c. **Required state stories per interactive component.** Ship \`default\`, \`hover\`, \`focus\`, \`active\`, \`disabled\`, \`loading\`, \`error\`, \`empty\` (omit any state that genuinely doesn't apply to the component, but the UI Reviewer will check). Each must render visually distinctly from siblings.
 
+  d. **Post-publish self-verification gate (load-bearing — do not skip).** Before declaring this iteration done, open the *published* Storybook URL via the chrome-devtools MCP (rewrite to \`local-deploy:11000\` per the host-rewrite note below) and walk every state story you committed. For each state — Default, Hover, Focus, Active, Disabled, Loading, Error, Empty (where applicable):
+  - Take a screenshot.
+  - Capture the rendered a11y snapshot.
+  - Use \`evaluate_script\` to read the computed \`outline\`, \`outline-color\`, \`box-shadow\`, \`background-color\`, \`color\`, etc. on the focused / hovered / active element, and compute the contrast ratio against the surrounding background.
+  - Confirm the rendered result matches what your \`${uiDesignPath}\` claims for that state (token used, contrast achieved, outline width, visual distinctness from Default).
+
+  If any rendered state is **visually indistinguishable from Default** (state-coverage failure), or any **contrast measurement is below the threshold your \`${uiDesignPath}\` committed to** (non-text UI elements / focus rings ≥ 3:1 per WCAG 2.5.5, body text ≥ 4.5:1), HALT and diagnose before declaring done. The downstream UI Reviewer at step 3 will catch these and force a loop-back; you can save ~10 min of pipeline wall-clock by catching them yourself.
+
+  **Also self-detect story-vs-production divergence (the #1 source of multi-iteration loop-backs on visual issues).** Story CSS modules — files matching \`*.stories.module.css\` — apply ONLY to the story isolate. The production component imports its own (separate) CSS module or uses component-level CSS-in-JS. If you fix a focus ring / hover style by editing \`*.stories.module.css\`, the production component will render WITHOUT those styles when actually wired into a page.
+
+  To self-detect:
+  - Grep your committed changes for \`stories.module.css\` (or \`stories.css\`). If the story-only CSS contains \`:focus\`, \`:hover\`, \`:active\` rules or any selector that targets the component's visible state, you are at risk of divergence.
+  - For every such state-style rule in the story CSS, check whether the production component's own CSS module (or inline styles, or component-level CSS-in-JS — verify which the project uses by reading at least one peer component) has the equivalent selector.
+  - If only the story-CSS has the state styling, the production component is broken at the integration site. Port the state CSS into the production component's CSS module before re-publishing.
+  - A useful self-check: render the production component (NOT a story-isolate wrapper) inside at least one Storybook story, with whatever props the production parent passes, and verify the focus / hover / active states match your ui-design claims under the production component's own styling.
+
 - Update \`${uiDesignPath}\` per the template. Commit component source + story files.
 
 ## 4. Tech plan

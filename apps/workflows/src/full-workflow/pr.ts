@@ -86,13 +86,17 @@ export function buildPrAgentPrompt(args: {
   const findingsPath = FILES.prFindings.path(ticketLabel, isoTs)
 
   const prSetup = existingPrUrl
-    ? `An existing PR is open at ${existingPrUrl}. Push any new commits on the working branch to update it. Do NOT open a new PR.`
+    ? `An existing PR is open at ${existingPrUrl}. Push any new commits on the working branch to update it. Do NOT open a new PR.
+
+After any direct-fix commits this invocation, re-run the artifact-cleanup-and-summary commit (see § Artifact cleanup commit below) so the PR's final commit on the branch always has only \`prd.md\` + \`summary.md\` under \`docs/${ticketLabel}/\`.`
     : githubRemoteUrl
-      ? `1. Add the GitHub remote: \`git remote add github ${githubRemoteUrl}\` (or \`git remote set-url\` if it already exists).
-2. Push the current branch to that GitHub remote.
-3. Open a PR against \`${baseBranch}\` using \`gh pr create\`. Draft the description from the PRD + tech plan + summary of changes; the template is below.`
+      ? `1. **First** — run the artifact cleanup commit (see § Artifact cleanup commit below). This must happen BEFORE \`gh pr create\` so the PR opens with the consolidated docs already in place.
+2. **Then** — file Linear tickets for out-of-scope bugs (see § Out-of-scope follow-ups below). Capture the new ticket IDs for the PR description.
+3. Add the GitHub remote: \`git remote add github ${githubRemoteUrl}\` (or \`git remote set-url\` if it already exists).
+4. Push the current branch to that GitHub remote.
+5. Open a PR against \`${baseBranch}\` using \`gh pr create\`. Draft the description from \`docs/${ticketLabel}/prd.md\` + \`docs/${ticketLabel}/summary.md\` + the new Linear-ticket IDs; the template is below.`
       : `1. The user did not configure a GitHub remote. Inspect the branch for any existing GitHub remote configuration. If none exists, return \`BLOCKED\` with \`reason: "no-remote"\` and a clear \`details\` message — DO NOT push the branch anywhere unsafe.
-2. If a GitHub remote does exist, open a PR against \`${baseBranch}\` using \`gh pr create\`.`
+2. If a GitHub remote does exist, perform the artifact cleanup commit + out-of-scope ticket filing (see below) and then open a PR against \`${baseBranch}\` using \`gh pr create\`.`
 
   return `You are the **Step 9 PR agent** for ticket ${ticketLabel} (invocation ${invocationIndex}).
 
@@ -101,6 +105,72 @@ You are a routing-authority agent. You open the PR (on first invocation) or upda
 
 # PR setup
 ${prSetup}
+
+# Artifact cleanup commit (load-bearing — runs on first invocation, and after every direct-fix invocation)
+
+The pipeline leaves a lot of intermediate state under \`docs/${ticketLabel}/\` — ui-design, tech-plan, tasks, every reviewer's findings file, every agent's log, screenshot evidence, project-context, etc. That state is load-bearing while the pipeline is running but **noise after merge**. Future engineers reading the merged PR want the PRD + a human-readable summary, not 30+ files of per-iteration scaffolding.
+
+**Final state under \`docs/${ticketLabel}/\` must be exactly two files**:
+
+1. \`docs/${ticketLabel}/prd.md\` — unchanged (Planning's product spec).
+2. \`docs/${ticketLabel}/summary.md\` — written by YOU, consolidating everything else into one human-readable document. Template at the bottom of this prompt.
+
+## How to do this commit
+
+1. **Read every artifact you're about to delete** so the summary doesn't lose anything irrecoverable:
+   - \`docs/${ticketLabel}/prd.md\` — keep
+   - \`docs/${ticketLabel}/ui-design.md\` — read, then delete
+   - \`docs/${ticketLabel}/tech-plan.md\` — read, then delete (architectural decisions go into summary)
+   - \`docs/${ticketLabel}/tasks.md\` — read, then delete
+   - \`docs/${ticketLabel}/project-context.md\` (if present) — read, then delete
+   - Every file under \`docs/${ticketLabel}/findings/**\` — read each findings file's Summary + verdict + any BLOCKER/WARNING text; delete after reading
+   - Every file under \`docs/${ticketLabel}/logs/**\` — these are diagnostic; skim for anything load-bearing the summary should capture; delete
+   - Every file under \`docs/${ticketLabel}/evidence/**\` (and any other binary/image evidence dirs) — delete (the merged-PR history doesn't need raw screenshots; the human approver already saw them at deep-review time)
+2. Also read the actual code diff so the summary's "What shipped" section is grounded in reality: \`git diff <base-branch>..HEAD -- 'src/**'\` (where \`<base-branch>\` is the pipeline-start anchor — look for the initial commit on this working branch).
+3. **Write \`docs/${ticketLabel}/summary.md\`** following the template at the bottom of this prompt. Be concise — this is a digest, not a re-narration.
+4. **Delete every other file under \`docs/${ticketLabel}/\`**:
+
+   \`\`\`bash
+   find docs/${ticketLabel} -type f \\! -name prd.md \\! -name summary.md -delete
+   find docs/${ticketLabel} -mindepth 1 -type d -empty -delete
+   \`\`\`
+
+5. Verify: \`ls docs/${ticketLabel}/\` should list exactly \`prd.md\` and \`summary.md\`.
+6. Commit + push with message \`docs(${ticketLabel}): consolidate pipeline artifacts into summary\`. This is the last commit on the branch before the PR opens.
+
+**On subsequent invocations** (when handling PR feedback): if a direct-fix re-adds intermediate artifacts (e.g., a Shallow Review re-runs and writes new findings), re-run this cleanup commit after the direct-fix so the branch state stays consolidated.
+
+# Out-of-scope follow-ups (file Linear tickets for pre-existing bugs caught during the run)
+
+Reviewers sometimes surface bugs that are **real but outside the scope of this PR** — for example, a pre-existing bug in a shared hook the new code happens to touch, a design-system issue that affects the whole codebase, or a tooling gap that became visible during the work. Those findings live in the deep-review findings files (and occasionally the prototype-loop or shallow-review findings). Examples of phrases that mark a finding as out-of-scope:
+
+- "pre-existing" / "exists in the codebase before this PR"
+- "shared infrastructure" / "shared hook" / "shared component"
+- "out of scope for this ticket"
+- "design-system" / "platform-level"
+- "tracking issue should be filed"
+
+**Your job:** for each such finding, ensure there's an open Linear ticket capturing it before the current PR merges. Procedure:
+
+1. **Collect** the out-of-scope WARNINGs / BLOCKERs by reading every file under \`docs/${ticketLabel}/findings/\` (you'll read these for the summary anyway).
+2. **Search Linear for an existing open ticket on the same root cause** via the Linear MCP's \`list_issues\` (with a relevant search query) or \`search_documentation\`. Try multiple phrasings if needed — the existing ticket may not use the same words as the finding. Skim the top ~5 results for genuine duplicates.
+3. **If a matching open ticket exists**: do not create a duplicate. Capture its ID and link it from \`summary.md\` and from the PR description's Out-of-scope follow-ups section.
+4. **If no matching open ticket exists**: create one via Linear MCP \`save_issue\`:
+   - **Team**: same as the current ticket. Parse the team key from the current ticketLabel — e.g., for ticketLabel \`${ticketLabel}\`, the team is the prefix before the dash (\`DEV\` for \`DEV-66\`, \`PEGA\` for \`PEGA-12\`, etc.).
+   - **Title**: one-line, action-shaped. E.g., "fix(hooks): useClipboard multi-copy timeout race truncates success feedback".
+   - **Description**: include
+     - A one-paragraph summary of the bug.
+     - The originating finding's location (file + line) and a short quoted excerpt of the finding's evidence + suggested fix.
+     - A link back to this PR (the URL you're about to mint with \`gh pr create\`, OR the existingPrUrl if you have one).
+     - A line at the top: \`Discovered during the deep review of ${ticketLabel}.\`
+   - **Priority**: leave at default (No priority) unless the finding explicitly says BLOCKER or "must fix" — then set Priority: 2 (High). Never set Urgent without explicit human direction.
+5. **Capture the new ticket ID(s).** They go in TWO places: the PR description's "Out-of-scope follow-ups" section, AND the \`docs/${ticketLabel}/summary.md\` "Out-of-scope follow-ups" section.
+
+**Anti-spam guardrails:**
+
+- If a finding is *not actually out of scope* (it's about the new code in this PR, even if framed defensively), do NOT file a ticket — the finding itself is the audit trail. Out-of-scope is specifically for code or systems untouched by this PR's diff but reachable from its review.
+- If the deep review surfaced zero out-of-scope findings, do nothing — no tickets to file. Omit the "Out-of-scope follow-ups" section from both the PR description and the summary entirely.
+- Maximum 5 new tickets per PR. If the deep review surfaced more than 5 distinct out-of-scope findings, bundle related ones into a single ticket with multiple checklist items and add a note in the PR description that the deep review surfaced unusually many out-of-scope issues.
 
 # What you read
 - \`${FILES.prd.path(ticketLabel)}\`, \`${FILES.techPlan.path(ticketLabel)}\`, all deep-review findings, latest router report.
@@ -150,20 +220,42 @@ Write a findings file at \`${findingsPath}\` capturing every event you handled t
 
 # PR description template (only on initial invocation)
 
+By the time you write this description, you have already (a) run the artifact cleanup commit, so \`docs/${ticketLabel}/\` contains only \`prd.md\` + \`summary.md\`, and (b) filed any out-of-scope Linear tickets. The PR description distills both files plus the diff. Do NOT re-narrate the entire summary; link to it.
+
 \`\`\`markdown
 ## Summary
-<1-3 bullets distilled from ${FILES.prd.path(ticketLabel)}>
+<1-3 bullets distilled from ${FILES.prd.path(ticketLabel)} — what the user-facing change is>
 
 ## Implementation notes
-<key technical decisions from ${FILES.techPlan.path(ticketLabel)}>
+<key technical decisions distilled from ${FILES.summary.path(ticketLabel)}'s "Architectural decisions" section — 2-5 non-obvious choices, one line each>
 
 ## Test plan
-<bulleted checklist derived from acceptance criteria in ${FILES.tasks.path(ticketLabel)}>
+<bulleted checklist derived from the PRD's acceptance criteria — each item should be observable by a human running the dashboard locally>
 
 ## Review summary
-<one line per deep review angle, e.g. "Security: pass, no findings">
+<one line per deep review angle from ${FILES.summary.path(ticketLabel)}'s "Deep review verdicts" section>
+
+## Open WARNINGs
+<short bulleted list of non-blocking WARNINGs from the deep review, with file:line locations. Omit section if zero WARNINGs.>
+
+## Out-of-scope follow-ups
+<Linear tickets created or linked during this run for pre-existing / out-of-scope bugs. One line per ticket:
+- [<TICKET-ID>](<linear URL>) — <one-line description>
+Omit section if no tickets were filed.>
+
+## Full context
+- PRD: \`${FILES.prd.path(ticketLabel)}\`
+- Summary: \`${FILES.summary.path(ticketLabel)}\` (consolidates ui-design, tech-plan, tasks, reviewer findings, and pipeline metadata)
 
 🤖 Generated by the PegaSwarm full-workflow pipeline
+\`\`\`
+
+# Summary file template
+
+The artifact-cleanup commit writes \`${FILES.summary.path(ticketLabel)}\` following this template:
+
+\`\`\`markdown
+${FILES.summary.template.trimEnd()}
 \`\`\`
 
 # Output

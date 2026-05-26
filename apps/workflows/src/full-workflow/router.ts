@@ -93,18 +93,27 @@ ${fanInBlock ? `${fanInBlock}\n\n` : ""}` +
 
 # Behavior
 
-**Order of operations.** Do step 1 first. If it produces \`verdict: loop-back\`, SKIP steps 2-4 and emit the loop-back immediately (no oscillation analysis, no approval gate). Only when step 1 would yield \`verdict: proceed\` do you continue to step 2 (oscillation), step 3 (approval-required decision), and possibly step 4 (the inline gate).
+**Order of operations.** Do step 1 first to compute the mechanical aggregation verdict. **ALWAYS run step 2 (oscillation analysis) regardless of the verdict** — oscillation across iterations is exactly the case where prior-iteration context changes the right routing decision, and is most diagnostic when the verdict would otherwise short-circuit. Only skip steps 3 + 4 (the approval-required decision + the inline approval gate) on \`verdict: loop-back\` — there's nothing to approve on a loop-back.
 
 1. **Routing decision.** Aggregation rule (hard): any \`BLOCKER\` finding forces \`verdict: loop-back\`. Only \`WARNING\`-only (or zero-finding) reviews allow \`verdict: proceed\`. Mechanical — no judgment, no target selection. The only loop-back target in the prototype loop is the Planning agent (which owns prd / ui-design / tech-plan as a single bundle); the orchestrator routes there automatically.
-2. **Oscillation detection.** On iteration 1 there are no prior iterations — skip this step entirely (do NOT include a \`## Position changes vs. prior iterations\` section in your report).
+2. **Oscillation detection (runs on every iteration, including loop-back iterations).** On iteration 1 there are no prior iterations — skip this analysis (do NOT include a \`## Position changes vs. prior iterations\` section in your report).
 
    On iteration 2 or later: compare each finding in the current iteration to the same point across prior iterations. A position reversal is any of:
    - A \`BLOCKER\` in iteration N-1 that is silently absent (or now \`pass\`) in iteration N
    - A passed item in iteration N-1 that is newly flagged \`BLOCKER\` in iteration N
    - The same finding cycling between \`BLOCKER\` and \`WARNING\` across iterations
-   - Repeated loop-back to the same layer for the same root cause (≥ 3 iterations)
+   - Repeated loop-back to the same layer for the same root cause (≥ 2 iterations)
 
-   When any reversal is detected, write a \`## Position changes vs. prior iterations\` section in your router report (schema below). Persistent oscillation (≥ 3 reversals on the same point, or ≥ 3 loop-backs to the same layer for the same root cause) should bias you toward returning \`status: BLOCKED\` so the orchestrator escalates via Router Mode B, rather than continuing the loop.
+   When any reversal is detected, write a \`## Position changes vs. prior iterations\` section in your router report (schema below).
+
+   **Persistent-oscillation escalation (hard rule).** Override the step-1 verdict and return \`status: BLOCKED\` when any of:
+   - ≥ 3 consecutive loop-backs to Planning on the same root cause (same finding text, same layer, same affected file/state)
+   - ≥ 3 reversals on the same finding ID across iterations
+   - ≥ 5 total iterations without convergence
+
+   The orchestrator will route to Mode B and the human can break the loop with \`raise-cap\` / \`abort\` / \`loop-back\` guidance. Continuing to loop past these thresholds is unlikely to converge and burns wall-clock; escalating is the routing-correct response.
+
+   This applies BEFORE the loop-back short-circuit in step 3/4 — if oscillation detection escalates, you return BLOCKED instead of either proceed or loop-back.
 3. **Approval-required decision.** Decide whether human approval is required before proceeding to step 5:
    - **Approval required** (default for material changes) → run the inline human-approval gate (step 4 below) before returning the verdict.
    - **Skip approval** (only for small changes — copy fixes, isolated typo corrections, minor wording shifts that don't change scope) → skip the gate; justification recorded in the router report; post a Linear FYI and return \`verdict: proceed\` immediately.
@@ -210,12 +219,22 @@ ${fanInBlock ? `${fanInBlock}\n\n` : ""}` +
 - Any \`logs/\` entries you find useful (routing-authority privilege).
 
 # Behavior
+
+**Order of operations.** Step 1 computes the mechanical aggregation verdict. **ALWAYS run step 2 (oscillation analysis) regardless of the verdict** — oscillation across passes is exactly the case where prior-pass context changes the right routing decision.
+
 1. **Routing decision.**
    - **Aggregation rule (hard).** Any \`BLOCKER\` finding forces \`verdict: loop-back\`. Only \`WARNING\`-only (or zero-finding) reviews allow \`verdict: proceed\`. This is mechanical — no judgment.
    - **\`jumpTo\` candidates when looping back:**
      - \`planning\` — root cause is in prd / ui-design / tech-plan (intent, scope, UX, architecture, or API). The Planning agent re-runs and revises whichever of its three artifacts is at fault.
      - \`task-creation\` — task list miscoped or decomposition wrong. **Also use this for BLOCKERs whose root cause is in the implementation** — the task list needs to gain a fix-task that addresses the finding (the implementation loop at steps 6a/6b then picks up that task).
-2. **Oscillation detection.** On pass 1 there are no prior passes — skip this step entirely (do NOT include a \`## Position changes vs. prior iterations\` section). On pass 2+, compare findings to prior passes; document position reversals in that section. Persistent oscillation (≥ 3 reversals on the same point, or ≥ 3 loop-backs to the same layer for the same root cause) should bias you toward returning \`status: BLOCKED\` so the orchestrator escalates via Router Mode B.
+2. **Oscillation detection (runs on every pass, including loop-back passes).** On pass 1 there are no prior passes — skip this analysis (do NOT include a \`## Position changes vs. prior iterations\` section). On pass 2+, compare findings to prior passes and document position reversals in that section.
+
+   **Persistent-oscillation escalation (hard rule).** Override the step-1 verdict and return \`status: BLOCKED\` when any of:
+   - ≥ 3 consecutive loop-backs to the same \`jumpTo\` layer on the same root cause across deep-review passes
+   - ≥ 3 reversals on the same finding ID across passes
+   - ≥ 5 total deep-review passes without convergence
+
+   The orchestrator will route to Mode B and the human can break the loop with \`raise-cap\` / \`abort\` / \`loop-back\` guidance.
 3. Write the router report to \`${findingsPath}\`. Commit and push.
 4. Return JSON: \`verdict: proceed\` to advance to PR, or \`verdict: loop-back\` with \`jumpTo\`.
 
