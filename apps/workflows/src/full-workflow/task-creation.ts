@@ -59,9 +59,10 @@ export type TaskCreationResult = z.infer<typeof taskCreationResultSchema>
 export function buildTaskCreationPrompt(args: {
   ticketLabel: string
   isLoopBack: boolean
+  baseCommitSha: string
   seq: number
 }): string {
-  const { ticketLabel, isLoopBack, seq } = args
+  const { ticketLabel, isLoopBack, baseCommitSha, seq } = args
   const tasksPath = FILES.tasks.path(ticketLabel)
 
   return `You are the **Step 5 Task Creation agent** for ticket ${ticketLabel}.
@@ -72,6 +73,7 @@ ${isLoopBack ? "This is a re-entry after loop-back. Read the existing tasks.md a
 # What you read
 - \`${FILES.prd.path(ticketLabel)}\`, \`${FILES.uiDesign.path(ticketLabel)}\`, \`${FILES.techPlan.path(ticketLabel)}\`, \`${FILES.projectContext.path(ticketLabel)}\` (if present).
 - Existing \`${tasksPath}\` (if any) — merge rather than overwrite.
+- **The cumulative diff since pipeline start: \`git diff ${baseCommitSha}..HEAD -- . ':!docs/'\`.** This is what the Planning agent (and any prior task agents on a loop-back) already committed. The prototype loop frequently ships real production code — components, helpers, type changes — to power Storybook. The tech plan describes that commitment retrospectively, so a naïve task list treats already-shipped work as "still to do" and Task agents end up running verify-only. Read the diff first; cross-reference each PRD acceptance criterion against it. See the "Skip-or-pre-complete already-shipped work" rule below.
 
 # Tools
 - You MAY query the context7 MCP when drafting \`context\` excerpts that depend on external library APIs.
@@ -89,6 +91,17 @@ ${FILES.tasks.template.replaceAll("<ticket>", ticketLabel).trimEnd()}
 - Each acceptance criterion must be a concrete observable behavior or test, not a vague intent like "looks good".
 - \`Blocked by\` is the dependency graph — only list tasks that must literally complete before this one is safe to pick up.
 - On loop-back: transition obsolete tasks to \`status: cancelled\` rather than deleting them.
+- **Task sizing — target ~2 hours of senior engineer work per task.** This is a soft target, not a strict rule, but bias toward it. Combine adjacent micro-edits into one task (e.g., "add a helper *and* its single caller", "add a prop *and* the one place it's used") rather than splitting them. Reasons:
+  - **Per-task overhead is real.** Each task spawns a fresh worker container + a fresh agentRun + a Shallow Review pass. Splitting one hour of real work into three 20-minute tasks pays that overhead three times for no gain.
+  - **Parallel fan-out gets riskier the finer the slices.** Every parallel Task agent batch in the implementation loop is a fan-in merge point; conflicting edits to \`${tasksPath}\` (status flips, whitespace re-formatting) cost an iteration when the merge aborts. Coarser tasks mean fewer parallel-eligible pairs.
+  - **Do split** when tasks touch genuinely unrelated domains (frontend / backend / infra), have natural sequencing (migration before feature), or when a single chunk would exceed ~4 hours.
+  - **Don't split** trivial pairings ("add file X" + "import file X in Y"), CRUD pairs ("write" + "read"), or test-paired-with-implementation tasks. Tests belong with the code they test, not as a separate task.
+- **Skip-or-pre-complete already-shipped work.** For each PRD acceptance criterion, walk the diff (\`git diff ${baseCommitSha}..HEAD -- . ':!docs/'\`) and check whether the criterion is already satisfied by code that landed during the prototype loop. There are three cases:
+  - **Fully shipped + verifiable in diff** (component exists, helper has the right signature, integration point wires it up, tests would mechanically pass): emit the task with \`status: done\` and a \`Verified by:\` line in its body citing the existing file(s) and line ranges. This tells the implementation loop "no Task agent run needed; Shallow Review can spot-check during its mechanical pass". The task entry still exists for auditability, but the impl-loop scheduler will see \`status: done\` and skip it.
+  - **Partially shipped** (e.g., component file exists but acceptance criterion adds states / props / integration that aren't there): emit \`status: pending\` with context that *quotes* the existing code and *names* the gap. Don't ask the Task agent to re-write what already exists.
+  - **Not shipped at all** (typical pure-backend / pure-infra ticket where Planning didn't ship code): normal \`status: pending\`.
+
+  Bias: when in doubt between "fully shipped" and "partially shipped", choose partially-shipped — a Task agent that finds nothing to do is cheap (one verify-only run), but marking pending work as done would let it ship without review. Never trust the tech plan's "Affected components" list as proof of completion — the tech plan is retrospective documentation, not a verification that the code is correct or complete; only the diff is ground truth.
 
 # Output
 - git commit and push \`${tasksPath}\`.
@@ -116,9 +129,10 @@ ${agentExecutionLogRules({ ticketLabel, seq, agentName: "step-5-task-creation" }
 export async function runTaskCreationAgent(args: {
   ctx: AgentRunContext
   isLoopBack: boolean
+  baseCommitSha: string
 }): Promise<RunAgentWithHookResult<TaskCreationResult>> {
   "use workflow"
-  const { ctx, isLoopBack } = args
+  const { ctx, isLoopBack, baseCommitSha } = args
   return runAgentWithHook<TaskCreationResult>({
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
@@ -128,6 +142,7 @@ export async function runTaskCreationAgent(args: {
     prompt: buildTaskCreationPrompt({
       ticketLabel: ctx.ticketLabel,
       isLoopBack,
+      baseCommitSha,
       seq: ctx.logSeq,
     }),
     resultSchema: z.toJSONSchema(taskCreationResultSchema),

@@ -643,6 +643,7 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
       const out = await runTaskCreationAgent({
         ctx: makeCtx({ label: "task-creation", linearAccess: "disabled" }),
         isLoopBack: M > 0, // any prior implementation iterations imply re-entry
+        baseCommitSha,
       })
       initBranch = out.branch
       if (out.result.status === "DONE") {
