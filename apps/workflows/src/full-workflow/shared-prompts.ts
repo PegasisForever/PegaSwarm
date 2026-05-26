@@ -167,7 +167,7 @@ A short, exhaustive list of checks every artifact must pass. If you are a **sour
 ## Cross-artifact coherence (within the Planning agent's own output)
 - **Scope agrees.** PRD § Scope + Acceptance criteria, UI Design § Storybook states + screens, and Tech Plan § Affected components describe the same feature shape. A scope divergence between artifacts (one says X is in scope; another doesn't acknowledge X) is a defect.
 - **Affected-components list = commit diff.** Every file listed under \`tech-plan.md\` § Affected components has a change in the working branch since the base commit, and every changed source file (excluding \`docs/\` and your own agent log) is named in tech-plan. Drift where the diff touches files NOT in the plan is a defect; the inverse may be deferred / aspirational.
-- **Locale IDs match code.** Locale IDs referenced in design / tech-plan prose match the IDs you actually used in code (\`messages.ts\` or equivalent). Grep code for ground truth before writing IDs into prose.
+- **Don't cite auto-generated identifiers in prose.** Content-hashed message IDs (\`qE31Zp\`, \`iHl+Nm\`), codegen output filenames (\`*.generated.ts\`, GraphQL operation hashes), source-map hashes, build artifact names — these are *outputs*, not inputs. They regenerate whenever upstream content changes, so citing them in artifacts ties the docs to a snapshot that desyncs the moment the message text or schema changes. Cite the **source-of-truth name** instead: the JS symbol (\`messages.copyOrderLink\`), the input file (\`schema.graphql\`, \`messages.ts\`), the visible string, the public component name. If a reviewer needs to verify a claim, the symbol → ground-truth lookup is one grep away — the hash in prose adds zero information and costs an iteration when it drifts.
 
 ## State / story coverage
 - **One story per declared state.** For every state declared in \`ui-design.md\` § States, there is a corresponding Storybook story export. The count of declared states equals the count of state-coverage stories — neither more nor less.
@@ -307,8 +307,28 @@ export function buildFanInMergeStep(args: {
   const branchList = branches.map((b) => `- \`${b}\``).join("\n")
   const conflictBlock =
     conflictStrategy === "union"
-      ? `**Conflicts.** By design, each upstream agent writes to a unique file path, so true conflicts should not occur. If git reports a conflict anyway, resolve with the union strategy: keep BOTH sides' content (drop the conflict markers, preserve every line between them, then \`git add\` and continue). Never \`git checkout --ours\` or \`--theirs\` — both would drop one side's work.`
-      : `**Conflicts.** You are merging source-code branches, not findings files. Concatenating conflicted source produces broken syntax, so the union strategy is NOT acceptable. If git reports any conflict, \`git merge --abort\` and return \`status: FAILED\` immediately. The orchestrator routes the un-merged branches through a loop-back. Do NOT attempt to manually resolve a source-code conflict — that's a planning-layer responsibility, not yours.`
+      ? `**Conflicts.** By design, each upstream agent writes to a unique file path, so true conflicts should not occur. If git reports a conflict anyway, the default resolution is union: keep BOTH sides' content (drop the conflict markers, preserve every line between them, then \`git add\` and continue). When the same logical entry (e.g., a single finding ID, the same heading in a router report) was edited differently by two sides, manually reconcile so the result reads coherently — don't blindly stack two contradictory entries. Never \`git checkout --ours\` or \`--theirs\` — both would drop one side's work.`
+      : `**Conflicts — try to resolve trivial ones, abort on semantic ones.** Source-code branches can produce broken syntax under blind concatenation, so you cannot just keep both sides. But many fan-in conflicts are mechanical and trivially resolvable — don't reflexively abort on every one. For each conflicted file, walk each hunk and classify:
+
+  - **Trivial — resolve manually.** Examples:
+    - Each side edited *different, non-interacting entries* in a shared list/table (one Task agent flipped \`Status: pending → done\` on its own task; the other did the same on a different task — keep both flips).
+    - Whitespace / blank-line / formatting churn where both sides agree on the substantive content.
+    - Both sides appended disjoint entries to an unordered list (changelog, imports list, exports list).
+    - Both sides made the same edit independently (identical line on both sides — keep one).
+
+    For trivial hunks: manually reconcile by editing the file to remove conflict markers and keep both sides' substantive edits, normalize whitespace, then \`git add\` the resolved file.
+
+  - **Semantic — abort.** Examples:
+    - Both sides modified the same function body / type signature / branch differently.
+    - One side's edit logically invalidates the other (e.g., one renames a symbol the other side uses).
+    - The same logical concept got two different new shapes.
+    - You cannot describe the "correct" merge in one sentence.
+
+    For semantic hunks: \`git merge --abort\` immediately and return \`status: FAILED\`. The orchestrator routes the un-merged branches through a loop-back at the planning layer. Do NOT guess a manual semantic resolution — that's the planning agent's job, not yours.
+
+  **When in doubt, abort.** A false-trivial resolution ships broken code; aborting just costs one iteration. The most common trivial pattern in this pipeline is two parallel Task agents both touching \`tasks.md\` (each flipping their own \`Status:\` field, and often re-pretty-printing whitespace) — that one is safe to resolve manually. Anything in actual \`.ts\` / \`.tsx\` / \`.py\` / \`.go\` source code should bias hard toward abort unless the conflict is obviously formatting-only.
+
+  After any manual resolution, run \`git diff --check\` to verify no leftover conflict markers, then \`git add <resolved-files>\` and continue the merge. \`git status\` should show no unmerged paths before you proceed to the next branch.`
 
   return `# Step 0 — Fan-in: merge parallel branches into your HEAD
 

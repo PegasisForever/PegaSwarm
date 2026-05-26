@@ -458,7 +458,7 @@ Several pipeline steps run multiple agentRuns in parallel from the same input br
 
 - **Router Mode A at step 4** merges the parallel reviewer branches (union conflict policy — findings files write to disjoint paths).
 - **Router Mode A at step 8** merges the parallel deep-review branches (union conflict policy).
-- **Shallow Review post-DONE at step 6b** merges the parallel Task agent branches (**abort on conflict** — source-code union-concatenation would break syntax; on any conflict the agent returns `FAILED` and the orchestrator routes via loop-back).
+- **Shallow Review post-DONE at step 6b** merges the parallel Task agent branches (**resolve-trivial-or-abort** — the agent walks each conflicted hunk and manually reconciles mechanically-trivial conflicts like two parallel Task agents flipping different `Status:` fields in `tasks.md` or pure whitespace churn; semantic conflicts in actual source code abort to `FAILED` and the orchestrator routes via loop-back).
 
 Each of these agents receives a `parallelBranches` parameter in its runner signature; the prompt builder emits a Step 0 fan-in block (via the shared `buildFanInMergeStep` helper) that instructs `git fetch origin <branches…>` + `git merge --no-ff --no-edit origin/<branch>` per branch + `git push origin HEAD`. The block is omitted entirely when `parallelBranches` is empty (single-agent path).
 
