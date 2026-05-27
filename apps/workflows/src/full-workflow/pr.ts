@@ -74,6 +74,19 @@ export function buildPrAgentPrompt(args: {
   seq: number
   isoTs: string
   linearChannelId: string
+  /**
+   * Branch name to push to on the GitHub fork. When set (Linear's
+   * `gitBranchName`, e.g. `pega/dev-75-feat-...`), the PR agent renames the
+   * sandbox working branch to this before pushing so the PR branch matches
+   * the Linear ticket's branch convention.
+   */
+  prBranchName: string | undefined
+  /**
+   * chat-sdk username of the human who posted the `@pegaswarm` trigger.
+   * The PR agent @-pings them on Linear once the PR opens. When undefined,
+   * the agent posts the PR-ready notification without an @-mention.
+   */
+  triggerAuthorUsername: string | undefined
 }): string {
   const {
     ticketLabel,
@@ -82,6 +95,8 @@ export function buildPrAgentPrompt(args: {
     existingPrUrl,
     invocationIndex,
     linearChannelId,
+    prBranchName,
+    triggerAuthorUsername,
     seq,
     isoTs,
   } = args
@@ -95,10 +110,18 @@ export function buildPrAgentPrompt(args: {
       ? `1. **First** — run the artifact cleanup commit (see § Artifact cleanup commit below). This must happen BEFORE \`gh pr create\` so the PR opens with the consolidated docs already in place.
 2. **Then** — file Linear tickets for out-of-scope bugs (see § Out-of-scope follow-ups below). Capture the new ticket IDs for the PR description.
 3. Add the GitHub remote: \`git remote add github ${githubRemoteUrl}\` (or \`git remote set-url\` if it already exists).
-4. Push the current branch to that GitHub remote.
-5. Open a PR against \`${baseBranch}\` using \`gh pr create\`. Draft the description from \`docs/${ticketLabel}/prd.md\` + \`docs/${ticketLabel}/summary.md\` + the new Linear-ticket IDs; the template is below.`
+4. ${
+          prBranchName
+            ? `Push to the GitHub remote using the Linear-suggested branch name \`${prBranchName}\` — \`git push github HEAD:refs/heads/${prBranchName}\` (do NOT push under the sandbox UUID; the PR branch should match Linear's branch convention so it stays linked to the ticket).`
+            : `Push the current branch to that GitHub remote.`
+        }
+5. Open a PR against \`${baseBranch}\` using \`gh pr create\`${
+          prBranchName ? ` (the head ref will be \`${prBranchName}\`)` : ""
+        }. Draft the description from \`docs/${ticketLabel}/prd.md\` + \`docs/${ticketLabel}/summary.md\` + the new Linear-ticket IDs; the template is below.
+6. **Ping the human on Linear with the PR link** — see § Linear PR-ready ping below. This must happen BEFORE entering the wait loop.`
       : `1. The user did not configure a GitHub remote. Inspect the branch for any existing GitHub remote configuration. If none exists, return \`BLOCKED\` with \`reason: "no-remote"\` and a clear \`details\` message — DO NOT push the branch anywhere unsafe.
-2. If a GitHub remote does exist, perform the artifact cleanup commit + out-of-scope ticket filing (see below) and then open a PR against \`${baseBranch}\` using \`gh pr create\`.`
+2. If a GitHub remote does exist, perform the artifact cleanup commit + out-of-scope ticket filing (see below) and then open a PR against \`${baseBranch}\` using \`gh pr create\`.
+3. Ping the human on Linear with the PR link (see § Linear PR-ready ping) before entering the wait loop.`
 
   return `You are the **Step 9 PR agent** for ticket ${ticketLabel} (invocation ${invocationIndex}).
 
@@ -205,6 +228,19 @@ Reviewers sometimes surface bugs that are **real but outside the scope of this P
 # What you read
 - \`${FILES.prd.path(ticketLabel)}\`, \`${FILES.techPlan.path(ticketLabel)}\`, all deep-review findings, latest router report.
 - PR state via the \`gh\` CLI (\`pr view\`, \`pr checks\`, \`api\`) and via the Linear MCP's diff tools when the PR is linked to a Linear diff.
+
+# Linear PR-ready ping (initial invocation only — runs after \`gh pr create\` succeeds, before the wait loop)
+
+Once the PR is open, post a Linear comment on the originating ticket so the human who started the run learns about the PR without watching backend logs. Use the Linear MCP \`save_comment\` tool with:
+
+- \`issueId\`: ${linearChannelId.replace(/^linear:/, "") || "<the issueId — strip the `linear:` prefix from the linearChannelId>"}
+- \`body\`: ${
+    triggerAuthorUsername
+      ? `\`"@${triggerAuthorUsername} PR is ready for your review: <prUrl>"\` (substitute the actual PR URL minted by \`gh pr create\`)`
+      : `\`"PR is ready for review: <prUrl>"\` (no \`@\`-mention — the trigger author's username is unknown for this run; substitute the actual PR URL)`
+  }
+
+This is a one-way notification, NOT a question thread. Do **NOT** use \`external-communications create-question-thread\` for it — that creates a thread the wait loop would have to listen on. Plain \`save_comment\` is correct. Skip this step on invocations 2+ (the human already has the link from invocation 1; re-pinging on every monitor cycle would be spam).
 
 # Monitor loop — block via \`external-communications\`, do NOT poll yourself
 
@@ -377,6 +413,8 @@ export async function runPrAgent(args: {
   invocationIndex: number
   existingPrUrl: string | undefined
   githubRemoteUrl: string | undefined
+  prBranchName: string | undefined
+  triggerAuthorUsername: string | undefined
   isoTs: string
 }): Promise<RunAgentWithHookResult<PrAgentResult>> {
   "use workflow"
@@ -386,6 +424,8 @@ export async function runPrAgent(args: {
     invocationIndex,
     existingPrUrl,
     githubRemoteUrl,
+    prBranchName,
+    triggerAuthorUsername,
     isoTs,
   } = args
   if (!ctx.linearChannelId)
@@ -405,6 +445,8 @@ export async function runPrAgent(args: {
       seq: ctx.logSeq,
       isoTs,
       linearChannelId: ctx.linearChannelId,
+      prBranchName,
+      triggerAuthorUsername,
     }),
     resultSchema: z.toJSONSchema(prAgentResultSchema),
   })

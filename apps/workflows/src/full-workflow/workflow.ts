@@ -696,6 +696,8 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
       invocationIndex: prInvocationIndex,
       existingPrUrl: prUrl,
       githubRemoteUrl,
+      prBranchName: input.prBranchName,
+      triggerAuthorUsername: input.triggerAuthorUsername,
       isoTs,
     })
     initBranch = prOut.branch

@@ -80,6 +80,17 @@ export const StartPegaSwarmWorkflowRequestSchema = z.object({
   /** Base branch the final PR is opened against. Defaults to main. */
   // TODO: make this optional, and clone the same base branch
   baseBranch: z.string().optional(),
+  /**
+   * Linear's `gitBranchName` for the issue (e.g. `pega/dev-75-feat-...`). The
+   * PR agent uses this as the branch name when pushing to the GitHub fork so
+   * the PR's branch matches the Linear branch convention.
+   */
+  prBranchName: z.string().optional(),
+  /**
+   * chat-sdk username of the human who posted the `@pegaswarm` trigger. Used
+   * by the PR agent to @-ping the right person on Linear once the PR opens.
+   */
+  triggerAuthorUsername: z.string().optional(),
 })
 
 export type StartPegaSwarmWorkflowRequest = z.infer<

@@ -5,7 +5,8 @@ import { INITIALIZING_STATUS_TEXT } from "../status-text/types.ts"
 import { registerWorkflowContext } from "../status-text/workflow-context.ts"
 import { projectGithubUrl } from "../config.ts"
 import { startPegaSwarmWorkflow } from "../clients/workflows.ts"
-import { fetchLinearTicketLabel } from "./fetch-ticket-label.ts"
+import { fetchLinearIssueContext } from "./fetch-ticket-label.ts"
+import { moveIssueToInProgress } from "./move-to-in-progress.ts"
 import { lookupSessionByThreadId } from "./question-threads.ts"
 import { postLinearThreadMessage } from "./thread-messages.ts"
 import { linearAdapter } from "./client.ts"
@@ -25,12 +26,21 @@ bot.onNewMessage(/@pegaswarm/i, async (thread, message) => {
   await thread.subscribe()
 
   try {
-    const ticketLabel = await fetchLinearTicketLabel(thread.channelId)
+    const issueCtx = await fetchLinearIssueContext(thread.channelId)
+    // Move the issue into the team's started-type state. Fire-and-forget on
+    // failure — we'd rather start the run with a stale state column than
+    // block the trigger.
+    await moveIssueToInProgress({
+      issueId: issueCtx.issueId,
+      teamId: issueCtx.teamId,
+    })
     const { runId } = await startPegaSwarmWorkflow({
       linearChannelId: thread.channelId,
       linearThreadId: thread.id,
-      ticketLabel,
+      ticketLabel: issueCtx.ticketLabel,
       githubRemoteUrl: projectGithubUrl,
+      prBranchName: issueCtx.branchName,
+      triggerAuthorUsername: message.author.userName,
     })
     const messageId = await postLinearThreadMessage(
       thread.id,
