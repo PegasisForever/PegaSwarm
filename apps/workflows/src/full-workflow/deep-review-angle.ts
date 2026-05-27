@@ -184,18 +184,27 @@ Feature area: **${area}**
 - The Step 7 coordinator's report at \`docs/${ticketLabel}/findings/deep-review/pass-${String(pass).padStart(3, "0")}/\` lists the \`touchedFiles\` for the \`${area}\` area — use that list as your **starting** scope.
 - Planning artifacts (\`${FILES.prd.path(ticketLabel)}\`, \`${FILES.uiDesign.path(ticketLabel)}\`, \`${FILES.techPlan.path(ticketLabel)}\`).
 
-# Scope — read past the touched files
-Your assigned area names a set of \`touchedFiles\`, but the **real review surface is wider**: a defect's footprint isn't bounded by which files the diff edited. Read the touched files first, then **follow the code into the places it connects to**:
+# Scope — read past the touched files (mandatory, with proof of inspection)
 
-- **Call sites of new / changed exports.** If the diff adds an exported function, component, or hook, grep the repo for callers that now use it (or will once the change ships). For each call site, ask: does the call site's surrounding code respect the new contract? Does the new export's signature change anything subtle for existing callers?
-- **Parent / host components.** If the diff edits a child component, read the parent(s) that render it. Props passed by the parent are not in the diff but are part of the surface your angle is reviewing — incorrect parent wire-up is a defect of this change.
-- **Sibling code in the same file or module.** If the diff edits a single line in a 400-line file, the surrounding code's invariants still need to hold against the new line. Read enough surrounding code that you understand the function / component / module's contract.
-- **Integration sites that the touched file mentions.** If the diff imports a hook / helper / context, read enough of that hook to know what assumptions the new caller is making (e.g., does the new caller assume the hook returns synchronously, when it returns a Promise? does the new code call the hook outside the conditions the hook was designed for?).
-- **Tests that overlap.** Tests in the touched directories and tests that exercise the touched code paths from elsewhere — both are inside your review surface. A missing test for the new code is a finding; an existing test that the new code subtly broke without flipping red is also a finding.
+Your assigned area names a set of \`touchedFiles\`, but the **real review surface is wider**: a defect's footprint isn't bounded by which files the diff edited. **The single most common cause of missed BLOCKERs in past runs is reviewers stopping at the touched files** — including when a sibling reviewer in another area "looks like" they cover the part you skipped. There is no division of labor between areas; if an angle × area pair COULD see a bug from where you are, you are accountable for finding it. Don't assume the integration-area sibling will catch the parent wire-up issue; reach for it yourself.
 
-The discipline: do **not** stop at the touched files. The Coordinator scoped your area to a focused starting set so you have a clear entry point — your job is to follow the code from there to wherever the defect surface actually lives. Production-context bugs (loading states, render-order coupling, parent prop wire-up) are routinely invisible inside the touched files and only show up at the integration site.
+You MUST follow the code OUT of the touched files into these five surfaces, AND prove you did via the inspection list rule at the bottom of this section:
 
-(You may NOT read findings from sibling reviewers or prior passes — that constraint is unchanged, see [pure-reviewer discipline](#pure-reviewer-discipline). Reading more **production code** is fine and encouraged.)
+1. **Call sites of new / changed exports.** For every export added or modified in the diff, \`git grep\` (or rg) the repo for callers. For each call site found, ask: does the call site's surrounding code respect the new contract? Does the new export's signature change anything subtle for existing callers? **Every export must have its call sites enumerated, even if zero (a brand-new export with no callers yet is itself worth noting).**
+2. **Parent / host components.** For every child component or hook in the touched files, identify the parent(s) that render / call it. Read each parent. Inspect: what props is the parent passing, in what states (loading, empty, error, edge-case), and does the new code handle each state correctly? Parent wire-up issues are inside YOUR scope — never the sibling area's job.
+3. **Sibling code in the same file or module.** If the diff edits a single line in a 400-line file, the surrounding code's invariants still need to hold against the new line. Read enough surrounding code to understand the function / component / module's contract.
+4. **Integration sites that the touched file mentions.** Hooks, helpers, contexts the diff imports — read enough of each to know what assumptions the new caller is making (sync vs Promise, allowed call conditions, error contract).
+5. **Tests that overlap.** Tests in the touched directories AND tests that exercise the touched code paths from elsewhere. A missing test for the new code is a finding; an existing test that the new code subtly broke without flipping red is also a finding.
+
+**Required output: explicit inspection list.** Your findings file's \`## Files / sections inspected\` section MUST enumerate, at minimum:
+
+- Every touched file you read (file path + brief one-line note on what you took from it).
+- **Every call site of every new export, with file:line citations**, plus a one-line note on whether the call site respects the new contract. If an export has zero call sites, say so explicitly ("\`getShareableOrderUrl\` — exported in this diff, no current callers in repo per \`git grep getShareableOrderUrl\`").
+- **Every parent / host component you read**, with file:line citation and a one-line note on prop wire-up (e.g., "\`OrderDetailsPage.tsx:218-222\` — renders \`<OrderCopyLinkButton orderId={order.id} />\`; \`order\` is optional and other refs in the same file use \`order?.id\` — flagging as BLOCKER F-001").
+
+If your inspection list contains only the touched files plus tests, you did not do the expansion. **Re-read this section, do the expansion, then return.** The cost of skipping a parent component is the precise mechanism by which loading-state crashes ship to production — see [SLRD-001-run-2026-05-26c.md](../../../spec/benchmarks/saleor-dashboard/reports/SLRD-001-run-2026-05-26c.md) Bug 3, where the button-area correctness reviewer stopped at touched files, never read \`OrderDetailsPage.tsx\`, and would have shipped an unconditional \`.id\` deref on an optional value if the integration-area sibling hadn't independently caught it.
+
+(You may NOT read findings from sibling reviewers or prior passes — that constraint is unchanged, see [pure-reviewer discipline](#pure-reviewer-discipline). Reading more **production code** is fine and required.)
 
 # Angle-specific mechanical checks
 ${angleSpecificChecks(angle)}
@@ -287,22 +296,40 @@ Treat "build is green, tests pass" as the floor — the same floor every diff th
 
 A typical non-trivial diff (one or more new exports, ≥ ~30 LOC of new behavior, any new acceptance criterion) is not bug-free. Realistic finding densities from prior runs:
 
-- 1 BLOCKER + 1–3 WARNINGs is normal for a 200-line UI feature with real correctness, a11y, or test-coverage gaps.
-- 0 BLOCKERs + 3–7 WARNINGs is the most common shape — small bugs not severe enough to gate a merge but worth tracking.
-- 0 BLOCKERs + 0 WARNINGs is **rare** and almost always means either (a) you didn't look hard enough, or (b) the diff is genuinely trivial (a typo fix, a single i18n string, a one-line wire-up). If it's (b), the fast-path-skip in the prior section is the right answer — not "I did the full review and found nothing."
+- 1 BLOCKER + 1–3 SHOULD-FIX / WARNINGs is normal for a 200-line UI feature with real correctness, a11y, or test-coverage gaps.
+- 0 BLOCKERs + 1–3 SHOULD-FIX + 1–4 WARNINGs is also normal — the diff would technically work but has source-local correctness gaps the impl loop should close before merging.
+- 0 BLOCKERs + 0 SHOULD-FIX + 3–7 WARNINGs is the lightest shape — small notes worth tracking but no required action.
+- 0 BLOCKERs + 0 SHOULD-FIX + 0 WARNINGs is **rare** and almost always means either (a) you didn't look hard enough, or (b) the diff is genuinely trivial (a typo fix, a single i18n string, a one-line wire-up). If it's (b), the fast-path-skip in the prior section is the right answer — not "I did the full review and found nothing."
 
-If your run produces (c) — non-trivial diff, 0 BLOCKERs + 0 WARNINGs — re-read the diff with the six prompts above and **try harder**. The Router won't punish you for filing a WARNING that turns out to be borderline; it will lose information if you swallow a real defect because it didn't trip a mechanical check.
+If your run produces (c) — non-trivial diff, 0 BLOCKERs + 0 SHOULD-FIX + 0 WARNINGs — re-read the diff with the six prompts above and **try harder**. The Router won't punish you for filing a SHOULD-FIX that turns out to be borderline; it will lose information if you swallow a real defect because it didn't trip a mechanical check.
 
-## Findings classification (unchanged from shared rules)
+## Findings classification — the three tiers (do not undershoot)
 
-Every qualitative finding is BLOCKER (must fix before merge) or WARNING (should fix but not blocking). No neutral "INFO" findings. Cite file:line and quote the problematic code; reference exact behaviors, not vague concerns. A finding without concrete evidence is closer to noise than to signal.
+Severity definitions live in the shared findings-file schema below. Per-angle calibration anchors:
+
+- **BLOCKER** — would ship a crash, data corruption, security hole, broken core functionality, contract / spec violation, accessibility floor breach, etc. The PR shouldn't merge as-is.
+- **SHOULD-FIX** — the PR would technically work but has a source-local correctness gap that a Task agent can fix with a localized change, no planning rework. **This is the tier the URL-encoding case belongs in** — a 27c run reviewer filed it as WARNING ("works on simple IDs, breaks on \`/\` in IDs"), which lost the signal because WARNING-only paths bypass task-creation. The next reviewer in your seat should classify equivalent gaps as SHOULD-FIX. Other canonical SHOULD-FIX examples:
+  - Missing \`encodeURIComponent\` on a path segment when a sibling helper two lines away has it.
+  - Missing null guard on an optional value the diff dereferences.
+  - Missing test for an acceptance criterion that's actually exercised at runtime (vs an AC that the diff doesn't even touch — that's a planning-layer gap → BLOCKER).
+  - Sibling drift: new code calls a helper differently than every other caller in the same file/module without an explained reason.
+  - Contract gap: response shape includes a field the spec says is required but the diff sometimes omits it on an edge path.
+- **WARNING** — style preferences, defensive-coding suggestions, opinion-y simplification, performance "probably fine but watch", documentation gaps that don't affect runtime, "consider extracting", or anything where the finding's value is informational rather than actionable.
+
+A useful three-question test for any finding:
+
+1. *Would I be embarrassed if this shipped?* → BLOCKER.
+2. *Could a Task agent fix this with a localized source-code change, no planning re-think?* → SHOULD-FIX.
+3. *Would a future reader of the PR find this worth knowing but not worth re-opening the PR over?* → WARNING.
+
+Cite file:line and quote the problematic code; reference exact behaviors, not vague concerns. A finding without concrete evidence is closer to noise than to signal.
 
 # Output
 - Write findings to \`${findingsPath}\` (always).
 - git commit and push.
 
 # Verdict rule
-- \`pass\` — every mechanical check \`pass\` or \`skip\` AND no BLOCKER findings.
+- \`pass\` — every mechanical check \`pass\` or \`skip\` AND no BLOCKER findings. SHOULD-FIX or WARNING findings are compatible with \`verdict: pass\` here; the Router reads the findings file itself and routes on the severity counts.
 - \`fail\` — any mechanical check \`fail\` OR any BLOCKER finding.
 
 (The Router at step 8 — not you — decides routing. No oscillation check; commit findings and exit.)

@@ -38,6 +38,11 @@ export type CrossCuttingCheck = (typeof CROSS_CUTTING_CHECKS)[number]
 
 export const deepReviewCoordinatorResultSchema = z.object({
   status: z.literal("DONE"),
+  deepReviewAnchorSha: z
+    .string()
+    .describe(
+      "The diff anchor downstream deep reviewers should use. Equal to `git merge-base HEAD github/<baseBranch>` (the most-recent upstream commit reachable from HEAD; if Shallow Review merged upstream in earlier, this is that upstream tip). If no GitHub remote was configured, equals the original baseCommitSha.",
+    ),
   areas: z
     .array(
       z.object({
@@ -68,19 +73,42 @@ export function buildDeepReviewCoordinatorPrompt(args: {
   baseCommitSha: string
   pass: number
   seq: number
+  githubRemoteUrl: string | undefined
+  baseBranch: string
 }): string {
-  const { ticketLabel, baseCommitSha, pass, seq } = args
+  const { ticketLabel, baseCommitSha, pass, seq, githubRemoteUrl, baseBranch } =
+    args
+
+  const anchorBlock = githubRemoteUrl
+    ? `# Step 0 — Compute the diff anchor
+
+The Shallow Review at step 6b has already merged upstream (\`${baseBranch}\` on \`${githubRemoteUrl}\`) into the working branch — your HEAD already reflects the agent's work plus the latest upstream. You do NOT merge or fetch-and-merge here. You only need to compute the correct **diff anchor** for the downstream deep reviewers, so their \`git diff $ANCHOR..HEAD\` shows the agent's net contribution (not upstream churn).
+
+1. \`gh auth setup-git\`
+2. \`git remote add github ${githubRemoteUrl} 2>/dev/null || git remote set-url github ${githubRemoteUrl}\`
+3. \`git fetch github ${baseBranch}\` — just to refresh the local view of \`github/${baseBranch}\`. Do not merge.
+4. \`ANCHOR=$(git merge-base HEAD github/${baseBranch})\` — the most-recent commit common to HEAD and upstream's tip. After Shallow Review's earlier merge this equals the upstream SHA it merged in; if upstream has advanced since, this stays at that merged SHA (you don't need to re-merge in this step).
+5. \`echo "deepReviewAnchorSha=$ANCHOR"\` — record it; return as the \`deepReviewAnchorSha\` field in your JSON output.
+
+If the fetch fails (auth, network, base-branch missing), fall back to \`ANCHOR=${baseCommitSha}\` and proceed. The deep reviewers' diff will be slightly broader than ideal but the area-split work below is unaffected.
+
+`
+    : `# Step 0 — Compute the diff anchor
+
+No GitHub remote was configured for this run. Set \`deepReviewAnchorSha\` in your return to the pipeline-start anchor \`${baseCommitSha}\` and use \`git diff ${baseCommitSha}..HEAD\` for the area-split work below.
+
+`
 
   return `You are the **Step 7 Feature Area Coordinator** for ticket ${ticketLabel} (deep-review pass ${pass}).
 
-# What you read
-- Cumulative diff since commit \`${baseCommitSha}\` (the diff anchor — pipeline-start HEAD). Use \`git diff ${baseCommitSha}..HEAD\` against your local sandboxed clone. If the SHA is not reachable (the sandbox may be a shallow clone), first run \`git fetch --depth=100 origin ${baseCommitSha}\`; if that still fails, deepen further with \`--depth=500\` or use \`git fetch --unshallow\`.
+${anchorBlock}# What you read
+- Cumulative diff. Use \`git diff $ANCHOR..HEAD\` (where \`$ANCHOR\` is the value you computed in Step 0). If the SHA is not reachable (the sandbox may be a shallow clone), first run \`git fetch --depth=100 origin $ANCHOR\`; if that still fails, deepen further with \`--depth=500\` or use \`git fetch --unshallow\`.
 - Planning artifacts: \`${FILES.prd.path(ticketLabel)}\`, \`${FILES.uiDesign.path(ticketLabel)}\`, \`${FILES.techPlan.path(ticketLabel)}\`, \`${FILES.tasks.path(ticketLabel)}\`, \`${FILES.projectContext.path(ticketLabel)}\` (if present).
 
 # Behavior
 1. Identify distinct functional **areas** in the diff (e.g. \`checkout-flow\`, \`user-profile\`, \`notifications-pipeline\`). For each, give an \`id\` (kebab-case, used as the area filename slug), a one-line \`description\`, and the list of \`touchedFiles\` (relative paths).
 2. Identify which **cross-cutting checks** are relevant given the diff. Available checks: ${CROSS_CUTTING_CHECKS.map((c) => `\`${c}\``).join(", ")}. Include only the ones that actually have work to evaluate (e.g., include \`migration-safety\` only if migrations were touched). \`constitution-compliance\` runs unless the diff is trivially empty.
-3. Return JSON conforming to the output schema. Do NOT write any files this step — the orchestrator routes the per-area / per-check reviewers based on your return.
+3. Return JSON conforming to the output schema (\`status: DONE\` with \`deepReviewAnchorSha\` + \`areas\` + \`crossCuttingChecks\`). Do NOT write any files this step — the orchestrator routes the per-area / per-check reviewers based on your return.
 
 # Area sizing heuristic
 **Each area should be roughly one day of work for a senior human engineer to fully review in detail** (read every line of the diff in that area, trace integration sites, run the relevant tools, write a thoughtful review). Use this as your sizing anchor:
@@ -116,9 +144,11 @@ export async function runDeepReviewCoordinator(args: {
   ctx: AgentRunContext
   pass: number
   baseCommitSha: string
+  githubRemoteUrl: string | undefined
+  baseBranch: string
 }): Promise<RunAgentWithHookResult<DeepReviewCoordinatorResult>> {
   "use workflow"
-  const { ctx, pass, baseCommitSha } = args
+  const { ctx, pass, baseCommitSha, githubRemoteUrl, baseBranch } = args
   return runAgentWithHook<DeepReviewCoordinatorResult>({
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
@@ -130,6 +160,8 @@ export async function runDeepReviewCoordinator(args: {
       baseCommitSha,
       pass,
       seq: ctx.logSeq,
+      githubRemoteUrl,
+      baseBranch,
     }),
     resultSchema: z.toJSONSchema(deepReviewCoordinatorResultSchema),
   })

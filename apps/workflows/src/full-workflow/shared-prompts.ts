@@ -103,7 +103,7 @@ The sandbox started you on a fresh branch — push that branch directly; you do 
 **Routing-authority status mapping.** If your output schema includes both a top-level \`status\` and a sub-field like \`verdict\` or \`action\` (Router, Shallow Review, PR agent, Router Mode B), the convention is: \`status: DONE\` for every successful routing decision (regardless of \`verdict\` value); use \`status: BLOCKED\` only when you cannot reach a decision and need orchestrator escalation. \`verdict\` / \`action\` carries the routing outcome (\`proceed\` / \`loop-back\` / \`raise-cap\` / \`abort\` / etc.).
 `.trim()
 
-/** Findings file header + BLOCKER/WARNING schema used by every reviewer + routing-authority. */
+/** Findings file header + severity schema used by every reviewer + routing-authority. */
 export const FINDINGS_FILE_SCHEMA = `
 # Findings file schema
 
@@ -113,10 +113,26 @@ Every reviewer and routing-authority agent commits findings to a markdown file u
 ${FINDINGS_TEMPLATE.trimEnd()}
 \`\`\`
 
-Rules:
-- Use \`BLOCKER\` for must-fix-before-merge issues, \`WARNING\` for should-fix but non-blocking.
-- There is no neutral \`INFO\` classification — every finding is either BLOCKER or WARNING.
-- A zero-findings review is allowed only with an explicit \`## Justification\` section explaining why a clean review is correct.
+## Severity tiers
+
+Every finding is one of three tiers. Use the one that matches the finding's actual disposition — undershooting on severity is how real bugs ship.
+
+| Tier | Definition | What the Router does |
+|---|---|---|
+| \`BLOCKER\` | Don't ship without this fixed. Crashes, data loss, security holes, broken core functionality, accessibility floors violated, contract / spec violations. | Forces \`loop-back\` (jumpTo: planning or task-creation per root-cause layer). |
+| \`SHOULD-FIX\` | The PR would technically work as-is, BUT there is a clear source-local fix the diff *should* incorporate before merging — and that fix doesn't require re-planning. Typical examples: missing \`encodeURIComponent\` on a path segment, missing null guard on an optional value, drift from a sibling helper's pattern that's runtime-observable, a missing test for a load-bearing acceptance criterion, a contract gap that didn't trip mechanical checks. **Used by deep-review reviewers only** (deep-review-angle + deep-review-cross-cutting). | Forces \`loop-back\` jumpTo: \`task-creation\` (the impl loop creates a fix-task and addresses it before the next deep-review pass). |
+| \`WARNING\` | Should fix but non-blocking — captured in the merged PR's summary for future engineers but the pipeline proceeds. Style preferences, defensive-coding suggestions, opinion-y simplification ideas, "consider extracting", "performance probably fine but watch", documentation gaps that don't affect runtime. | No routing action. WARNINGs appear in summary.md after the PR-agent's cleanup commit. |
+
+No neutral \`INFO\` classification — every finding is one of those three. A zero-findings review is allowed only with an explicit \`## Justification\` section explaining why a clean review is correct.
+
+**Which tier does this finding belong to?** A useful three-question test:
+1. *Would I be embarrassed if this shipped?* → BLOCKER.
+2. *Could a Task agent fix this with a localized source-code change, no planning re-think?* → SHOULD-FIX.
+3. *Would a future reader of the PR find this worth knowing but not worth re-opening the PR over?* → WARNING.
+
+Prototype-loop reviewers (Consistency at step 2, UI Reviewer at step 3) use only BLOCKER and WARNING — there is no SHOULD-FIX tier in the prototype loop because the prototype loop's only loop-back target is Planning, which already takes "fix this design gap" tasks. SHOULD-FIX is structurally a deep-review concept (the Router's only non-Planning loop-back jumpTo is \`task-creation\`, which is what SHOULD-FIX needs).
+
+Other rules:
 - **Verdict subset per role.** The frontmatter \`verdict\` enum above is the union across all writers. Use ONLY the verdicts your prompt's "Verdict rule" section lists for YOUR role — typically \`pass | fail\` for pure reviewers; routing authorities use \`proceed | loop-back\` (and sometimes \`continue-with-fix\`). Other values are not valid for your role.
 - Stable IDs (\`F-001\`, \`F-002\`) are scoped to this single file only. You do not need to coordinate IDs with prior iterations or sibling reviewers.
 - \`input_branch\` is the SHA your agentRun was forked from. Resolve it before making any commits with \`git rev-parse HEAD\` (the value at the start of your run), or just record the current branch name from \`git rev-parse --abbrev-ref HEAD\`. Either is acceptable.

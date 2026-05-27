@@ -82,10 +82,29 @@ export function buildShallowReviewPostDonePrompt(args: {
    * classification rule (`git diff <baseCommitSha>..HEAD --name-only`).
    */
   baseCommitSha: string
+  /**
+   * GitHub upstream remote URL. When set, Shallow Review runs an
+   * upstream-sync step before mechanical checks (see Step 0 in the prompt
+   * body) so reviews evaluate the branch against the latest upstream code.
+   * Skipped entirely when undefined (no GitHub remote configured).
+   */
+  githubRemoteUrl: string | undefined
+  baseBranch: string
   seq: number
 }): string {
-  const { ticketLabel, iteration, taskIds, discoveredTaskIds, parallelBranches, baseCommitSha, seq } = args
+  const {
+    ticketLabel,
+    iteration,
+    taskIds,
+    discoveredTaskIds,
+    parallelBranches,
+    baseCommitSha,
+    githubRemoteUrl,
+    baseBranch,
+    seq,
+  } = args
   const findingsPath = FILES.implShallowReviewFindings.path(ticketLabel, iteration)
+  const mergeConflictPath = FILES.implMergeConflict.path(ticketLabel, iteration)
   const batchSummary =
     taskIds.length === 1
       ? `task \`${taskIds[0]}\``
@@ -95,17 +114,50 @@ export function buildShallowReviewPostDonePrompt(args: {
     conflictStrategy: "abort",
   })
 
+  const upstreamSyncBlock = githubRemoteUrl
+    ? `# Step 0 — Upstream sync (do BEFORE mechanical checks)
+
+The implementation loop just produced new code on top of the upstream commit the pipeline started from. Upstream (\`${baseBranch}\` on \`${githubRemoteUrl}\`) may have advanced since then. **Reconcile now**, so the mechanical checks below evaluate the branch as it would actually ship (agent's work + latest upstream), not the agent's snapshot in isolation. Catching upstream-induced semantic breakage here — via your existing build / type-check / test gates against the merged tree — is the whole point of locating this step in Shallow Review.
+
+1. \`gh auth setup-git\`
+2. \`git remote add github ${githubRemoteUrl} 2>/dev/null || git remote set-url github ${githubRemoteUrl}\`
+3. \`git fetch github ${baseBranch}\`
+4. \`git merge --no-edit github/${baseBranch}\`
+
+**Three outcomes:**
+
+- **Clean merge or "Already up to date"** — \`git push origin HEAD\` so downstream sees the merged state, then proceed to Step 1 (sandbox pre-flight) below. Note in your findings header: \`upstream-sync: merged <short-sha>\` (or \`upstream-sync: no-op\` if already up to date).
+
+- **Conflicts.** Do NOT attempt to resolve them yourself — even if they look "small". Always loop back so the Task agent system handles it under its normal task-graph machinery:
+
+  a. Capture the conflict state into a findings file at \`${mergeConflictPath}\`, populated from the template (template: \`FILES.implMergeConflict.template\`). Fill in: the upstream short + full SHA (from \`git rev-parse github/${baseBranch}\`), the conflicted file list (\`git diff --name-only --diff-filter=U\`), per-file conflict-marker blocks (read each conflicted file's content; the \`<<<<<<<\` / \`=======\` / \`>>>>>>>\` lines are what you want), and a one-paragraph "what upstream changed" + "what this branch changed" + "resolution sketch" per file. The resolution sketch is non-binding — write your best read; the resolver Task agent uses it as one input among many. If you genuinely can't sketch a resolution, say so.
+
+  b. \`git merge --abort\` to leave the branch clean (so task-creation can commit \`tasks.md\` on the next loop).
+
+  c. Commit + push the merge-conflict.md findings file: \`git add ${mergeConflictPath} && git commit -m "shallow review iter ${iteration}: capture merge conflict" && git push origin HEAD\`.
+
+  d. Also write your normal Shallow Review findings file to \`${findingsPath}\` with verdict \`loop-back\`, jumpTo \`task-creation\`, and a one-paragraph Summary pointing at the merge-conflict.md file. Commit + push that too.
+
+  e. Return JSON \`{"status":"DONE","verdict":"loop-back","jumpTo":"task-creation","findingsPath":"${findingsPath}"}\`. Skip the rest of this prompt — no mechanical checks needed on a branch that's intentionally not merged yet.
+
+- **Fetch fails** (auth, network, base-branch missing). Treat as conflicts — same recovery path (write merge-conflict.md with \`Upstream SHA: <unavailable: fetch failed>\` plus the \`gh\`/\`git\` error output verbatim, commit, loop-back). The resolver Task agent will diagnose and resolve.
+
+`
+    : `# Step 0 — Upstream sync
+
+No GitHub remote is configured for this run. Skip the upstream sync entirely and proceed directly to Step 1 below. Note in your findings header: \`upstream-sync: skipped (no-remote)\`.
+
+`
+
   return `You are the **Step 6b Shallow Review agent (post-DONE mode)** for ticket ${ticketLabel} (implementation iteration ${iteration}).
 
 # Trigger
 Task agent(s) returned \`DONE\` for ${batchSummary}${discoveredTaskIds.length ? ` (and appended discovered tasks: ${discoveredTaskIds.join(", ")})` : ""}. You are a hybrid: you BOTH review the merged diff AND act as the routing authority for the implementation loop. The pure-reviewer independence rule does NOT apply to you — you read prior iteration findings to detect oscillation.
 
 ${fanInBlock ? `${fanInBlock}\n\n` : ""}${taskIds.length > 1 ? `# Parallel-batch review
-This batch ran ${taskIds.length} Task agents concurrently. Once you've merged their branches per Step 0 above, review the combined diff. Pay specific attention to interactions BETWEEN the parallel tasks: a function one task added that another task uses, a shared CSS module both touched, a type that one task changed and another consumes. The merge plumbing only checks for textual conflicts — semantic interaction bugs are exactly what this review is for. If a finding implicates the interaction (not a single task's diff in isolation), name both task IDs in the finding.
+This batch ran ${taskIds.length} Task agents concurrently. Once you've merged their branches per the fan-in step above, review the combined diff. Pay specific attention to interactions BETWEEN the parallel tasks: a function one task added that another task uses, a shared CSS module both touched, a type that one task changed and another consumes. The merge plumbing only checks for textual conflicts — semantic interaction bugs are exactly what this review is for. If a finding implicates the interaction (not a single task's diff in isolation), name both task IDs in the finding.
 
-` : ""}
-
-# Sandbox pre-flight (do this BEFORE any mechanical check)
+` : ""}${upstreamSyncBlock}# Sandbox pre-flight (do this BEFORE any mechanical check)
 **Your worker container is a fresh clone — \`node_modules/\` is absent.** Running \`pnpm build\` / \`pnpm test\` / \`pnpm lint\` against an uninstalled tree will exit non-zero with "command not found" or "Cannot find module" noise that has nothing to do with the diff. Install first:
 
 - pnpm projects: \`pnpm install --frozen-lockfile\` (or fall back to \`pnpm install\` if no lockfile)
@@ -220,9 +272,20 @@ export async function runShallowReviewPostDone(args: {
    */
   parallelBranches: string[]
   baseCommitSha: string
+  githubRemoteUrl: string | undefined
+  baseBranch: string
 }): Promise<RunAgentWithHookResult<ShallowReviewResult>> {
   "use workflow"
-  const { ctx, iteration, taskIds, discoveredTaskIds, parallelBranches, baseCommitSha } = args
+  const {
+    ctx,
+    iteration,
+    taskIds,
+    discoveredTaskIds,
+    parallelBranches,
+    baseCommitSha,
+    githubRemoteUrl,
+    baseBranch,
+  } = args
   return runAgentWithHook<ShallowReviewResult>({
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
@@ -236,6 +299,8 @@ export async function runShallowReviewPostDone(args: {
       discoveredTaskIds,
       parallelBranches,
       baseCommitSha,
+      githubRemoteUrl,
+      baseBranch,
       seq: ctx.logSeq,
     }),
     resultSchema: z.toJSONSchema(shallowReviewResultSchema),

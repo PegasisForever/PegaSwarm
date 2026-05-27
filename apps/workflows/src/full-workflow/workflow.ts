@@ -381,6 +381,8 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
           discoveredTaskIds: t.discoveredTasks.map((d) => d.id),
           parallelBranches: [],
           baseCommitSha,
+          githubRemoteUrl,
+          baseBranch,
         })
         initBranch = sr.branch
         if (sr.result.verdict === "pass") {
@@ -521,6 +523,8 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
         ),
         parallelBranches: srParallelBranches,
         baseCommitSha,
+        githubRemoteUrl,
+        baseBranch,
       })
       initBranch = sr.branch
 
@@ -549,8 +553,16 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
       ctx: makeCtx({ label: `deep-coord-pass-${K}`, linearAccess: "disabled" }),
       pass: K,
       baseCommitSha,
+      githubRemoteUrl,
+      baseBranch,
     })
     initBranch = coord.branch
+
+    // Downstream reviewers use the upstream-merge anchor (computed by the
+    // coordinator after Shallow Review's earlier merge), not the pipeline-start
+    // baseCommitSha — otherwise their diff would include any upstream commits
+    // pulled in by Shallow Review's merge step.
+    const deepReviewAnchorSha = coord.result.deepReviewAnchorSha
 
     // 9-angle × area + 9-cross in parallel — each forks from branchBeforeParallel
     const branchBeforeParallel = initBranch
@@ -570,7 +582,7 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
             pass: K,
             angle,
             area: area.id,
-            baseCommitSha,
+            baseCommitSha: deepReviewAnchorSha,
           }).then((r) => ({ branch: r.branch })),
         )
       }
@@ -587,7 +599,7 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
           ctx,
           pass: K,
           checkName,
-          baseCommitSha,
+          baseCommitSha: deepReviewAnchorSha,
         }).then((r) => ({ branch: r.branch })),
       )
     }

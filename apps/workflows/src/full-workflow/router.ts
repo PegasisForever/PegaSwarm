@@ -277,10 +277,16 @@ ${fanInBlock ? `${fanInBlock}\n\n` : ""}` +
 **Order of operations.** Step 1 computes the mechanical aggregation verdict. **ALWAYS run step 2 (oscillation analysis) regardless of the verdict** — oscillation across passes is exactly the case where prior-pass context changes the right routing decision.
 
 1. **Routing decision.**
-   - **Aggregation rule (hard).** Any \`BLOCKER\` finding forces \`verdict: loop-back\`. Only \`WARNING\`-only (or zero-finding) reviews allow \`verdict: proceed\`. This is mechanical — no judgment.
-   - **\`jumpTo\` candidates when looping back:**
+   - **Aggregation rule (hard, three-tier).**
+     - Any \`BLOCKER\` finding forces \`verdict: loop-back\`. Pick \`jumpTo\` per the root-cause heuristics below.
+     - Otherwise, any \`SHOULD-FIX\` finding forces \`verdict: loop-back\` with \`jumpTo: "task-creation"\`. (SHOULD-FIX is by definition a source-local fix that doesn't require planning rework — the impl loop creates fix-tasks and addresses them before the next deep-review pass.)
+     - Only \`WARNING\`-only (or zero-finding) reviews across all pass-${String(pass).padStart(3, "0")} files allow \`verdict: proceed\`.
+
+     The rule is mechanical — count BLOCKER and SHOULD-FIX markers across every findings file in the pass directory; no judgment about which findings to "honor". The reviewers' tier classification IS the routing signal.
+   - **\`jumpTo\` candidates when looping back on BLOCKER:**
      - \`planning\` — root cause is in prd / ui-design / tech-plan (intent, scope, UX, architecture, or API). The Planning agent re-runs and revises whichever of its three artifacts is at fault.
      - \`task-creation\` — task list miscoped or decomposition wrong. **Also use this for BLOCKERs whose root cause is in the implementation** — the task list needs to gain a fix-task that addresses the finding (the implementation loop at steps 6a/6b then picks up that task).
+   - **\`jumpTo\` when looping back on SHOULD-FIX-only:** always \`task-creation\`. SHOULD-FIX by definition has a localized source fix — never a planning-layer change.
 2. **Oscillation detection (runs on every pass, including loop-back passes).** On pass 1 there are no prior passes — skip this analysis (do NOT include a \`## Position changes vs. prior iterations\` section). On pass 2+, compare findings to prior passes and document position reversals in that section.
 
    **Persistent-oscillation escalation (hard rule).** Override the step-1 verdict and return \`status: BLOCKED\` when any of:

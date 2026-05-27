@@ -46,7 +46,13 @@ jumpTo: <step name, only when relevant>
 - Evidence: <quoted code, screenshot path, test output, etc.>
 - Suggested fix: <what to change>
 
-### F-002 [WARNING] <short title>
+### F-002 [SHOULD-FIX] <short title>
+- Location: <file path / component / section reference>
+- Description: <what the problem is>
+- Evidence: <quoted code, etc.>
+- Suggested fix: <what to change — must be a concrete source-local change a Task agent can apply without re-planning>
+
+### F-003 [WARNING] <short title>
 ...
 
 ## Justification (only if zero findings)
@@ -323,6 +329,54 @@ discovered during this run:
   },
 
   /**
+   * Written by Shallow Review (post-DONE mode) when its upstream-sync step
+   * encountered conflicts that can't be auto-resolved. The next Task Creation
+   * agent reads this to write a `T-merge-<short-sha>` resolution task; the
+   * Task agent assigned to that task reads this to know what to do.
+   */
+  implMergeConflict: {
+    path: (t: string, m: number) =>
+      `${docsRoot(t)}/findings/implementation/iteration-${pad(m)}/merge-conflict.md`,
+    template: `# Merge conflict: iter <M>
+
+## Upstream
+- Base branch: <baseBranch>
+- Upstream SHA (full): <40-char sha of github/<baseBranch> tip at merge time>
+- Upstream SHA (short): <first 7 chars — used in the resolution task id>
+
+## Conflicted files
+- <path/to/file.ext>
+- <path/to/other.ext>
+
+## Per-file detail
+
+### <path/to/file.ext>
+\`\`\`
+<the conflict-marker block as it appeared after \`git merge\`>
+\`\`\`
+
+- What upstream changed: <one paragraph, with citations to upstream commit hashes if relevant>
+- What this branch changed: <one paragraph, with citations to local commit hashes>
+- Resolution sketch: <how to reconcile both intents; if you can't sketch one confidently, say so>
+
+(Repeat per file.)
+
+## Reproduction
+
+\`\`\`bash
+gh auth setup-git
+git remote add github <githubRemoteUrl> 2>/dev/null || git remote set-url github <githubRemoteUrl>
+git fetch github <baseBranch>
+git merge github/<baseBranch>
+# resolve conflicts referencing the per-file detail above
+git add <files>
+git commit --no-edit
+git push origin HEAD
+\`\`\`
+`,
+  },
+
+  /**
    * Written by Task agent on BLOCKED. Routes the implementation loop via 8b.
    *
    * When the implementation loop dispatches multiple Task agents in parallel,
@@ -379,6 +433,24 @@ One paragraph: which planning layer needs to change, or which task-graph problem
   prFindings: {
     path: (t: string, isoTs: string) =>
       `${docsRoot(t)}/findings/pr/${isoTs}.md`,
+    template: FINDINGS_TEMPLATE,
+  },
+
+  /**
+   * Written by the PR agent on a `verdict: loop-back` return. Captures the
+   * Copilot review (or human comment) that triggered the loop-back, structured
+   * in the same BLOCKER/SHOULD-FIX/WARNING schema reviewers use. The next
+   * Task Creation re-entry reads the latest file under this path to enumerate
+   * fix-tasks — same machinery as the deep-review SHOULD-FIX flow.
+   *
+   * Distinct from `prFindings` above: `prFindings` is the per-invocation event
+   * record (audit trail); `prLoopBackFindings` is the actionable input that
+   * routes to Task Creation. They're written by the same agentRun but serve
+   * different downstream consumers.
+   */
+  prLoopBackFindings: {
+    path: (t: string, isoTs: string) =>
+      `${docsRoot(t)}/findings/pr/loop-back-${isoTs}.md`,
     template: FINDINGS_TEMPLATE,
   },
 

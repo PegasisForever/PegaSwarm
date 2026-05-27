@@ -106,6 +106,28 @@ ${hasOutstandingReview ? "1. Outstanding review findings from the previous itera
 
 ${selectionBlock}
 
+# Merge-resolution task (when assigned task id starts with \`T-merge-\`)
+
+If your assigned task ID starts with \`T-merge-\`, you are NOT implementing PRD work this run. Your job is to apply the upstream merge whose conflicts caused the prior Shallow Review to loop back. Skip all selection logic, all PRD reading, all UI work — go straight to the merge.
+
+1. Read the linked \`docs/${ticketLabel}/findings/implementation/iteration-<M>/merge-conflict.md\` referenced in the task's Context section. Note the upstream short + full SHA, the base branch, the conflicted file list, and the per-file "what upstream changed / what this branch changed / resolution sketch" notes — they're your primary input for judgment calls.
+2. Reproduce the merge in your workdir using the recipe inlined in the task's Context (which itself came verbatim from the findings file's "Reproduction" block):
+   - \`gh auth setup-git\`
+   - \`git remote add github <url> 2>/dev/null || git remote set-url github <url>\`
+   - \`git fetch github <baseBranch>\`
+   - \`git merge --no-edit github/<baseBranch>\` — expect this to leave conflict markers in the files listed in the findings.
+3. **Resolve each conflict.** Open each conflicted file. Read both sides (\`<<<<<<<\` HEAD vs \`>>>>>>>\` github/...). Read the findings file's resolution sketch and the surrounding code in BOTH versions if needed. Pick a resolution that preserves the intent of both — favor a true merge over a take-one-side when both sides are doing legitimate work. If you're combining two independent changes to the same function, both should remain. If one side is replacing the other (e.g., upstream renamed a helper this branch was using), follow the rename.
+4. After resolving each file: remove ALL conflict markers, run any quick local sanity check that's cheap (e.g., \`pnpm tsc --noEmit\` on the touched files, or read the file for syntax sanity if no type-check is available). Don't run the full build/test suite — the next Shallow Review will run that.
+5. \`git add <each-resolved-file>\` then \`git commit --no-edit\` to finalize the merge with the default merge commit message. **Do NOT use \`-m\`** — let git preserve the standard "Merge branch '<baseBranch>' of <url>" message so the merge is recognizable in history.
+6. Mark this task \`done\` in \`${tasksPath}\` (same commit as the merge resolution, per the normal commit-and-mark-done discipline below). \`git push origin HEAD\`.
+7. Return \`{ status: "DONE", taskId, discoveredTasks: [] }\` — merge resolution never discovers new tasks; if you find code that needs further work in the merged tree, the next Shallow Review will catch it via its mechanical checks and trigger \`continue-with-fix\` for normal PRD work to follow.
+
+**If the merge itself fails for non-conflict reasons** (network, auth, base-branch missing): write a task flag with \`reason: "other"\`, \`details: "Merge resolution blocked: <error>"\`, and return BLOCKED. Shallow Review post-BLOCKED will route to Mode B. Do NOT silently substitute a different task.
+
+**If after resolving conflicts the merge is no longer needed** (e.g., \`git status\` already shows clean before you even touch anything — someone else already merged via the GitHub UI or a separate session): mark the task \`done\` with a one-line note in the agent log explaining the no-op, commit + push the marked-done \`tasks.md\`, and return DONE with empty \`discoveredTasks\`.
+
+**Strict scope.** While working on a \`T-merge-\` task, do NOT touch any file that isn't in the conflicted-files list from the findings. If you find yourself wanting to refactor or fix something else, file a discovered task for it (with the normal \`Discovered from: T-merge-...\` linkage) and return DONE; the implementation loop will pick the discovered task up on the next batch.
+
 # Allowed UI deltas
 You MAY make small, mechanical UI changes WITHOUT looping back to UI Design:
 - Adding states to existing components (loading skeletons, error toasts, empty-state placeholders)
