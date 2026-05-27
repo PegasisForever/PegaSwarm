@@ -28,7 +28,10 @@ Subcommands:
 Output: one JSON object on stdout for successful returns. Errors go to
 stderr with a non-zero exit code.
 
-Backend URL defaults to http://localhost:3000. Override with BACKEND_URL.
+Backend URL is read from `EXT_COMM_BACKEND_URL` (required). The backend injects
+it into worker-container env when it spawns the sandbox — pointing at the
+backend's own IP on the docker network the worker shares with it. There is no
+sensible default: a worker's `localhost` is the worker itself, not the backend.
 """
 
 from __future__ import annotations
@@ -45,7 +48,7 @@ from urllib import error as urlerror
 from urllib import request as urlrequest
 
 
-BACKEND_URL = os.environ.get("BACKEND_URL", "http://localhost:3000")
+BACKEND_URL = os.environ.get("EXT_COMM_BACKEND_URL")
 STATE_DIR = Path(os.environ.get("EXTCOMM_STATE_DIR", "/tmp/external-communications"))
 SESSION_ID_FILE = STATE_DIR / "session-id"
 
@@ -62,6 +65,12 @@ HTTP_TIMEOUT_SEC = 60  # urlopen timeout (must exceed BACKEND_WAIT_MS / 1000)
 def _http_post(
     path: str, body: dict[str, Any], timeout_sec: int = HTTP_TIMEOUT_SEC
 ) -> Any:
+    if not BACKEND_URL:
+        raise RuntimeError(
+            "EXT_COMM_BACKEND_URL is not set. The backend injects it into worker "
+            "env when it spawns the sandbox; if you're running the CLI manually, "
+            "set it to the backend's IP on a docker network this container can reach."
+        )
     url = f"{BACKEND_URL}{path}"
     data = json.dumps(body).encode("utf-8")
     req = urlrequest.Request(

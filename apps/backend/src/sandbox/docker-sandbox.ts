@@ -2,6 +2,7 @@ import type Docker from "dockerode"
 import { PassThrough } from "node:stream"
 import {
   agentImage,
+  BACKEND_PORT,
   dockerSandboxHomeDir,
   dockerSandboxMaxMemoryMb,
   isProduction,
@@ -79,6 +80,13 @@ export class DockerSandbox extends Sandbox {
     const endpointsConfig = Object.fromEntries(
       backendNetworks.map(({ name }) => [name, {}]),
     )
+
+    // external-communications CLI inside the worker uses this to reach the
+    // backend HTTP API (question-thread + pr-state endpoints). The worker's
+    // own localhost is the worker, not the backend — so we must inject the
+    // backend's IP on a docker network the worker shares with it.
+    const backendIp = pickPreferredNetworkAddress(backendNetworks)
+    env.push(`EXT_COMM_BACKEND_URL=http://${backendIp}:${BACKEND_PORT}`)
 
     const publishedPorts = params.publishPorts ?? {}
     const ports = Object.values(publishedPorts)
