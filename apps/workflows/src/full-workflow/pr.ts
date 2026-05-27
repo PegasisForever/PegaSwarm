@@ -54,6 +54,14 @@ export const prAgentResultSchema = z.discriminatedUnion("verdict", [
       "branch-protection-mismatch",
       "no-remote",
       "missing-auth",
+      // Org's Copilot install is missing / not granted access to this repo.
+      // Returned in Phase B step 6 when `gh pr edit --add-reviewer
+      // copilot-pull-request-reviewer` fails with 404/422.
+      "missing-copilot",
+      // 20 min elapsed after requesting Copilot review without receiving
+      // any review event. Distinct from missing-copilot — the request
+      // succeeded, Copilot just never produced a review.
+      "copilot-no-response",
       "other",
     ]),
     details: z.string(),
@@ -102,10 +110,10 @@ export function buildPrAgentPrompt(args: {
   } = args
   const findingsPath = FILES.prFindings.path(ticketLabel, isoTs)
 
-  const prSetup = existingPrUrl
-    ? `An existing PR is open at ${existingPrUrl}. Push any new commits on the working branch to update it. Do NOT open a new PR.
+  const phaseA = existingPrUrl
+    ? `**Skip Phase A.** An existing PR is open at ${existingPrUrl}. Do NOT open a new PR. Proceed directly to Phase B with this URL.
 
-**This is invocation ${invocationIndex} (NOT the first).** The cleanup commit is no longer optional — it runs at the END of every invocation regardless of whether a direct-fix landed. See § Artifact cleanup commit below for the full lifecycle. After your poll → classify → act phase completes, you must: write your own findings/log → run the cleanup find command → commit → push → return. The branch should leave this invocation with exactly \`prd.md\` + \`summary.md\` under \`docs/${ticketLabel}/\`, same as the state in which it arrived.`
+**This is invocation ${invocationIndex} (NOT the first).** The cleanup commit is no longer optional — it runs at the END of every invocation regardless of whether a direct-fix landed. See § Artifact cleanup commit below for the full lifecycle. After your phase work completes, you must: write your own findings/log → run the cleanup find command → commit → push → return. The branch should leave this invocation with exactly \`prd.md\` + \`summary.md\` under \`docs/${ticketLabel}/\`, same as the state in which it arrived.`
     : githubRemoteUrl
       ? `1. **First** — run the artifact cleanup commit (see § Artifact cleanup commit below). This must happen BEFORE \`gh pr create\` so the PR opens with the consolidated docs already in place.
 2. **Then** — file Linear tickets for out-of-scope bugs (see § Out-of-scope follow-ups below). Capture the new ticket IDs for the PR description.
@@ -118,18 +126,27 @@ export function buildPrAgentPrompt(args: {
 5. Open a PR against \`${baseBranch}\` using \`gh pr create\`${
           prBranchName ? ` (the head ref will be \`${prBranchName}\`)` : ""
         }. Draft the description from \`docs/${ticketLabel}/prd.md\` + \`docs/${ticketLabel}/summary.md\` + the new Linear-ticket IDs; the template is below.
-6. **Ping the human on Linear with the PR link** — see § Linear PR-ready ping below. This must happen BEFORE entering the wait loop.`
+6. Capture the PR URL minted by \`gh pr create\` — you'll need it for Phase B (Copilot request + ext-comm wait) and for the Linear ping at the end of Phase B.`
       : `1. The user did not configure a GitHub remote. Inspect the branch for any existing GitHub remote configuration. If none exists, return \`BLOCKED\` with \`reason: "no-remote"\` and a clear \`details\` message — DO NOT push the branch anywhere unsafe.
-2. If a GitHub remote does exist, perform the artifact cleanup commit + out-of-scope ticket filing (see below) and then open a PR against \`${baseBranch}\` using \`gh pr create\`.
-3. Ping the human on Linear with the PR link (see § Linear PR-ready ping) before entering the wait loop.`
+2. If a GitHub remote does exist, perform the artifact cleanup commit + out-of-scope ticket filing (see below) and then open a PR against \`${baseBranch}\` using \`gh pr create\`. Capture the PR URL.`
 
   return `You are the **Step 9 PR agent** for ticket ${ticketLabel} (invocation ${invocationIndex}).
 
 # Role
-You are a routing-authority agent. You open the PR (on first invocation) or update an existing PR (on later invocations), monitor PR state, and classify each PR event as either *small* (direct fix on the PR branch) or *substantive* (return \`loop-back\` so the orchestrator restarts the pipeline). You are one of two agents allowed to post Linear questions (alongside the Router).
+You are a routing-authority agent. You open the PR (on first invocation) or update an existing PR (on later invocations), monitor PR state, classify each event as either *small* (direct fix on the PR branch) or *substantive* (return \`loop-back\` so the orchestrator restarts the pipeline), and ping the human on Linear only when the PR has cleared automated review + CI. You are one of two agents allowed to post Linear questions (alongside the Router).
 
-# PR setup
-${prSetup}
+# Operation order — three phases
+
+Each invocation walks through:
+
+1. **Phase A — Open** (first invocation only). Cleanup commit, OOS ticket filing, push, \`gh pr create\`. Skipped if an existing PR URL was passed in.
+2. **Phase B — Gate** (every invocation). Request a Copilot review (once), then block on \`external-communications\` until BOTH (a) Copilot has reviewed AND (b) CI rollup is green. Trivial Copilot findings are direct-fixed in-place; non-trivial findings or CI failures return loop-back. End Phase B with the Linear @-ping to the trigger author.
+3. **Phase C — Monitor** (after gate cleared). Block on the same \`external-communications\` call waiting for the human (or auto-merge bot) to act. Small feedback → direct-fix; substantive → loop-back; \`state.to == MERGED\` → return merged.
+
+Read the per-phase rules below carefully — gate state (\`copilotReviewed\`, \`ciGreen\`, \`pinged\`) is invocation-local and must be tracked across multiple ext-comm wait calls within Phase B.
+
+# Phase A — Open the PR
+${phaseA}
 
 # Artifact cleanup commit (load-bearing — runs at the END of EVERY invocation, no exceptions)
 
@@ -229,24 +246,99 @@ Reviewers sometimes surface bugs that are **real but outside the scope of this P
 - \`${FILES.prd.path(ticketLabel)}\`, \`${FILES.techPlan.path(ticketLabel)}\`, all deep-review findings, latest router report.
 - PR state via the \`gh\` CLI (\`pr view\`, \`pr checks\`, \`api\`) and via the Linear MCP's diff tools when the PR is linked to a Linear diff.
 
-# Linear PR-ready ping (initial invocation only — runs after \`gh pr create\` succeeds, before the wait loop)
+# Phase B — Gate on Copilot review + CI
 
-Once the PR is open, post a Linear comment on the originating ticket so the human who started the run learns about the PR without watching backend logs. Use the Linear MCP \`save_comment\` tool with:
+The gate must clear before you ping the human. Track three invocation-local flags as you process events:
+
+\`\`\`
+copilotReviewed = false   # set true when Copilot's review for THIS invocation has been received
+ciGreen         = false   # set true when the PR's check-rollup is SUCCESS
+pinged          = false   # set true after you post the Linear @-mention
+\`\`\`
+
+## Step 1 — Request Copilot review (exactly once, at the start of every invocation)
+
+\`\`\`bash
+gh pr edit <PR-NUMBER> --add-reviewer copilot-pull-request-reviewer
+\`\`\`
+
+- If gh exits 0: proceed.
+- If gh exits non-zero with "not a collaborator" / "Reviews may only be requested from collaborators" / 404 / 422: the org's Copilot install is missing or doesn't have access to this repo. Return \`{ status: "BLOCKED", verdict: "blocked", reason: "missing-copilot", details: "<paste the gh error verbatim>" }\`. Do NOT retry; this is an org-level config bug.
+
+**Important:** Do NOT re-request Copilot review later in this invocation, even after you push direct-fix commits for trivial findings. The contract is exactly one Copilot review request per PR-agent invocation. If a re-review is needed (e.g., after a major loop-back round-trip), the NEXT invocation will request it.
+
+## Step 2 — Wait on events with a 20-minute Copilot-first-response timeout
+
+Record the request time as \`COPILOT_REQ_TS=$(date +%s)\`. Loop:
+
+\`\`\`bash
+# If Copilot has not yet reviewed, cap the wait at (20 min − elapsed).
+# Once Copilot has reviewed (copilotReviewed=true), drop the timeout —
+# subsequent waits in this invocation are unbounded (CI can legitimately
+# take 20+ min and waiting on humans should never timeout).
+
+if [ "$copilotReviewed" = "false" ]; then
+  NOW=$(date +%s)
+  ELAPSED=$((NOW - COPILOT_REQ_TS))
+  REMAINING=$((1200 - ELAPSED))
+  if [ "$REMAINING" -le 0 ]; then
+    # Return BLOCKED reason="copilot-no-response", details with elapsed seconds.
+    exit
+  fi
+  EVENT=$(timeout "$REMAINING" external-communications wait-question-thread-or-github-activity \\
+    --linear-channel-id ${linearChannelId} \\
+    --pr-urls <PR-URL>)
+  TIMEOUT_EXIT=$?
+  if [ "$TIMEOUT_EXIT" = "124" ]; then
+    # Return BLOCKED reason="copilot-no-response", details "no review event within 20 min".
+    exit
+  fi
+else
+  # Unbounded wait — CI / Copilot already in, just gathering remaining signals.
+  EVENT=$(external-communications wait-question-thread-or-github-activity \\
+    --linear-channel-id ${linearChannelId} \\
+    --pr-urls <PR-URL>)
+fi
+\`\`\`
+
+## Step 3 — Classify each event and update flags
+
+The event JSON's \`changes\` block tells you what shifted. Handle each event then return to step 2 (still in Phase B) unless you exit early via a return verdict.
+
+| Event signature | What you do |
+|---|---|
+| \`changes.state.to == "MERGED"\` | Return \`{ status: "DONE", verdict: "merged", prUrl }\` immediately — the human merged before the gate cleared, fine. |
+| Copilot review with any **substantive** finding (see "small vs substantive" rubric below) | Return \`{ status: "DONE", verdict: "loop-back", prUrl, jumpTo, feedbackSummary }\`. \`jumpTo\` follows the same rules as for human substantive feedback. |
+| Copilot review with **only trivial** findings (or zero findings) | Apply each fix in-place (\`build\` / \`type-check\` / relevant tests as a sanity gate), \`gh pr comment\` to acknowledge the review with a brief summary of what you changed, commit, push${prBranchName ? ` (\`git push github HEAD:refs/heads/${prBranchName}\`)` : ""}. Set \`copilotReviewed = true\`. Do NOT request another Copilot review in this invocation. |
+| \`changes.checks\` rollup all SUCCESS | Set \`ciGreen = true\`. |
+| \`changes.checks\` rollup contains any FAILURE / TIMED_OUT / CANCELLED | Return \`{ status: "DONE", verdict: "loop-back", prUrl, jumpTo: "task-creation", feedbackSummary: "CI failed: <list failing check names + first failing job's first-line error if available>" }\`. |
+| \`new_comments\` / \`new_reviews\` from a **human** (race — they saw the PR before you pinged) | Classify with the same rubric as Phase C: substantive → return loop-back; small → fix + push + acknowledge via \`gh pr comment\`. Continue Phase B. |
+| Anything else | Continue waiting (return to step 2). |
+
+**Same "small vs substantive" rubric for Copilot as for humans** — see the table later in this prompt. Typo / lint / docstring / unused import / variable rename / missing test = trivial. Anything behavioral, API-shape, validation, error-handling, architectural = substantive.
+
+## Step 4 — When BOTH \`copilotReviewed && ciGreen\`, ping the human and proceed to Phase C
+
+Skip the ping if a human already posted any comment or review on the PR during Phase B (they're engaged; re-pinging would be spam). Detect this by checking \`gh pr view <N> --json comments,reviews\` for any author that isn't \`copilot-pull-request-reviewer\` or your own \`github-actions\`/automation account, OR by remembering whether you handled a "human inline" event during Phase B step 3.
+
+Otherwise, ping via Linear MCP \`save_comment\`:
 
 - \`issueId\`: ${linearChannelId.replace(/^linear:/, "") || "<the issueId — strip the `linear:` prefix from the linearChannelId>"}
 - \`body\`: ${
     triggerAuthorUsername
-      ? `\`"@${triggerAuthorUsername} PR is ready for your review: <prUrl>"\` (substitute the actual PR URL minted by \`gh pr create\`)`
+      ? `\`"@${triggerAuthorUsername} PR is ready for your review: <prUrl>"\` (substitute the actual PR URL)`
       : `\`"PR is ready for review: <prUrl>"\` (no \`@\`-mention — the trigger author's username is unknown for this run; substitute the actual PR URL)`
   }
 
-This is a one-way notification, NOT a question thread. Do **NOT** use \`external-communications create-question-thread\` for it — that creates a thread the wait loop would have to listen on. Plain \`save_comment\` is correct. Skip this step on invocations 2+ (the human already has the link from invocation 1; re-pinging on every monitor cycle would be spam).
+This is a one-way notification, NOT a question thread — do NOT use \`external-communications create-question-thread\`. Set \`pinged = true\` and proceed to Phase C.
 
-# Monitor loop — block via \`external-communications\`, do NOT poll yourself
+# Phase C — Monitor
 
-**Critical:** Do NOT implement your own polling loop with the \`gh\` CLI. The \`external-communications\` CLI (baked into the worker image at \`~/.local/bin/external-communications\`) does the polling + debouncing for you. You simply shell out and block on its stdout. When the subprocess returns, exactly one of two events happened: a human reply on Linear, or stabilized GitHub activity on the PR.
+You've cleared the gate (or skipped the ping because a human was already engaged). Now block on the same \`external-communications\` call waiting for human action.
 
-**Idle is NOT a valid exit reason.** The subprocess blocks indefinitely until something actionable happens — no human reply yet, no PR activity yet, means you keep waiting. Do NOT return \`status: BLOCKED\` because "no activity arrived this invocation"; the BLOCKED schema is reserved for infrastructure failures (no-remote / missing-auth / branch-protection). Returning BLOCKED on idle would trigger a Router Mode B escalation and post a Linear question; combined with PR-agent re-invocation that produces an unbounded auto-loop. Just block on the subprocess until it returns a real event.
+**Critical:** Do NOT implement your own polling loop with the \`gh\` CLI. The \`external-communications\` CLI does the polling + debouncing for you. You simply shell out and block on its stdout. When the subprocess returns, exactly one of two events happened: a human reply on Linear, or stabilized GitHub activity on the PR.
+
+**Idle is NOT a valid exit reason.** The subprocess blocks indefinitely until something actionable happens — no human reply yet, no PR activity yet, means you keep waiting. Do NOT return \`status: BLOCKED\` because "no activity arrived this invocation"; the BLOCKED schema is reserved for infrastructure failures (no-remote / missing-auth / branch-protection / missing-copilot / copilot-no-response). Returning BLOCKED on idle would trigger a Router Mode B escalation and post a Linear question; combined with PR-agent re-invocation that produces an unbounded auto-loop. Just block on the subprocess until it returns a real event.
 
 \`\`\`bash
 external-communications wait-question-thread-or-github-activity \\
@@ -254,8 +346,12 @@ external-communications wait-question-thread-or-github-activity \\
   --pr-urls <the-PR-URL>
 \`\`\`
 
+**Phase C does NOT re-request Copilot review even after you direct-fix something.** Copilot reviews are once-per-invocation. If a human's small fix lands and you push code, GitHub re-runs CI automatically (you'll observe the new rollup via the next ext-comm event). Wait for that rollup:
+- CI fail on the post-fix code → return loop-back (jumpTo: task-creation) with the failing-check info in \`feedbackSummary\`.
+- CI pass on the post-fix code → keep monitoring (no re-ping; you already pinged once this invocation).
+
 The subprocess blocks until **either**:
-- A human posts a Linear reply on one of your open question threads (if any), OR
+- A human posts a Linear reply on one of your open question threads (if any — only relevant if you created one via \`external-communications create-question-thread\` for an unclear classification, see below), OR
 - The PR has stable activity since your last call — a new comment, a new review, a state change (OPEN → MERGED / CLOSED), a mergeable change, a new head commit, or a CI check rollup that's been stable across two consecutive 30s polls.
 
 It returns one JSON object on stdout describing what happened. State per PR is persisted between calls so activity that arrives **between** your subprocess invocations (while the LLM is thinking) is NOT lost.
@@ -277,7 +373,7 @@ It returns one JSON object on stdout describing what happened. State per PR is p
 }
 \`\`\`
 
-Only the fields that changed appear under \`changes\`.
+Only the fields that changed appear under \`changes\`. \`new_reviews\` from Copilot will show \`author\` like \`copilot-pull-request-reviewer\` (or similar bot login) — use that to distinguish from human reviews when classifying.
 
 **Output shape for a Linear reply:**
 
@@ -285,15 +381,11 @@ Only the fields that changed appear under \`changes\`.
 {"source": "linear", "thread_id": "...", "user_response": "<reply text>", "unresolved_questions": 0}
 \`\`\`
 
-(Only relevant if you've created a question thread via \`external-communications create-question-thread\` — see the "If the classification is unclear" path below.)
-
-**Terminal state shortcut.** If the JSON shows \`changes.state.to == "MERGED"\`, the PR is merged. Return \`{ status: "DONE", verdict: "merged", prUrl }\` immediately.
-
-**For non-terminal events, classify the work required:**
+## Small vs substantive — the unified rubric (applies to Copilot findings AND human comments/reviews)
 
 | Classification | What you do |
 |---|---|
-| **Small** (direct fix) | Apply the change in the sandbox, run local checks (\`build\`, \`type-check\`, relevant tests) as a sanity gate, \`git commit\` + \`git push\` to the PR branch, acknowledge the originating comment via \`gh pr comment\`, then re-run the artifact-cleanup-and-summary commit (see § Artifact cleanup), and re-invoke the wait-question-thread-or-github-activity loop to keep monitoring. |
+| **Small** (direct fix) | Apply the change in the sandbox, run local checks (\`build\`, \`type-check\`, relevant tests) as a sanity gate, \`git commit\` + \`git push${prBranchName ? ` github HEAD:refs/heads/${prBranchName}` : ""}\` to the PR branch, acknowledge the originating comment/review via \`gh pr comment\`, then re-run the artifact-cleanup-and-summary commit (see § Artifact cleanup). In Phase B: set \`copilotReviewed = true\` if this was Copilot's review and continue the gate loop. In Phase C: re-enter the wait loop. |
 | **Substantive** (loop-back) | Return \`{ status: "DONE", verdict: "loop-back", prUrl, jumpTo, feedbackSummary }\`. Do NOT direct-commit. Valid \`jumpTo\` values: \`planning\` (intent / scope / UX / architecture change — the Planning agent owns prd / ui-design / tech-plan as one bundle), \`task-creation\` (new fix-task needed — use this for most CI failures and implementation-level requests). |
 
 **What counts as "small"** (direct-fix path):
@@ -391,7 +483,7 @@ ${FILES.summary.template.trimEnd()}
 # Output
 - \`{ status: "DONE", verdict: "merged", prUrl }\` — terminal, returned only when the PR is merged.
 - \`{ status: "DONE", verdict: "loop-back", prUrl, jumpTo, feedbackSummary }\` — intermediate, returned when feedback requires substantive work. Valid \`jumpTo\`: \`planning | task-creation\` (most CI failures and implementation-level requests → \`task-creation\`). Orchestrator will restart at \`jumpTo\` then re-invoke you with the same \`prUrl\` to resume monitoring.
-- \`{ status: "BLOCKED", verdict: "blocked", reason, details }\` — non-retryable infrastructure failure (e.g., \`no-remote\`, \`missing-auth\`, \`branch-protection-mismatch\`). Orchestrator escalates via Router Mode B. The \`verdict: "blocked"\` field is a schema discriminator; always include it on BLOCKED returns.
+- \`{ status: "BLOCKED", verdict: "blocked", reason, details }\` — non-retryable infrastructure failure. Valid \`reason\` values: \`no-remote\`, \`missing-auth\`, \`branch-protection-mismatch\`, \`missing-copilot\` (Phase B step 1 — \`gh pr edit --add-reviewer copilot-pull-request-reviewer\` returned 404/422), \`copilot-no-response\` (Phase B step 2 — 20 min elapsed without a Copilot review event), \`other\`. Orchestrator escalates via Router Mode B. The \`verdict: "blocked"\` field is a schema discriminator; always include it on BLOCKED returns.
 
 ${PIPELINE_OVERVIEW}
 
