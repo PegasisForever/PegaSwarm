@@ -22,9 +22,14 @@ async function resolveStartedStateId(teamId: string): Promise<string | null> {
       team: { id: { eq: teamId } },
       type: { eq: "started" },
     },
-    first: 5,
+    first: 25,
   })
-  const first = states.nodes[0]
+  // Teams can have multiple started-type states (e.g. "In Progress" + "In
+  // Review"). Linear's UI orders columns by `position` ascending — pick the
+  // lowest-position state so we match what a human would call the canonical
+  // "agent is working" column. The SDK doesn't sort by position by default.
+  const sorted = [...states.nodes].sort((a, b) => a.position - b.position)
+  const first = sorted[0]
   if (!first) return null
   startedStateIdByTeam.set(teamId, first.id)
   return first.id

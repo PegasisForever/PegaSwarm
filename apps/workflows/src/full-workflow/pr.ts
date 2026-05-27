@@ -120,11 +120,11 @@ export function buildPrAgentPrompt(args: {
 3. Add the GitHub remote: \`git remote add github ${githubRemoteUrl}\` (or \`git remote set-url\` if it already exists).
 4. ${
           prBranchName
-            ? `Push to the GitHub remote using the Linear-suggested branch name \`${prBranchName}\` — \`git push github HEAD:refs/heads/${prBranchName}\` (do NOT push under the sandbox UUID; the PR branch should match Linear's branch convention so it stays linked to the ticket).`
+            ? `Push to the GitHub remote using the **EXACT** branch name \`${prBranchName}\` — run \`git push github HEAD:refs/heads/${prBranchName}\` with that string copied verbatim. Do NOT change the prefix (it's the Linear-generated branch name; rewriting \`pega/\` → \`pegaswarm/\` or any other transformation breaks Linear's branch-linking). Do NOT push under the sandbox UUID. If you're tempted to rename for "consistency" with the bot identity, resist — the branch name is the Linear ticket's canonical ref.`
             : `Push the current branch to that GitHub remote.`
         }
 5. Open a PR against \`${baseBranch}\` using \`gh pr create\`${
-          prBranchName ? ` (the head ref will be \`${prBranchName}\`)` : ""
+          prBranchName ? ` with \`--head ${prBranchName}\` (the same exact string)` : ""
         }. Draft the description from \`docs/${ticketLabel}/prd.md\` + \`docs/${ticketLabel}/summary.md\` + the new Linear-ticket IDs; the template is below.
 6. Capture the PR URL minted by \`gh pr create\` — you'll need it for Phase B (Copilot request + ext-comm wait) and for the Linear ping at the end of Phase B.`
       : `1. The user did not configure a GitHub remote. Inspect the branch for any existing GitHub remote configuration. If none exists, return \`BLOCKED\` with \`reason: "no-remote"\` and a clear \`details\` message — DO NOT push the branch anywhere unsafe.
@@ -267,55 +267,69 @@ gh pr edit <PR-NUMBER> --add-reviewer copilot-pull-request-reviewer
 
 **Important:** Do NOT re-request Copilot review later in this invocation, even after you push direct-fix commits for trivial findings. The contract is exactly one Copilot review request per PR-agent invocation. If a re-review is needed (e.g., after a major loop-back round-trip), the NEXT invocation will request it.
 
-## Step 2 — Wait on events with a 20-minute Copilot-first-response timeout
+## Step 2 — Probe the CI configuration right after requesting Copilot
 
-Record the request time as \`COPILOT_REQ_TS=$(date +%s)\`. Loop:
+The gate ANDs Copilot review with CI passing. Some target repos (notably benchmark forks) have **no CI configured** — \`statusCheckRollup\` stays empty forever and \`ciGreen\` is unreachable on its own. Before entering the wait loop, run ONE probe to detect this:
 
 \`\`\`bash
-# If Copilot has not yet reviewed, cap the wait at (20 min − elapsed).
-# Once Copilot has reviewed (copilotReviewed=true), drop the timeout —
-# subsequent waits in this invocation are unbounded (CI can legitimately
-# take 20+ min and waiting on humans should never timeout).
-
-if [ "$copilotReviewed" = "false" ]; then
-  NOW=$(date +%s)
-  ELAPSED=$((NOW - COPILOT_REQ_TS))
-  REMAINING=$((1200 - ELAPSED))
-  if [ "$REMAINING" -le 0 ]; then
-    # Return BLOCKED reason="copilot-no-response", details with elapsed seconds.
-    exit
-  fi
-  EVENT=$(timeout "$REMAINING" external-communications wait-question-thread-or-github-activity \\
-    --linear-channel-id ${linearChannelId} \\
-    --pr-urls <PR-URL>)
-  TIMEOUT_EXIT=$?
-  if [ "$TIMEOUT_EXIT" = "124" ]; then
-    # Return BLOCKED reason="copilot-no-response", details "no review event within 20 min".
-    exit
-  fi
-else
-  # Unbounded wait — CI / Copilot already in, just gathering remaining signals.
-  EVENT=$(external-communications wait-question-thread-or-github-activity \\
-    --linear-channel-id ${linearChannelId} \\
-    --pr-urls <PR-URL>)
-fi
+sleep 60 && gh pr view <PR-NUMBER> --json statusCheckRollup
 \`\`\`
 
-## Step 3 — Classify each event and update flags
+If \`statusCheckRollup\` is an empty array \`[]\` 60s after \`gh pr create\` (the PR has had time for any CI hook to fire), the repo has no CI configured. Set \`ciGreen = true\` immediately and note "no CI configured — gate auto-passed CI half" in your invocation findings. Otherwise (rollup contains pending or completed checks), leave \`ciGreen = false\` and let the wait loop pick up state transitions normally.
 
-The event JSON's \`changes\` block tells you what shifted. Handle each event then return to step 2 (still in Phase B) unless you exit early via a return verdict.
+This is a one-shot probe, not a loop. Do not re-probe later.
+
+## Step 3 — The wait loop (return to the LLM between EVERY event)
+
+The control loop you walk is straightforward, BUT — critically — every iteration must come back to the LLM so you can read the event's body and classify properly. **Do NOT** write a single \`bash -lc 'while true; do ...'\` that processes events in pure shell (with embedded \`python3 -c\` heredocs or otherwise) — that pattern has been observed in production and it bypasses the substantive-vs-trivial classification because the shell can only inspect the *author* of incoming reviews, never the body. The whole gate becomes a glorified author check.
+
+**Anti-pattern to avoid (this is exactly what was seen on a prior run and broke the gate):**
+
+\`\`\`bash
+# DO NOT DO THIS — it skips LLM classification of finding content
+while true; do
+  EVENT=$(timeout 1200 external-communications wait-...)
+  REVIEWS=$(echo "$EVENT" | python3 -c "...")
+  if echo "$REVIEWS" | grep -qi copilot; then copilotReviewed=true; fi
+  ...
+done
+\`\`\`
+
+**Correct pattern:** fire ONE \`external-communications wait-...\` call per LLM turn. When it returns, the LLM reads the JSON, classifies based on the *body*, takes the appropriate action, and only then fires the next wait call.
+
+### The per-event wait command
+
+While \`copilotReviewed\` is still false, you have a soft deadline: 20 minutes total from when you requested Copilot, after which BLOCKED \`reason: "copilot-no-response"\` is the right return. Wrap individual wait calls with \`timeout\` to enforce this, like:
+
+\`\`\`bash
+# Single call — recipe, not a loop.
+# Compute \`<remaining-seconds>\` as 1200 minus seconds since you ran \`gh pr edit --add-reviewer\`.
+timeout <remaining-seconds> external-communications wait-question-thread-or-github-activity \\
+  --linear-channel-id ${linearChannelId} \\
+  --pr-urls <PR-URL>
+\`\`\`
+
+If \`timeout\` exits 124 and Copilot still hasn't reviewed: return BLOCKED \`reason: "copilot-no-response"\` with elapsed seconds in \`details\`.
+
+Once \`copilotReviewed=true\` (or earlier if you got a Copilot review on the first event), drop the \`timeout\` wrapper for subsequent calls — CI can legitimately take 20+ minutes and Phase C should never timeout. Each call is one LLM-driven iteration.
+
+### Event classification table
+
+The event JSON's \`changes\` block tells you what shifted. After each event, take the listed action then fire the next single-call wait — do not loop in shell.
 
 | Event signature | What you do |
 |---|---|
 | \`changes.state.to == "MERGED"\` | Return \`{ status: "DONE", verdict: "merged", prUrl }\` immediately — the human merged before the gate cleared, fine. |
-| Copilot review with any **substantive** finding (see "small vs substantive" rubric below) | Return \`{ status: "DONE", verdict: "loop-back", prUrl, jumpTo, feedbackSummary }\`. \`jumpTo\` follows the same rules as for human substantive feedback. |
-| Copilot review with **only trivial** findings (or zero findings) | Apply each fix in-place (\`build\` / \`type-check\` / relevant tests as a sanity gate), \`gh pr comment\` to acknowledge the review with a brief summary of what you changed, commit, push${prBranchName ? ` (\`git push github HEAD:refs/heads/${prBranchName}\`)` : ""}. Set \`copilotReviewed = true\`. Do NOT request another Copilot review in this invocation. |
+| \`new_reviews\` from \`copilot-pull-request-reviewer\` with any **substantive** finding | **Read the review body** (it's in \`changes.new_reviews[*].body\`) AND fetch the inline comments via \`gh api /repos/<owner>/<repo>/pulls/<N>/comments --jq '.[]'\` (Copilot files most actionable findings as inline review comments, not in the summary body). Classify each finding by the "small vs substantive" rubric below. If ANY finding is substantive → return \`{ status: "DONE", verdict: "loop-back", prUrl, jumpTo, feedbackSummary }\`. |
+| \`new_reviews\` from Copilot with **only trivial** findings (or zero findings) | Read the body + inline comments, apply each fix in-place (\`build\` / \`type-check\` / relevant tests as a sanity gate), \`gh pr comment\` to acknowledge the review with a brief summary of what you changed, commit, push${prBranchName ? ` (\`git push github HEAD:refs/heads/${prBranchName}\`)` : ""}. Set \`copilotReviewed = true\`. Do NOT request another Copilot review in this invocation. |
 | \`changes.checks\` rollup all SUCCESS | Set \`ciGreen = true\`. |
 | \`changes.checks\` rollup contains any FAILURE / TIMED_OUT / CANCELLED | Return \`{ status: "DONE", verdict: "loop-back", prUrl, jumpTo: "task-creation", feedbackSummary: "CI failed: <list failing check names + first failing job's first-line error if available>" }\`. |
-| \`new_comments\` / \`new_reviews\` from a **human** (race — they saw the PR before you pinged) | Classify with the same rubric as Phase C: substantive → return loop-back; small → fix + push + acknowledge via \`gh pr comment\`. Continue Phase B. |
-| Anything else | Continue waiting (return to step 2). |
+| \`new_comments\` / \`new_reviews\` from a **human** (race — they saw the PR before you pinged) | Read the body, classify with the same rubric: substantive → return loop-back; small → fix + push + acknowledge via \`gh pr comment\`. Continue Phase B. |
+| Anything else | Fire the next single-call wait. |
 
-**Same "small vs substantive" rubric for Copilot as for humans** — see the table later in this prompt. Typo / lint / docstring / unused import / variable rename / missing test = trivial. Anything behavioral, API-shape, validation, error-handling, architectural = substantive.
+**Small vs substantive rubric (applies to Copilot findings AND human input):** Typo / lint / docstring / unused import / variable rename / missing test for already-passing behavior / dead code = **trivial**. Anything behavioral, API-shape change, validation rule, error-handling logic, missing \`encodeURIComponent\` or other correctness fix that affects runtime, architectural pushback = **substantive**. Inline review comments that point at specific code lines and propose a code change are very often substantive — read them carefully before classifying as trivial.
+
+When in doubt, treat as substantive — the cost of an unnecessary loop-back is one cycle through Shallow Review; the cost of an incorrect direct-fix is shipping a known bug after the gate "passed".
 
 ## Step 4 — When BOTH \`copilotReviewed && ciGreen\`, ping the human and proceed to Phase C
 
