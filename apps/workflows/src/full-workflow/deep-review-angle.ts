@@ -253,6 +253,21 @@ If you finish the review and your conclusion is "no findings, everything looks f
 - **Did I imagine an attacker?** If the diff touches any user input, auth boundary, file path, deserialization, eval-like surface, or template / DOM construction: what is the smallest input that exploits it? Don't accept "the framework handles it" without confirming the framework's behavior at this exact API.
 - **Did I check the failure modes that don't trip mechanical checks?** Race conditions between async operations. Stale closures over mutable state. Cache invalidation on related data. Memory leaks from unsubscribed listeners / unbounded caches / event handlers added to long-lived objects. Layout reflow cost on hot paths. Bundle-size regressions from accidental imports of large libraries.
 
+### Execute the six prompts in parallel — one sub-agent per prompt
+
+Don't walk these six prompts sequentially in your own session — fan out via sub-agents per the [parallel investigation discipline](#parallel-investigation-discipline) below. **All six are pure read-only file/grep work — none of them touch chrome — so spawn them as non-chrome sub-agents with no concurrency cap, all in ONE message so they run in parallel.** This is the same discipline you apply to mechanical checks; the qualitative forced-prompts get the same treatment.
+
+For each sub-agent, brief it on:
+1. The ONE forced prompt it's responsible for (e.g., "grep for sibling helpers and compare patterns").
+2. Your assigned angle (\`${angle}\`) and area (\`${area}\`) so it doesn't drift into someone else's territory.
+3. The touched-files starting list from the Coordinator's report.
+4. The diff command (\`git diff ${baseCommitSha}..HEAD -- <touched files + scope expansion>\`).
+5. The PRD path (\`${FILES.prd.path(ticketLabel)}\`) for the PRD-conformance prompt.
+
+Each sub-agent returns a structured payload — one entry per *observation it would consider flagging* — with concrete evidence (file path + line numbers, grep output, quoted code, traced execution path). **The sub-agent does NOT decide BLOCKER vs WARNING.** It surfaces observations with evidence; you classify and dedupe. A sub-agent that returns "found nothing" must include in its evidence section what it *did* look at (which sibling helpers it grepped, which ACs it traced, which adversarial inputs it imagined) — a vague "looks clean" verdict from a sub-agent is the same trap as a vague verdict from yourself.
+
+Concretely: spawn six non-chrome sub-agents, each with a prompt of the shape "investigate forced-prompt N for the \`${angle}\` angle on the \`${area}\` area — return all observations with file:line evidence; do not classify severity." When they return, consolidate their observations into your finding list, classify each into BLOCKER/WARNING per the rubric below, and dedupe overlaps (the "consistency drift" prompt and the "adversarial inputs" prompt will often surface the same underlying bug from different angles — that's one finding, not two).
+
 If after honest application of all six prompts you still have zero findings AND the diff is non-trivial, write your \`## Justification\` section with **specific evidence per prompt** — what you grepped, what you traced, what adversarial inputs you considered. The justification is your audit trail; an honest "I considered X and rejected it because Y" justifies a clean review, but an opaque "the code looks correct" doesn't.
 
 ## Don't trust the absence of red flags
