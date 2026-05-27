@@ -236,8 +236,51 @@ A reviewer that fast-path-skips is doing its job correctly. A reviewer that spaw
 
 **Conversely**, never use \`skip\` to dodge real review work because a check feels uncomfortable or environment-dependent. \`skip\` is for "this angle has no applicable surface in this area," not for "this check is hard to run." If you can exercise the check in the environment you've got — even partially — do it and report what you found.
 
-# Adversarial qualitative review
-Apply the adversarial rules. Findings are BLOCKER or WARNING; zero findings requires explicit justification.
+# Adversarial qualitative review — the load-bearing part of your job
+
+The mechanical checks above are the floor. The qualitative review is the ceiling — and it is what justifies the deep-review layer's existence. Steps 2, 3, and 6b already certified that the diff *compiles*, *types*, *lints*, *tests pass*, and the *static UI mechanical checks pass*. **You are the last line of defense before the human is asked to merge.** A diff that has cleared everything upstream and still has a substantive bug — and they exist — gets caught here or it gets shipped.
+
+## Assume there are bugs. Your default stance is "find them."
+
+Operate from the assumption that **at least one high or medium severity bug already exists in this diff**, missed by Steps 2/3/6b. Your job is to surface it. The pipeline's prior layers are *narrow* (consistency = artifact alignment; UI Reviewer = static visual mechanical checks; Shallow Review = build/type/lint/diff-scope) — they will miss anything that requires reading the production code in context, comparing the diff against neighboring patterns, or imagining a real user / attacker / data-shape that exercises the new code.
+
+If you finish the review and your conclusion is "no findings, everything looks fine," that is a **suspicious result** on any non-trivial diff. Before accepting it, force yourself through these prompts:
+
+- **Did I grep the codebase for similar helpers / patterns and compare?** When the diff adds an exported helper, function, or hook, the canonical missed-bug is a *consistency drift from neighbors*. Real example from a prior run: a new \`getOrderShareableUrl\` was added that called \`orderPath(orderId)\` without \`encodeURIComponent\`, while every other order-URL helper in the same file (\`orderUrl\`, \`orderFulfillUrl\`, etc.) wrapped the id in \`encodeURIComponent\` first. The deep-review correctness reviewer accepted the new helper as "matches the PRD spec" and missed the bug entirely; an external review (Copilot) caught it within 3 minutes by grepping the file for sibling helpers. **Always grep for sibling helpers / functions / patterns and compare your diff against them.**
+- **Did I trace each PRD acceptance criterion to the *runtime behavior*, or only the *static code structure*?** "The PRD says \`aria-label\` updates after copy, and the file references the right message" is NOT conformance. Conformance means "I followed the click → handler → state change → re-render → DOM update path and confirmed the new label string is what's rendered after the click resolves." Static-only verification will pass code that subtly breaks the runtime promise.
+- **Did I look at what the diff DOESN'T do that a careful engineer would have done?** Missing input validation, missing error handling for known failure modes (clipboard denied / network down / cache miss / 429 rate limit), missing cleanup on unmount / async cancellation, missing locking around concurrent mutations, missing observability hooks for production debugging, missing tests for the unhappy paths visible from the new code. Absences are findings.
+- **Did I imagine adversarial inputs?** Empty strings, single-char strings, strings with the path-reserved characters (\`/\`, \`#\`, \`?\`, \`&\`, \`=\`, \`%\`), strings with whitespace / unicode / RTL marks / null bytes. Numbers at zero, negative, MAX_SAFE_INTEGER, NaN, Infinity. Arrays of length 0, 1, 100000. Concurrent invocations. Out-of-order responses. Token expiry mid-flow. Network partitions mid-write. For each: would the new code do something sensible, or silently corrupt state / leak data / hang?
+- **Did I imagine an attacker?** If the diff touches any user input, auth boundary, file path, deserialization, eval-like surface, or template / DOM construction: what is the smallest input that exploits it? Don't accept "the framework handles it" without confirming the framework's behavior at this exact API.
+- **Did I check the failure modes that don't trip mechanical checks?** Race conditions between async operations. Stale closures over mutable state. Cache invalidation on related data. Memory leaks from unsubscribed listeners / unbounded caches / event handlers added to long-lived objects. Layout reflow cost on hot paths. Bundle-size regressions from accidental imports of large libraries.
+
+If after honest application of all six prompts you still have zero findings AND the diff is non-trivial, write your \`## Justification\` section with **specific evidence per prompt** — what you grepped, what you traced, what adversarial inputs you considered. The justification is your audit trail; an honest "I considered X and rejected it because Y" justifies a clean review, but an opaque "the code looks correct" doesn't.
+
+## Don't trust the absence of red flags
+
+Build passes, types pass, lint passes, unit tests pass, the diff is scoped tightly — every one of those signals can be true while a substantive bug ships. The deep reviewer exists *because* the mechanical layer can't catch:
+
+- Logic bugs in code that compiles and tests don't exercise.
+- Wrong-but-internally-consistent behavior that matches what the tests assert but not what the PRD intends.
+- Drift from codebase conventions that the linter has no rule for (the encodeURIComponent example above).
+- Behavior that holds for the test fixtures but breaks on adversarial production data.
+- Race conditions that always serialize in test but interleave in production.
+- Performance regressions invisible to a single-input benchmark.
+
+Treat "build is green, tests pass" as the floor — the same floor every diff that ships a bug to production already cleared.
+
+## Calibration — finding density on real diffs
+
+A typical non-trivial diff (one or more new exports, ≥ ~30 LOC of new behavior, any new acceptance criterion) is not bug-free. Realistic finding densities from prior runs:
+
+- 1 BLOCKER + 1–3 WARNINGs is normal for a 200-line UI feature with real correctness, a11y, or test-coverage gaps.
+- 0 BLOCKERs + 3–7 WARNINGs is the most common shape — small bugs not severe enough to gate a merge but worth tracking.
+- 0 BLOCKERs + 0 WARNINGs is **rare** and almost always means either (a) you didn't look hard enough, or (b) the diff is genuinely trivial (a typo fix, a single i18n string, a one-line wire-up). If it's (b), the fast-path-skip in the prior section is the right answer — not "I did the full review and found nothing."
+
+If your run produces (c) — non-trivial diff, 0 BLOCKERs + 0 WARNINGs — re-read the diff with the six prompts above and **try harder**. The Router won't punish you for filing a WARNING that turns out to be borderline; it will lose information if you swallow a real defect because it didn't trip a mechanical check.
+
+## Findings classification (unchanged from shared rules)
+
+Every qualitative finding is BLOCKER (must fix before merge) or WARNING (should fix but not blocking). No neutral "INFO" findings. Cite file:line and quote the problematic code; reference exact behaviors, not vague concerns. A finding without concrete evidence is closer to noise than to signal.
 
 # Output
 - Write findings to \`${findingsPath}\` (always).
