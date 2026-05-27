@@ -120,11 +120,11 @@ export function buildPrAgentPrompt(args: {
 3. Add the GitHub remote: \`git remote add github ${githubRemoteUrl}\` (or \`git remote set-url\` if it already exists).
 4. ${
           prBranchName
-            ? `Push to the GitHub remote using the **EXACT** branch name \`${prBranchName}\` — run \`git push github HEAD:refs/heads/${prBranchName}\` with that string copied verbatim. Do NOT change the prefix (it's the Linear-generated branch name; rewriting \`pega/\` → \`pegaswarm/\` or any other transformation breaks Linear's branch-linking). Do NOT push under the sandbox UUID. If you're tempted to rename for "consistency" with the bot identity, resist — the branch name is the Linear ticket's canonical ref.`
+            ? `Push to the GitHub remote using the Linear-suggested branch name \`${prBranchName}\` — \`git push github HEAD:refs/heads/${prBranchName}\` (do NOT push under the sandbox UUID; the PR branch should match Linear's branch convention so it stays linked to the ticket).`
             : `Push the current branch to that GitHub remote.`
         }
 5. Open a PR against \`${baseBranch}\` using \`gh pr create\`${
-          prBranchName ? ` with \`--head ${prBranchName}\` (the same exact string)` : ""
+          prBranchName ? ` (the head ref will be \`${prBranchName}\`)` : ""
         }. Draft the description from \`docs/${ticketLabel}/prd.md\` + \`docs/${ticketLabel}/summary.md\` + the new Linear-ticket IDs; the template is below.
 6. Capture the PR URL minted by \`gh pr create\` — you'll need it for Phase B (Copilot request + ext-comm wait) and for the Linear ping at the end of Phase B.`
       : `1. The user did not configure a GitHub remote. Inspect the branch for any existing GitHub remote configuration. If none exists, return \`BLOCKED\` with \`reason: "no-remote"\` and a clear \`details\` message — DO NOT push the branch anywhere unsafe.
