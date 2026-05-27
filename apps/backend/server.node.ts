@@ -5,6 +5,7 @@ import { appRouter, type AppRouter, type TRPCContext } from "./src/router.ts"
 import { registerAgentRoutes } from "./src/routes/agents.ts"
 import { registerGitRoutes } from "./src/routes/git.ts"
 import { registerLinearRoutes } from "./src/routes/linear.ts"
+import { registerPrStateRoutes } from "./src/routes/pr-state.ts"
 import { registerQuestionThreadRoutes } from "./src/routes/question-threads.ts"
 import { bot } from "./src/linear/bot.ts"
 
@@ -24,6 +25,7 @@ await app.register(fastifyTRPCPlugin, {
 registerAgentRoutes(app)
 registerGitRoutes(app)
 registerLinearRoutes(app)
+registerPrStateRoutes(app)
 registerQuestionThreadRoutes(app)
 
 await app.register(
