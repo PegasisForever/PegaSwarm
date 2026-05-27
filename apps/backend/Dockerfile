@@ -17,6 +17,7 @@ COPY package.json yarn.lock tsconfig.base.json ./
 COPY packages/contracts ./packages/contracts
 COPY apps/backend ./apps/backend
 WORKDIR /app/apps/backend
+RUN yarn prisma generate
 RUN yarn build
 
 FROM node:24-alpine AS runner
@@ -24,5 +25,10 @@ WORKDIR /app/apps/backend
 ENV NODE_ENV=production
 COPY --from=build /app/apps/backend/.output ./.output
 COPY --from=build /app/apps/backend/package.json ./
+# Prisma CLI + engines + schema for `prisma migrate deploy` at startup.
+# Prisma is hoisted to the workspace-root node_modules under yarn nodeLinker.
+COPY --from=build /app/apps/backend/prisma ./prisma
+COPY --from=build /app/node_modules/prisma /app/node_modules/prisma
+COPY --from=build /app/node_modules/@prisma /app/node_modules/@prisma
 EXPOSE 3000 3001
-CMD ["node", ".output/server/index.mjs"]
+CMD ["sh", "-c", "node /app/node_modules/prisma/build/index.js migrate deploy && exec node .output/server/index.mjs"]
