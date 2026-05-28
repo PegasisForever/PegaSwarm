@@ -15,6 +15,7 @@ function requireEnv(name: string): string {
 
 export const linearApiKey = requireEnv("LINEAR_API_KEY")
 export const context7ApiKey = requireEnv("CONTEXT7_API_KEY")
+export const openrouterApiKey = requireEnv("OPENROUTER_API_KEY")
 export const linearWebhookSecret = readEnv("LINEAR_WEBHOOK_SECRET")
 
 export const commentMdServerUrl = requireEnv("COMMENT_MD_SERVER_URL")

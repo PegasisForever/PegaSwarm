@@ -1621,6 +1621,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@openrouter/sdk@npm:^0.12.35":
+  version: 0.12.35
+  resolution: "@openrouter/sdk@npm:0.12.35"
+  dependencies:
+    zod: "npm:^3.25.0 || ^4.0.0"
+  checksum: 10c0/4d733ee102d4fb0ebcbe01f9637ccac775ef6ae887c73b5416ae02859de6b1ef3e64b6a24f22d77203dbe74973154b45d4d47e13ce9b66e12a81f450d6b7b793
+  languageName: node
+  linkType: hard
+
 "@oxc-project/types@npm:=0.130.0":
   version: 0.130.0
   resolution: "@oxc-project/types@npm:0.130.0"
@@ -1638,8 +1647,9 @@ __metadata:
     "@dotenvx/dotenvx": "npm:^1.66.0"
     "@modelcontextprotocol/sdk": "npm:^1.29.0"
     "@opencode-ai/sdk": "npm:^1.14.28"
+    "@openrouter/sdk": "npm:^0.12.35"
     "@pegaswarm/contracts": "workspace:*"
-    "@prisma/client": "npm:^6.19.3"
+    "@prisma/client": "npm:6.19.3"
     "@trpc/client": "npm:^11.12.0"
     "@trpc/server": "npm:^11.12.0"
     "@types/dockerode": "npm:^4.0.1"
@@ -1649,7 +1659,7 @@ __metadata:
     eslint: "npm:^9"
     fastify: "npm:^5.2.1"
     nitro: "npm:nitro@latest"
-    prisma: "npm:^6.19.3"
+    prisma: "npm:6.19.3"
     rollup: "npm:^4.60.2"
     srvx: "npm:^0.11.15"
     tsx: "npm:^4.20.3"
@@ -1694,7 +1704,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@prisma/client@npm:^6.19.3":
+"@prisma/client@npm:6.19.3":
   version: 6.19.3
   resolution: "@prisma/client@npm:6.19.3"
   peerDependencies:
@@ -8379,7 +8389,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"prisma@npm:^6.19.3":
+"prisma@npm:6.19.3":
   version: 6.19.3
   resolution: "prisma@npm:6.19.3"
   dependencies:
