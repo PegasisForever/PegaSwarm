@@ -75,6 +75,8 @@ bot.onNewMessage(/@pegaswarm/i, async (thread, message) => {
         linearChannelId: thread.channelId,
         ticketLabel: issueCtx.ticketLabel,
         messageContent: message.text,
+        triggerThreadId: thread.id,
+        triggerMessageId: message.id,
       })
       return
     }

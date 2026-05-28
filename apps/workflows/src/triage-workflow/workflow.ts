@@ -1,5 +1,6 @@
 import type { StartTriageWorkflowRequest } from "@pegaswarm/contracts"
 import { getWorkflowMetadata } from "workflow"
+import { markTriageDone } from "../clients/backend.ts"
 import { createGitDaemonRepoStep } from "../common/steps.ts"
 import { runTriageAgent } from "./triage-agent.ts"
 
@@ -17,7 +18,7 @@ export async function triageWorkflow(input: TriageWorkflowInput): Promise<void> 
   const { repoId } = await createGitDaemonRepoStep()
   const { workflowRunId } = getWorkflowMetadata()
 
-  await runTriageAgent({
+  const out = await runTriageAgent({
     repoId,
     initBranch: undefined,
     linearChannelId: input.linearChannelId,
@@ -25,4 +26,15 @@ export async function triageWorkflow(input: TriageWorkflowInput): Promise<void> 
     messageContent: input.messageContent,
     hookKey: `triage:${workflowRunId}`,
   })
+
+  // On DONE, swap the trigger reaction 👀 → ✅ via the backend (which owns
+  // LINEAR_API_KEY). On BLOCKED, leave 👀 in place so the human sees the
+  // agent didn't successfully complete and can investigate from the Linear
+  // thread + the worker's logs-drain trace.
+  if (out.result.status === "DONE") {
+    await markTriageDone({
+      triggerThreadId: input.triggerThreadId,
+      triggerMessageId: input.triggerMessageId,
+    })
+  }
 }
