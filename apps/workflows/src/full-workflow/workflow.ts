@@ -174,7 +174,9 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
    * Mode A.
    */
   async function runPrototypeLoop(): Promise<
-    { verdict: "proceed" } | { verdict: "loop-back" }
+    | { verdict: "proceed" }
+    | { verdict: "loop-back" }
+    | { verdict: "ticket-split" }
   > {
     // Every (re-)entry advances the prototype counter — initial run and every
     // reviewer-driven loop-back gets its own findings/prototype/iteration-<N>/.
@@ -205,6 +207,16 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
       }
       // raise-cap or loop-back: re-enter planning on the next outer iteration.
       return { verdict: "loop-back" }
+    }
+
+    if (planningOut.result.status === "TICKET_SPLIT") {
+      // Right-size pushback approved on iteration 1 — the Planning agent
+      // filed N children via Linear MCP with parentId pointing at the
+      // current ticket, set blockedBy edges between siblings, and posted an
+      // audit comment on the parent. The parent stays open as the tracking
+      // record; this pipeline run ends without producing a PRD or PR. Each
+      // child sits in Backlog awaiting its own `@pegaswarm` trigger.
+      return { verdict: "ticket-split" }
     }
 
     loopBackReason = null
@@ -645,6 +657,14 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
     // ---- Prototype loop ----
     if (entry.needsPlanning) {
       const r = await runPrototypeLoop()
+      if (r.verdict === "ticket-split") {
+        // Planning's right-size pushback was approved on iteration 1: the
+        // parent ticket was split into N children via Linear MCP. The parent
+        // stays open as the tracking record; downstream pipeline phases are
+        // skipped entirely. Children sit in Backlog awaiting their own
+        // `@pegaswarm` triggers. Terminal NO_OP for this run.
+        return
+      }
       if (r.verdict === "loop-back") {
         // Reviewers / Mode A told us to loop back; Planning re-runs.
         entry = { ...entry, needsPlanning: true }

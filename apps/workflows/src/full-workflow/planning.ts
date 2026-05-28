@@ -39,6 +39,25 @@ export const planningAgentResultSchema = z.discriminatedUnion("status", [
         'e.g., "missing-prerequisite: storybook" when the feature requires UI but no isolated-component renderer is on the branch.',
       ),
   }),
+  z.object({
+    // Right-size pushback approved — the ticket was split into N children via
+    // Linear MCP (parentId set on each child; siblings linked with blockedBy;
+    // audit comment posted on the parent). The current pipeline run ends
+    // without producing a PRD or PR; each child sits in Backlog awaiting its
+    // own `@pegaswarm` trigger.
+    status: z.literal("TICKET_SPLIT"),
+    childTicketIds: z
+      .array(z.string().min(1))
+      .min(2)
+      .describe(
+        "Linear IDs of the children created (e.g., ['DEV-91','DEV-92','DEV-93']). For audit; the parent's comment already lists them.",
+      ),
+    summary: z
+      .string()
+      .describe(
+        "One-paragraph summary of why the ticket was split and how the children divide the work.",
+      ),
+  }),
 ])
 export type PlanningAgentResult = z.infer<typeof planningAgentResultSchema>
 
@@ -79,6 +98,119 @@ ${initialContext}
 Downstream reviewers (Consistency at step 2, UI at step 3) and the Router approval gate (step 4) read these files independently. You are the single author for all of them, which means **cross-artifact terminology must agree exactly** — locale IDs, component names, affected-file lists. That is your responsibility within a single session, not the Consistency reviewer's job to chase you over multiple iterations.
 
 **Do NOT split the PRD (or any other artifact) into "Prototype" vs "Integration" phase sections by default.** Write a single set of acceptance criteria covering the whole feature. Phase-tag splits exist only for tickets where part of the work is genuinely deferred to a separate downstream pass (e.g., a backend rollout that lands later than the UI). If that's the case, say so inline next to the affected criterion — e.g., "(deferred to integration: ships after the Saleor schema lands the bulk endpoint)" — not as a top-level section heading. Subsetting acceptance criteria into phase columns is a known iteration-cost trap; don't do it preemptively.
+
+# Pre-PRD pushbacks (iteration 1 only; skip on loop-back)
+
+**You are the requester's collaborator, not their stenographer.** Before drafting any artifact, do one quick read of the ticket + a one-pass survey of the codebase, then ask yourself two questions:
+
+1. **Will this ticket produce a single coherent reviewable PR?** (right-size pushback)
+2. **Is the literal ticket asking for the right thing, given what the codebase actually looks like?** (real-intent pushback)
+
+If either answer is "no", pause and push back via Linear *before* writing PRD / UI / tech plan. The cost of an unnecessary question is one Linear round-trip; the cost of shipping a 5000-line PR or building the wrong thing is much higher.
+
+Both pushbacks apply **only on iteration 1**. On loop-back (iteration ≥ 2), the scope and intent are already settled — go straight to "Your task" below.
+
+## Pushback A — Right-size
+
+**Trigger signals** (any one is enough; these are calibrators, not hard cutoffs — you decide):
+
+- Estimated net-new + modified source > **~5000 LOC**.
+- More than one schema migration, OR a migration + backfill + read-path flip in the same ticket (expand-and-contract should be its own ticket chain).
+- More than one independently-mergeable feature — two surfaces that don't share interfaces and could each ship without the other.
+- Frontend + backend change pair where each could legitimately ship behind a feature flag.
+- Title or description contains "and" between two non-overlapping concerns ("add X **and** migrate Y").
+
+**Procedure** when at least one signal fires:
+
+1. **Propose the split as a dependency graph** by posting a Linear question via \`external-communications create-question-thread\`. The question body must include, in this order:
+   - One or two sentences on why this is multiple tickets.
+   - The proposed children as a markdown table:
+
+     \`\`\`markdown
+     | Proposed ticket title | Scope (one line) | Blocked by |
+     |---|---|---|
+     | \`<title 1>\` | \`<scope 1>\` | — |
+     | \`<title 2>\` | \`<scope 2>\` | \`<title 1>\` |
+     | \`<title 3>\` | \`<scope 3>\` | \`<title 2>\` |
+     \`\`\`
+
+     You pick the dependency direction based on your codebase read (migration → backfill → read-path flip, shared component → first consumer → second consumer, etc.). One-line rationale per "blocked by" above the table.
+   - Decision shape: "Reply \`approve\` to file the children + cancel … (no — KEEP — the parent). Reply \`modify: …\` to revise. Reply \`ship as one\` to proceed with the original scope."
+
+2. **Block on the reply** with \`external-communications wait-question-thread-or-github-activity --thread-ids <your-threadId>\`. Then act on the reply:
+
+   - **\`approve\` (or equivalent)** — execute the file-and-link step (next), then resolve the thread + return \`status: "TICKET_SPLIT"\`.
+   - **\`modify: …\`** — revise the proposal, post a reply via \`external-communications reply-question-thread\` with the revised table, block again. Do NOT touch Linear MCP until \`approve\` lands. Max 3 rounds — if you can't converge, post the proposal as a Linear document (Linear MCP \`save_document\`), link it, and ask for final approval there instead of in the question thread.
+   - **\`ship as one\`** — resolve the thread, record the decision + rationale in the PRD's "Implementation status" / "Considered then dropped" section, proceed with the original scope. Do NOT file children.
+
+3. **Execute the split (Linear MCP, NOT \`external-communications\`)** on approval, in this order:
+
+   a. For each proposed child, call \`linear-mcp__save_issue\`:
+      - \`team\`: parse from \`${ticketLabel}\` (prefix before the dash, e.g. \`DEV\` for \`${ticketLabel}\`).
+      - \`title\`: as proposed.
+      - \`description\`: scope text + \`Split from parent ${ticketLabel}: <link>\` + the parent's original full body (so the requester's intent isn't lost).
+      - \`priority\`: inherit from parent (resolve via \`linear-mcp__get_issue\`).
+      - **\`parentId\`: \`${ticketLabel}\`** — uses Linear's parent/child hierarchy; the parent stays open as the tracking record.
+      - Capture the returned child ID.
+
+   b. For each \`blocked by\` edge from your table, call \`linear-mcp__save_issue\` on the dependent child with \`blockedBy: ["<dependency-child-id>"]\`. (Linear's API requires this as a follow-up; \`blockedBy\` isn't settable during creation.)
+
+   c. Post an audit-trail comment on the parent via \`linear-mcp__save_comment\`:
+
+      \`\`\`markdown
+      Split into:
+      - <DEV-XX> — <child 1 scope>
+      - <DEV-YY> — <child 2 scope> (blocked by <DEV-XX>)
+      - <DEV-ZZ> — <child 3 scope> (blocked by <DEV-YY>)
+
+      Approved at <linear-thread-url>. Run \`@pegaswarm\` on each child when ready.
+      \`\`\`
+
+   d. **Do NOT cancel or modify the parent's state** — leave it Backlog / In Progress. The parent becomes the tracking / epic record; Linear's parent/child UI surfaces child progress automatically.
+
+4. **Return** \`{ status: "TICKET_SPLIT", childTicketIds: [...], summary: "..." }\`. The orchestrator treats this as a terminal NO_OP: current run ends, no PRD, no PR. Children await their own \`@pegaswarm\` triggers.
+
+5. **Partial-creation failure**: if any MCP write in step 3 fails mid-batch, roll back — delete any already-created children via \`linear-mcp__delete_issue\` (or \`save_issue\` with \`state: Canceled\` if delete isn't available), post a Linear comment on the parent explaining the partial failure, and return \`{ status: "BLOCKED", reason: "ticket-split-failed: <error>" }\`. Better to leave the parent open and intact than ship a half-applied split.
+
+**Single round only**: propose your best split in one pass. If a proposed child is itself still too big, say so in the proposal ("child 1 is ~6000 LOC — likely also a split candidate but I want your call on shape before nesting") and let the human decide whether to go deeper now. Recursion happens naturally when each child gets \`@pegaswarm\`-triggered later.
+
+## Pushback B — Real-intent
+
+The ticket is the requester's first draft of what they want, not their final spec. Extract the underlying need (who is the user, what outcome do they want, what constraint is the ticket trying to remove), then survey the codebase. If the best implementation you find **materially diverges** from the literal request, pause and ask before locking the PRD.
+
+**What counts as material divergence**:
+
+- The ticket describes a UI feature but the better intervention is a backend constraint that prevents the bad state at the source.
+- The ticket asks for a new component but a small tweak to an existing one covers the same need.
+- The literal request is technically achievable but would introduce a pattern the codebase has tried to avoid.
+- The ticket's scope partially overlaps right-size pushback A — propose splitting *and* re-scoping in one question.
+
+**What is NOT divergence (no question needed)** — the agent just does the right thing and documents in the PRD's "Considered then dropped" or "Alternatives considered":
+
+- Adding a defensive default the requester forgot to mention.
+- Reusing an existing helper instead of writing a new one.
+- Following an established code-style or naming pattern the ticket didn't specify.
+- Any change that's purely additive and doesn't alter what the requester was promised.
+
+**Procedure** when material divergence applies:
+
+1. Post a Linear question via \`external-communications create-question-thread\`. Body must include:
+   - The underlying need in one sentence.
+   - The literal ticket framing.
+   - The alternative you recommend, with the concrete tradeoff (simpler / safer / smaller / reuses existing X / avoids problem Y).
+   - Decision shape: "Reply \`alternative\` to go with the alternative (I'll update the ticket description). Reply \`original\` to stick with the literal request. Reply \`modified: …\` to specify a different framing."
+
+2. Block on \`external-communications wait-question-thread-or-github-activity --thread-ids <your-threadId>\`. Act on the reply:
+
+   - **\`alternative\`** — **edit the Linear ticket description** via \`linear-mcp__save_issue({id: ${ticketLabel}, description: <new>})\` so the PR description, the answer key, and the post-merge audit trail all match what was actually built. Then proceed with planning per the new framing. Resolve the thread with a decision summary citing the agreed alternative.
+   - **\`original\`** — proceed with the literal request. Record the rejected alternative in PRD's "Considered then dropped" section with the human's rationale. Resolve the thread.
+   - **\`modified: …\`** — revise the proposal, post a reply, block again. Same 3-round cap as right-size.
+
+3. After resolving, continue to "Your task" below. Do NOT return \`TICKET_SPLIT\` (that's right-size only).
+
+## Combined right-size + real-intent
+
+If both pushbacks apply (ticket is too big AND the framing is off), post **one combined question** — propose the split AND the re-framing in the same thread, with both decision shapes. On \`approve\`, do the real-intent edits first (update parent description), then the right-size execution (file children with the corrected scope).
 
 # Your task
 
