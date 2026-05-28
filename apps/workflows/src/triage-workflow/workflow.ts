@@ -1,7 +1,9 @@
 import type { StartTriageWorkflowRequest } from "@pegaswarm/contracts"
 import { getWorkflowMetadata } from "workflow"
-import { markTriageDone } from "../clients/backend.ts"
-import { createGitDaemonRepoStep } from "../common/steps.ts"
+import {
+  createGitDaemonRepoStep,
+  markTriageDoneStep,
+} from "../common/steps.ts"
 import { runTriageAgent } from "./triage-agent.ts"
 
 export type TriageWorkflowInput = StartTriageWorkflowRequest
@@ -32,7 +34,7 @@ export async function triageWorkflow(input: TriageWorkflowInput): Promise<void> 
   // agent didn't successfully complete and can investigate from the Linear
   // thread + the worker's logs-drain trace.
   if (out.result.status === "DONE") {
-    await markTriageDone({
+    await markTriageDoneStep({
       triggerThreadId: input.triggerThreadId,
       triggerMessageId: input.triggerMessageId,
     })

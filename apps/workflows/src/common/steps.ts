@@ -3,6 +3,7 @@ import { type StartAgentRunRequest } from "@pegaswarm/contracts"
 import {
   createGitDaemonRepo,
   type CreateGitDaemonRepoResult,
+  markTriageDone,
   setAgentRunStatusSuffix,
   startAgentRun,
 } from "../clients/backend.ts"
@@ -36,3 +37,11 @@ export async function setAgentRunStatusSuffixStep(
   await setAgentRunStatusSuffix(request)
 }
 setAgentRunStatusSuffixStep.maxRetries = 0
+
+export async function markTriageDoneStep(
+  request: Parameters<typeof markTriageDone>[0],
+): Promise<void> {
+  "use step"
+  await markTriageDone(request)
+}
+markTriageDoneStep.maxRetries = 0
