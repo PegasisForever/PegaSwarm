@@ -129,7 +129,15 @@ Apply your chosen priority via \`linear_save_issue\` with the issue UUID and \`p
 
 ${AVAILABLE_TOOLS}
 
-Now judge: **with only the tools listed above, can the coding agent implement AND fully test this ticket end-to-end?** Walk the acceptance criteria mentally and look for any step that requires a capability the coding agent doesn't have.
+### 6a. Plan the major implementation steps first
+
+**Before judging human-oversight,** sketch out the major implementation steps for this ticket as a numbered list (typically 4-10 bullets — concrete actions like "add OAuth callback handler", "migrate user table", "write component test for empty state"). The list doesn't need to be PRD-grade; it's just a mental simulation of "if a coding agent had to ship this, what would they need to do." Anchor each step in what you actually saw in the codebase during § 2 (don't plan against vibes).
+
+You're allowed to be terse. Two-to-five-word bullets are fine. The point is to make every required step VISIBLE so step 6b can walk them.
+
+### 6b. Walk each step against the available tools
+
+For each step from § 6a, ask: **with only the tools listed above, can the coding agent do this step inside a single sandbox run, including a sanity-check test?** Any step that requires a capability the coding agent doesn't have flips the verdict to "human oversight required."
 
 Examples of correct calls:
 
@@ -137,6 +145,8 @@ Examples of correct calls:
 - "Send an SMS verification code on signup" → coding agent can implement the send-side and stub the receive-side, but a human needs to verify a real phone receives the code (or arrange a Twilio test number with appropriate access).
 - "Refactor the cart hook to memoize selectors" → no human oversight required. Pure code change verifiable inside the sandbox.
 - "Fix the bug where the Save button stays disabled after a successful save" → no human oversight required.
+- "Wire the Stripe payment-failed webhook to the refund retry queue" → human oversight required. The coding agent can implement the handler endpoint + queue logic + tests, but a human must configure the webhook URL in the Stripe dashboard (or equivalent external SaaS console — GitHub webhooks, Linear webhooks, SendGrid event subscriptions, Auth0 callback URLs, etc.). Same shape applies to any "register a callback URL in a third-party admin panel" step.
+- "Migrate the auth flow to the new identity service and update both the dashboard and the marketing site to use it" → human oversight required when the work spans multiple repos. The coding agent clones ONE repo per run and can only atomically commit there. If the ticket needs coordinated changes across e.g. dashboard + marketing-site + shared-types repos, a human must split the work into per-repo tickets (or accept that the agent will ship only the in-scope repo and a human coordinates the rest).
 
 Then apply the verdict:
 
