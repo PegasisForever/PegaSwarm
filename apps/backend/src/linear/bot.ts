@@ -5,7 +5,10 @@ import { agentRunStatus } from "../status-text/singleton.ts"
 import { INITIALIZING_STATUS_TEXT } from "../status-text/types.ts"
 import { registerWorkflowContext } from "../status-text/workflow-context.ts"
 import { openrouterApiKey, projectGithubUrl } from "../config.ts"
-import { startPegaSwarmWorkflow } from "../clients/workflows.ts"
+import {
+  startPegaSwarmWorkflow,
+  startTriageWorkflow,
+} from "../clients/workflows.ts"
 import { fetchLinearIssueContext } from "./fetch-ticket-label.ts"
 import { moveIssueToInProgress } from "./move-to-in-progress.ts"
 import { lookupSessionByThreadId } from "./question-threads.ts"
@@ -67,7 +70,12 @@ bot.onNewMessage(/@pegaswarm/i, async (thread, message) => {
     console.log("[chat-sdk] categorized intent", intent)
 
     if (intent === "triage") {
-      // TODO: triage workflow not implemented yet.
+      const issueCtx = await fetchLinearIssueContext(thread.channelId)
+      await startTriageWorkflow({
+        linearChannelId: thread.channelId,
+        ticketLabel: issueCtx.ticketLabel,
+        messageContent: message.text,
+      })
       return
     }
     if (intent === "other") {

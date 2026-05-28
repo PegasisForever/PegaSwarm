@@ -101,6 +101,22 @@ export const StartPegaSwarmWorkflowResponseSchema = z.object({
   runId: z.string(),
 })
 
+export const StartTriageWorkflowRequestSchema = z.object({
+  linearChannelId: z.string(),
+  /** Human-readable issue key from Linear, e.g. WEB-01 */
+  ticketLabel: z.string(),
+  /** Raw text of the `@pegaswarm` message that triggered triage. */
+  messageContent: z.string(),
+})
+
+export type StartTriageWorkflowRequest = z.infer<
+  typeof StartTriageWorkflowRequestSchema
+>
+
+export const StartTriageWorkflowResponseSchema = z.object({
+  runId: z.string(),
+})
+
 export const AgentHookSuccessSchema = z.object({
   result: z.unknown(),
   branch: z.string(),
