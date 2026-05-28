@@ -1,5 +1,9 @@
 import { StatusTextStore } from "./store.ts"
-import type { StatusPublisher, StatusPublishTarget } from "./types.ts"
+import type {
+  AgentRunEntry,
+  StatusPublisher,
+  StatusPublishTarget,
+} from "./types.ts"
 import { resolveMessageIdForWorkflowRun } from "./workflow-context.ts"
 
 const ELAPSED_UPDATE_INTERVAL_MS = 60_000
@@ -26,6 +30,17 @@ export class AgentRunStatusService {
   private readonly store = new StatusTextStore()
   private tickInterval: ReturnType<typeof setInterval> | null = null
   private readonly throttleByHookToken = new Map<string, RunTextThrottleState>()
+  /**
+   * Buffer for agent runs whose `registerAgentRun` arrives at backend BEFORE
+   * the bot has finished `registerWorkflowContext` + `bindStatusMessage` for
+   * the workflow. The workflow starts its first agentRun the moment
+   * `startPegaSwarmWorkflow` returns, but the bot still has to do a Linear
+   * round-trip for `postLinearThreadMessage` before it can register the
+   * runId→messageId mapping. Without buffering, that first agentRun's entry
+   * is silently dropped from the status store and never appears in the
+   * Linear comment. Drained by `flushPendingAgentRuns`.
+   */
+  private readonly pendingByWorkflowRunId = new Map<string, AgentRunEntry[]>()
 
   constructor(private readonly publish: StatusPublisher) {}
 
@@ -33,20 +48,49 @@ export class AgentRunStatusService {
     this.store.bindMessage(messageId, linearThreadId)
   }
 
+  /**
+   * Drain any agent-run entries that arrived for `workflowRunId` before the
+   * bot finished binding its message. Caller (the bot) invokes this AFTER
+   * `registerWorkflowContext` + `bindStatusMessage` have landed, so
+   * `resolveMessageIdForWorkflowRun` is now guaranteed to return a value.
+   */
+  async flushPendingAgentRuns(workflowRunId: string): Promise<void> {
+    const pending = this.pendingByWorkflowRunId.get(workflowRunId)
+    if (!pending || pending.length === 0) return
+    this.pendingByWorkflowRunId.delete(workflowRunId)
+    const messageId = resolveMessageIdForWorkflowRun(workflowRunId)
+    if (!messageId) return
+    let lastTarget: StatusPublishTarget | null = null
+    for (const entry of pending) {
+      const target = this.store.addRun(messageId, entry)
+      if (target) lastTarget = target
+    }
+    if (!lastTarget) return
+    this.ensureTicking()
+    await this.publish(lastTarget)
+  }
+
   async registerAgentRun(input: {
     hookToken: string
     workflowRunId: string
     name: string
   }): Promise<void> {
-    const messageId = resolveMessageIdForWorkflowRun(input.workflowRunId)
-    if (!messageId) return
-
-    const target = this.store.addRun(messageId, {
+    const entry: AgentRunEntry = {
       hookToken: input.hookToken,
       name: input.name,
       startedAt: Date.now(),
       status: "running",
-    })
+    }
+    const messageId = resolveMessageIdForWorkflowRun(input.workflowRunId)
+    if (!messageId) {
+      // Bot hasn't finished bindStatusMessage yet — buffer until it does.
+      const list = this.pendingByWorkflowRunId.get(input.workflowRunId) ?? []
+      list.push(entry)
+      this.pendingByWorkflowRunId.set(input.workflowRunId, list)
+      return
+    }
+
+    const target = this.store.addRun(messageId, entry)
     if (!target) return
 
     this.ensureTicking()

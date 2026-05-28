@@ -185,6 +185,39 @@ describe("AgentRunStatusService running-text throttle", () => {
     expect(publishCount()).toBe(afterComplete)
   })
 
+  it("buffers a registerAgentRun call that arrives before bindStatusMessage and flushes it on flushPendingAgentRuns", async () => {
+    const publishedContents: string[] = []
+    const publish = vi.fn((target: StatusPublishTarget): Promise<void> => {
+      publishedContents.push(target.content)
+      return Promise.resolve()
+    })
+    const service = new AgentRunStatusService(publish)
+    const workflowRunId = "wrun_race"
+    const messageId = "msg-race"
+    const hookToken = "agent:race-1"
+
+    // Bot has NOT yet called registerWorkflowContext / bindStatusMessage.
+    // The agent already started — registerAgentRun arrives first.
+    void service.registerAgentRun({
+      hookToken,
+      workflowRunId,
+      name: "Step 1 Planning (iter 1)",
+    })
+    await flushMicrotasks()
+    // No publish yet — the entry is buffered.
+    expect(publish).toHaveBeenCalledTimes(0)
+
+    // Bot finishes its Linear round-trip and binds.
+    registerWorkflowContext(workflowRunId, messageId)
+    service.bindStatusMessage(messageId, "linear:thread-race")
+    await service.flushPendingAgentRuns(workflowRunId)
+    await flushMicrotasks()
+
+    // Now the buffered entry is in the store and published.
+    expect(publish).toHaveBeenCalledTimes(1)
+    expect(publishedContents.at(-1)).toContain("Step 1 Planning (iter 1)")
+  })
+
   it("cancels a pending trailing flush when the agent run fails", async () => {
     const { service, hookToken, publishCount } = setupService()
     await flushMicrotasks()

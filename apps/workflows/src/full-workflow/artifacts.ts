@@ -437,6 +437,34 @@ One paragraph: which planning layer needs to change, or which task-graph problem
   },
 
   /**
+   * Singleton state file the PR agent writes through Phases A→B→C so a
+   * cursor-error retry can resume mid-flight instead of restarting from
+   * scratch (which re-files OOS tickets, re-posts merge-decision question
+   * threads, etc.). Schema and write-discipline are spelled out in the PR
+   * agent prompt under § State persistence and retry resume. Cleared by the
+   * Terminal merge sequence's `find … -delete` cleanup alongside every other
+   * non-prd / non-summary file.
+   */
+  prState: {
+    path: (t: string) => `${docsRoot(t)}/findings/pr/state.json`,
+    template: `{
+  "schemaVersion": 1,
+  "prUrl": null,
+  "phase": "A",
+  "phaseACompletedAt": null,
+  "oosTicketsFiled": [],
+  "copilotReviewRequested": false,
+  "ciProbeDone": false,
+  "ciGreen": false,
+  "copilotReviewed": false,
+  "mergeDecisionThreadId": null,
+  "lastSummaryUpdatedAt": null,
+  "directFixCommits": []
+}
+`,
+  },
+
+  /**
    * Written by the PR agent on a `verdict: loop-back` return. Captures the
    * Copilot review (or human comment) that triggered the loop-back, structured
    * in the same BLOCKER/SHOULD-FIX/WARNING schema reviewers use. The next

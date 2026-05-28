@@ -48,6 +48,11 @@ bot.onNewMessage(/@pegaswarm/i, async (thread, message) => {
     )
     registerWorkflowContext(runId, messageId)
     agentRunStatus.bindStatusMessage(messageId, thread.id)
+    // The workflow already started inside `startPegaSwarmWorkflow` above, so
+    // its Step 1 agentRun's `registerAgentRun` may have arrived at backend
+    // before this binding landed. Drain any buffered entries now that the
+    // runId→messageId mapping is in place.
+    await agentRunStatus.flushPendingAgentRuns(runId)
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error)
     console.error("[chat-sdk] failed to start workflow", error)

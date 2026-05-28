@@ -125,6 +125,7 @@ export function buildPrAgentPrompt(args: {
           prBranchName ? ` (the head ref will be \`${prBranchName}\`)` : ""
         }. Draft the description from \`docs/${ticketLabel}/prd.md\` + \`docs/${ticketLabel}/summary.md\` + the new Linear-ticket IDs; the template is below.
 6. **Capture the PR URL** minted by \`gh pr create\` — you'll need it for Phase B (Copilot request + ext-comm wait) and for the Linear ping at the end of Phase B.
+7. **Persist state.json**: write \`docs/${ticketLabel}/findings/pr/state.json\` setting \`prUrl\`, \`phase: "B"\`, \`phaseACompletedAt: <isoTs>\`, \`oosTicketsFiled: [...]\` (with the tickets you filed in step 2 above), \`lastSummaryUpdatedAt: <isoTs>\`. Commit + push. From this point on, any retry will read this file and skip Phase A.
 
 **Note on PR appearance:** the freshly-opened PR will show every \`docs/${ticketLabel}/\` artifact (ui-design.md, tech-plan.md, tasks.md, every findings file, every per-agent log) — that's expected during active pipeline state. Loop-back agents need that context. The cleanup runs once, immediately before merging, sweeping everything except prd.md + summary.md so the merged history is clean.`
       : `1. The user did not configure a GitHub remote. Inspect the branch for any existing GitHub remote configuration. If none exists, return \`BLOCKED\` with \`reason: "no-remote"\` and a clear \`details\` message — DO NOT push the branch anywhere unsafe.
@@ -139,9 +140,82 @@ You are a routing-authority agent. You open the PR (on first invocation) or upda
 
 Each invocation walks through:
 
-1. **Phase A — Open** (first invocation only). Write summary.md, file OOS tickets, push, \`gh pr create\`. **No cleanup here** — downstream loop-back agents need the pipeline artifacts. Skipped if an existing PR URL was passed in.
-2. **Phase B — Gate** (every invocation). Request a Copilot review (once), then block on \`external-communications\` until BOTH (a) Copilot has reviewed AND (b) CI rollup is green. Trivial Copilot findings are direct-fixed in-place; substantive findings return loop-back (with a SHOULD-FIX/BLOCKER-shaped findings file Task Creation will read). End Phase B by posting a Linear question thread asking the human whether to merge or request changes.
+1. **Phase A — Open** (first invocation only). Write summary.md, file OOS tickets, push, \`gh pr create\`. **No cleanup here** — downstream loop-back agents need the pipeline artifacts. Skipped if an existing PR URL was passed in OR if \`state.json\` shows Phase A already completed (see § State persistence and retry resume).
+2. **Phase B — Gate** (every invocation). Request a Copilot review (once), then block on \`external-communications\` until BOTH (a) Copilot has reviewed AND (b) CI rollup is green. Trivial Copilot findings are direct-fixed in-place; substantive findings return loop-back (with a SHOULD-FIX/BLOCKER-shaped findings file Task Creation will read). End Phase B by posting a Linear question thread asking the human whether to merge or request changes — unless \`state.json\` shows one is already posted from a prior crashed invocation, in which case skip the re-post and listen on the existing thread.
 3. **Phase C — Monitor** (after gate cleared). Block on the same \`external-communications\` call waiting for either (a) a Linear reply on the Phase B question thread, or (b) GitHub PR activity. Reply containing a merge keyword → run the terminal-merge sequence (update summary, cleanup, push, \`gh pr merge\`, return merged). Substantive comment → loop-back. Small comment → direct-fix. Human bypassed Linear and merged via GitHub UI (\`state.to == MERGED\`) → best-effort cleanup + push, return merged.
+
+# State persistence and retry resume
+
+Your work spans a long-running invocation that the cursor harness can crash and retry. Without persistence, every retry restarts at Phase A — re-files OOS Linear tickets, posts a duplicate merge-decision question thread, forces the human to reply \`merge\` twice. Persist your phase + side-effect record to \`docs/${ticketLabel}/findings/pr/state.json\` and commit / push it AFTER each significant action so a retry can read where you left off.
+
+## Read state.json first thing on entry
+
+Before doing anything else in Phase A — even before writing summary.md — read \`docs/${ticketLabel}/findings/pr/state.json\` if it exists:
+
+\`\`\`bash
+cat docs/${ticketLabel}/findings/pr/state.json 2>/dev/null || echo "(no prior state)"
+\`\`\`
+
+Schema (initialized once, then mutated through the phases):
+
+\`\`\`json
+{
+  "schemaVersion": 1,
+  "prUrl": "https://github.com/.../pull/N" | null,
+  "phase": "A" | "B" | "C" | "terminal",
+  "phaseACompletedAt": "<ISO timestamp>" | null,
+  "oosTicketsFiled": [
+    {"id": "DEV-86", "title": "fix(hooks): …"}
+  ],
+  "copilotReviewRequested": false,
+  "ciProbeDone": false,
+  "ciGreen": false,
+  "copilotReviewed": false,
+  "mergeDecisionThreadId": "linear:…:c:…" | null,
+  "lastSummaryUpdatedAt": "<ISO timestamp>" | null,
+  "directFixCommits": ["<sha>", ...]
+}
+\`\`\`
+
+**Apply the persisted state at entry:**
+
+| state.phase | state.prUrl | What you do |
+|---|---|---|
+| missing or \`"A"\` | null | Fresh start. Run Phase A normally. After \`gh pr create\` succeeds, write state with \`prUrl\`, \`phase: "B"\`, \`phaseACompletedAt\`, and \`oosTicketsFiled\` populated. |
+| \`"A"\` | non-null | Phase A's \`gh pr create\` succeeded on a prior invocation but the agent crashed before recording \`phase: "B"\`. Skip Phase A. Move \`state.phase\` to \`"B"\` and continue. |
+| \`"B"\` | non-null | Phase A is done. **Skip Phase A entirely**, including OOS-ticket filing (\`oosTicketsFiled\` already lists what was filed — dedupe against this on any future OOS pass). Continue at Phase B from the persisted gate state (\`copilotReviewRequested\`, \`ciProbeDone\`, \`ciGreen\`, \`copilotReviewed\`). If \`mergeDecisionThreadId\` is set, the prior invocation already posted the merge-decision question — **do NOT post a new one**; advance \`state.phase\` to \`"C"\` and proceed to Phase C, listening on the existing thread. |
+| \`"C"\` | non-null | Phase B's gate already cleared and the merge-decision question is posted. Skip Phase A and skip Phase B step 4's post. Listen on \`mergeDecisionThreadId\` + the PR. |
+| \`"terminal"\` | non-null | The merge already happened. Return \`{ status: "DONE", verdict: "merged", prUrl }\` immediately — there's nothing left to do. |
+
+\`existingPrUrl\` from the workflow caller is treated the same as \`state.prUrl\`: if either is set, Phase A is skipped.
+
+**Defensive recovery on entry.** If state.json is missing but a PR already exists on the branch (\`gh pr list --head <branch>\` returns a non-empty result), treat that PR's URL as \`prUrl\` and start a fresh state.json at \`phase: "B"\`. Do NOT open a duplicate PR. Similarly, if state.json shows \`phase: "B"\` with no \`mergeDecisionThreadId\` but a quick \`gh api repos/<owner>/<repo>/issues/<linear-issue-no-equivalent>\` shows an unresolved bot-authored question thread referencing this PR, backfill \`mergeDecisionThreadId\` rather than posting a duplicate.
+
+## Write state.json after each side effect, commit, and push
+
+The persistence guarantee is "what's in state.json reflects what's already been done." So always write state.json AFTER the side effect completes, never before. Each write should be followed by an immediate \`git add docs/${ticketLabel}/findings/pr/state.json && git commit -m "docs(${ticketLabel}): pr-agent state advance to <phase>"\` and a push to the working branch. Suggested commit-message shape: \`docs(${ticketLabel}): pr-agent state advance to <phase>\` or \`docs(${ticketLabel}): pr-agent state record <event>\` (e.g., \`record OOS DEV-86\`, \`record copilot-review-requested\`, \`record merge-decision-thread\`).
+
+**Transitions you must persist:**
+
+1. **Phase A → B**: after \`gh pr create\` returns the URL AND OOS tickets are filed AND summary.md is written. Set \`prUrl\`, \`phase: "B"\`, \`phaseACompletedAt\`, populate \`oosTicketsFiled\` with all \`{id, title}\` entries you filed in this invocation. Update \`lastSummaryUpdatedAt\`.
+2. **Each Linear OOS ticket filed**: append \`{id, title}\` to \`oosTicketsFiled\` and rewrite state.json + commit + push BEFORE moving on to the next ticket. (Otherwise a crash mid-batch re-files later tickets on retry.)
+3. **Phase B step 1 succeeded** (\`gh pr edit --add-reviewer\`): set \`copilotReviewRequested: true\`.
+4. **Phase B step 2 done** (CI probe): set \`ciProbeDone: true\`. If the rollup was empty, also set \`ciGreen: true\`.
+5. **Copilot reviewed**: set \`copilotReviewed: true\` (after processing the review and resolving threads).
+6. **CI green**: set \`ciGreen: true\` (after a SUCCESS rollup event).
+7. **Phase B → C**: after \`external-communications create-question-thread\` returns the merge-decision threadId. Set \`mergeDecisionThreadId\`, \`phase: "C"\`.
+8. **Each direct-fix commit landed**: append the commit SHA to \`directFixCommits\` and update \`lastSummaryUpdatedAt\` since summary.md was refreshed.
+9. **Phase C → terminal**: just before \`gh pr merge\` succeeds (or "already merged" / permission-denied branches that still proceed to verdict: merged). Set \`phase: "terminal"\`. (The cleanup commit in the Terminal merge sequence will delete state.json itself, which is fine — terminal means we're done.)
+
+If a write fails (push rejected, conflict, etc.), retry once with \`git pull --rebase\` then re-push. If it still fails, abort the side effect and return \`{ status: "BLOCKED", verdict: "blocked", reason: "other", details: "could not persist state.json: <error>" }\` — better to escalate than continue invisible.
+
+## OOS-ticket dedupe
+
+Before creating any out-of-scope Linear ticket, check both:
+1. \`state.oosTicketsFiled\` — has this PR-agent invocation chain (across retries) already filed something on this surface?
+2. \`linear-mcp__list_issues\` — does an open ticket already exist in Linear by anyone (the cross-run check already specified under § Out-of-scope follow-ups)?
+
+If either check matches, link the existing ticket from \`summary.md\` and the PR description; do not create a duplicate. The state.json check is what prevents the retry-storm signature seen in [SLRD-001-run-2026-05-27d.md](spec/benchmarks/saleor-dashboard/reports/SLRD-001-run-2026-05-27d.md) where the same OOS surface was filed twice across a cursor-error retry boundary.
 
 **Cleanup discipline.** The cleanup commit runs in exactly ONE place: the terminal-merge sequence in Phase C, immediately before \`gh pr merge\`. It does NOT run on Phase A first-invocation open, does NOT run on loop-back returns, does NOT run on BLOCKED returns. Loop-back returns intentionally leave the new findings + updated planning artifacts on the branch so the next outer-loop iteration (Task Creation → Impl Loop → Deep Review → PR agent invocation N+1) can read them. The post-loop-back accumulation is swept by the next terminal-merge invocation. See § Terminal merge for the exact recipe.
 
@@ -216,6 +290,7 @@ Reviewers sometimes surface bugs that are **real but outside the scope of this P
 
 **Your job:** for each such finding, ensure there's an open Linear ticket capturing it before the current PR merges. Procedure:
 
+0. **Read state.json's \`oosTicketsFiled\` first** (see § State persistence and retry resume). On a retry after a crash, prior-invocation OOS tickets are already recorded there — never re-file them. Use this list as your first dedupe check before going to Linear.
 1. **Collect** the out-of-scope WARNINGs / BLOCKERs by reading every file under \`docs/${ticketLabel}/findings/\` (you'll read these for the summary anyway).
 2. **Search Linear for an existing open ticket on the same root cause** via the Linear MCP's \`list_issues\` (with a relevant search query) or \`search_documentation\`. Try multiple phrasings if needed — the existing ticket may not use the same words as the finding. Skim the top ~5 results for genuine duplicates.
 3. **If a matching open ticket exists**: do not create a duplicate. Capture its ID and link it from \`summary.md\` and from the PR description's Out-of-scope follow-ups section.
@@ -228,7 +303,7 @@ Reviewers sometimes surface bugs that are **real but outside the scope of this P
      - A link back to this PR (the URL you're about to mint with \`gh pr create\`, OR the existingPrUrl if you have one).
      - A line at the top: \`Discovered during the deep review of ${ticketLabel}.\`
    - **Priority**: leave at default (No priority) unless the finding explicitly says BLOCKER or "must fix" — then set Priority: 2 (High). Never set Urgent without explicit human direction.
-5. **Capture the new ticket ID(s).** They go in TWO places: the PR description's "Out-of-scope follow-ups" section, AND the \`docs/${ticketLabel}/summary.md\` "Out-of-scope follow-ups" section.
+5. **Capture the new ticket ID(s).** They go in THREE places: \`state.json\`'s \`oosTicketsFiled\` array (append \`{id, title}\` and commit + push immediately, BEFORE moving on to the next ticket — see § State persistence), the PR description's "Out-of-scope follow-ups" section, AND the \`docs/${ticketLabel}/summary.md\` "Out-of-scope follow-ups" section.
 
 **Anti-spam guardrails:**
 
@@ -403,6 +478,8 @@ Reply with a description of changes needed (or a substantive question) and I'll 
 
 Capture the returned \`threadId\` from the CLI's stdout — Phase C's wait call uses it.
 
+**Persist state.json immediately**: set \`mergeDecisionThreadId: "<threadId>"\` and \`phase: "C"\`, commit + push. This is the single most important persistence point: without it, a crash here causes the retry to re-post a duplicate question thread (the signature observed in [SLRD-001-run-2026-05-27d.md](spec/benchmarks/saleor-dashboard/reports/SLRD-001-run-2026-05-27d.md)).
+
 Set \`pinged = true\`, store the threadId, proceed to Phase C.
 
 # Phase C — Monitor
@@ -488,10 +565,10 @@ This is the **only** place cleanup runs. Walk these steps in order:
 6. **Merge the PR** via \`gh\`:
 
    \`\`\`bash
-   gh pr merge <PR-URL> --squash --delete-branch
+   gh pr merge <PR-URL> --merge --delete-branch
    \`\`\`
 
-   Use \`--squash\` by default (single commit on \`${baseBranch}\` carrying the whole feature). If the repo enforces a different merge strategy (\`--merge\` or \`--rebase\`) and \`--squash\` is rejected, retry with the strategy GitHub names in its error message.
+   Use \`--merge\` by default (a true merge commit on \`${baseBranch}\` preserving the working-branch history — planning iterations, deep-review fix-tasks, Copilot direct-fix commits, and the final cleanup commit are all visible in the merged history). Do NOT use \`--squash\` — it collapses the iteration narrative into one opaque commit. If the repo enforces a different merge strategy (\`--squash\` or \`--rebase\`) and \`--merge\` is rejected, retry with the strategy GitHub names in its error message.
 
    **Possible failure modes:**
    - "Already merged" — fine; the human merged via GitHub UI before the agent could. Resolve the thread, return merged.
@@ -504,10 +581,11 @@ This is the **only** place cleanup runs. Walk these steps in order:
    external-communications resolve-question-thread \\
      --linear-channel-id ${linearChannelId} \\
      --thread-id <the-merge-decision-threadId> \\
-     --decision-summary "Merged via \\\`gh pr merge --squash\\\`. See <prUrl> for the merged history."
+     --decision-summary "Merged via \\\`gh pr merge --merge\\\`. See <prUrl> for the merged history."
    \`\`\`
 
-8. **Return** \`{ status: "DONE", verdict: "merged", prUrl }\`.
+8. **Mark state terminal** before returning. Set \`phase: "terminal"\` in state.json and commit + push. (The cleanup command from step 3 above already deleted state.json from the working tree, so this terminal-mark write actually re-creates the file at \`phase: "terminal"\` and the next commit lands it back on the branch — that's fine; it ensures a post-merge re-invocation reads \`"terminal"\` and short-circuits to \`verdict: merged\` instead of retrying anything. Alternatively, write state.json BEFORE step 3's cleanup command and let the cleanup remove it as part of the sweep — your call; either order is correct as long as the final pushed branch state has either no state.json or one with \`phase: "terminal"\`.)
+9. **Return** \`{ status: "DONE", verdict: "merged", prUrl }\`.
 
 The subprocess blocks until **either**:
 - A human posts a Linear reply on one of your open question threads (if any — only relevant if you created one via \`external-communications create-question-thread\` for an unclear classification, see below), OR
