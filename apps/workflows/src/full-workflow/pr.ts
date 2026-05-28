@@ -552,7 +552,11 @@ Phase C does NOT re-request Copilot review. If a fix landed and CI re-ran:
 
 # Terminal merge sequence (the agent-initiated merge)
 
-This is the **only** place cleanup runs. Walk these steps in order:
+This is the **only** place cleanup runs. Walk these steps in order.
+
+**Important — agentExecutionLog exemption for this invocation.** The shared "Agent execution log" instruction at the bottom of this prompt says every agentRun writes a log file at \`logs/<seq>-<agent-name>.md\` on completion. **For an invocation that runs the Terminal merge sequence, skip that step entirely.** Do NOT write \`docs/${ticketLabel}/logs/<seq>-step-9-pr-invocation-${invocationIndex}.md\`. The merged-PR history (the cleanup commit + summary.md + the merge commit itself) is the audit trail for this invocation — a log file written AFTER cleanup would land on the branch after the find-delete sweep and end up in the merged tree, defeating the "merged PR contains only prd.md + summary.md" guarantee. This is the ONE exception to the agentExecutionLogRules instruction; it applies only to invocations that reach step 6 (`gh pr merge`) below. All other PR-agent invocations (Phase A first-open, Phase B loop-back returns, Phase C direct-fixes, BLOCKED returns) DO write their log per the standard rule.
+
+Walk these steps in order:
 
 1. **Read the current state.** Re-read every artifact under \`docs/${ticketLabel}/\` (the read-list above). Pull the final post-loop-back deep-review verdicts, OOS tickets, and any WARNINGs that landed during the active cycles.
 2. **Update \`docs/${ticketLabel}/summary.md\`** with the final state. This is the LAST write to summary.md before merge — it appears verbatim in the merged-PR history.
