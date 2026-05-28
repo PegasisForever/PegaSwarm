@@ -67,45 +67,78 @@ The Linear workspace webhook URL has to match the active ngrok URL or the `@pega
 
 ## 5. Create the Linear ticket and trigger
 
-- The ticket-file body (everything below frontmatter + H1) becomes the issue description; the H1 is the title.
-- **`@pegaswarm` in the description does NOT trigger anything.** Only mentions in a *comment* match (see the bot's regex in [apps/backend/src/linear/bot.ts](../../apps/backend/src/linear/bot.ts)). After creating the issue, post a separate comment.
-- **Reset the GitHub state to `target_commit_sha` before triggering** (every re-trigger, every fresh trigger). Two surfaces need resetting, because the pipeline reads from one and the PR agent pushes to the other:
-  - **Fork `main`** — `createGitDaemonRepoStep` clones `PROJECT_GITHUB_URL` and the pipeline initializes its working branch from whatever `HEAD` of the default branch is. If a prior benchmark run's PR was merged into the fork's `main`, the new run starts from the merged-feature state and the Planning agent will correctly conclude "this feature is already shipped, emit verification tasks only." Discovered in [SLRD-001-run-2026-05-27d.md](saleor-dashboard/reports/SLRD-001-run-2026-05-27d.md) — fork `main` was at `6005618c` (post-DEV-78 merge) instead of `45b5cef` (target SHA), and the PRD literally said "Implementation status: Already shipped." Working-branch force-pushes have NO effect on this — git-daemon only fetches the default branch.
-  - **Fork working branch (`<Linear gitBranchName>`)** — persists across runs and across pre-existing PRs; without a reset it carries stale content (prior planning prototypes, prior agent commits, anything merged from a prior PR cycle) that flows back into this run via the PR agent's push. Root cause of the leakage diagnosed in [SLRD-001-run-2026-05-27c.md](saleor-dashboard/reports/SLRD-001-run-2026-05-27c.md).
+Walk steps 1 → 5 in order on every benchmark trigger (fresh or re-trigger). Steps 2 + 3 are the **pipeline reads from one GitHub surface and writes to another** preflight — skipping either silently produces wrong-state runs (see § 12 entries on cross-run state leakage and git-daemon refresh auth). Don't paraphrase the commands; copy them verbatim, substitute the placeholders, run as-is.
 
-  ```bash
-  TARGET_SHA="<target_commit_sha from ticket frontmatter>"
-  REPO="<org>/<fork>"  # e.g. PegasisForever/saleor-dashboard
-  GIT_BRANCH="<gitBranchName from Linear, as the bot sees it>"
-  # 1. Reset fork main first (this is the load-bearing one)
-  gh api repos/${REPO}/git/refs/heads/main -X PATCH -f sha=${TARGET_SHA} -F force=true
-  # 2. Reset the working branch (PR-agent push protection)
-  gh api repos/${REPO}/git/refs/heads/${GIT_BRANCH} -X PATCH -f sha=${TARGET_SHA} -F force=true \
-    || gh api repos/${REPO}/git/refs -X POST -f ref=refs/heads/${GIT_BRANCH} -f sha=${TARGET_SHA}
-  # 3. Verify both
-  gh api repos/${REPO}/branches/main --jq '.commit.sha'
-  gh api repos/${REPO}/branches/${GIT_BRANCH} --jq '.commit.sha'  # both should equal TARGET_SHA
-  ```
-  Remember: Linear's `gitBranchName` is per-user, so the value you see via Linear MCP under your own identity may differ from what the backend sees as the `@pegaswarm` bot. The branch on GitHub will be the bot's view (see § 12 entry on per-user `gitBranchName`); discover it from `backend.log` after a prior trigger if you're unsure.
-- **Refresh git-daemon's cached repo if any prior run touched it.** git-daemon stores one `.git` per `github_url` (UUIDv5-keyed) under `/repos/<UUID>.git` in the container and is supposed to refresh `main` via `refresh_repo` on every `POST /repos`. As of 2026-05-27d that refresh fails with `remote: invalid credentials` (the `http.extraheader` auth path in [PegasisForever/git-daemon](https://github.com/PegasisForever/git-daemon) is broken on existing repos; fresh clones work because they use a different code path). Until that's fixed, after force-pushing fork `main`, manually delete the cached repo so the next `createGitDaemonRepoStep` does a fresh clone:
-  ```bash
-  # Find the cached repo (UUIDv5 of "PROJECT_GITHUB_URL", deterministic across runs)
-  docker exec pegaswarm-git-daemon-1 sh -c 'ls /repos/ | head'
-  # Identify the one for your project (compare against `gh api repos/...` head_sha after a refresh attempt)
-  curl -s -X POST http://git-daemon:28741/repos -H "Content-Type: application/json" \
-    -d '{"github_url": "<org>/<fork>"}' | python3 -m json.tool
-  # If head_sha is stale (refresh silently failed), delete and re-create
-  docker exec pegaswarm-git-daemon-1 rm -rf /repos/<UUID>.git
-  curl -s -X POST http://git-daemon:28741/repos -H "Content-Type: application/json" \
-    -d '{"github_url": "<org>/<fork>"}' | python3 -m json.tool  # head_sha should now match fork main
-  ```
-  Without this, `createGitDaemonRepoStep` returns the cached `head_sha` (the old fork main) and the pipeline runs against pre-reset state.
-- **Move tear-down tickets back to Backlog (not Canceled) so they stay re-triggerable.** Useful for benchmark iteration even though cross-run caching isn't currently effective — see next bullet for the cache caveat.
-- **The agentRun cache currently only helps within a single workflow run, not across re-triggers.** The cache key in [`apps/backend/src/agent/agent-run-cache.ts:39-45`](../../apps/backend/src/agent/agent-run-cache.ts#L39-L45) includes `repoId` (random UUID per `createGitDaemonRepoStep` call) and `initBranch` (random UUID per prior step's output branch), both of which differ across re-triggers of the same ticket. The result: a re-trigger of an identical-body ticket still pays full price for every step. The cache hits within a workflow run only when an agent run is retried (e.g. the classifier-removal retry path on a transient ECONNREFUSED). Confirmed empty cache on the [SLRD-001-run-2026-05-27c.md](saleor-dashboard/reports/SLRD-001-run-2026-05-27c.md) re-trigger of DEV-78 — no `[agent] cache hit` log line. Fix candidate: drop `repoId` and `initBranch` from `executionInputsFromRequest`; `repoHeadSha` already captures content identity in the key.
+### Step 1 — Create the issue, capture identifiers
 
-Within ~10 s you should see `new message linear:...` and `[agent] starting run` in `backend.log`. If not within ~30 s, ngrok isn't reaching backend — confirm with the user.
+Create the Linear issue from the ticket file (body = everything below frontmatter + H1; H1 = title). **`@pegaswarm` in the description does NOT trigger anything** — only mentions in a *comment* match the bot's regex in [apps/backend/src/linear/bot.ts](../../apps/backend/src/linear/bot.ts). Don't post the comment yet — preflight first.
+
+Capture three values for the rest of the steps:
+
+```bash
+TARGET_SHA="<target_commit_sha from ticket frontmatter>"  # e.g. 45b5cef8f4ddd1d99d7a2a497bb055d6bb3f2634
+REPO="<org>/<fork>"                                       # e.g. PegasisForever/saleor-dashboard (= PROJECT_GITHUB_URL value)
+GIT_BRANCH="pegaswarm/<dev-NN>-<slug>"                    # the BOT'S view of Linear's gitBranchName — see § 12 entry on per-user gitBranchName; for fresh tickets the bot uses `pegaswarm/...`, NOT `pega/...`
+```
+
+### Step 2 — Reset BOTH GitHub surfaces to `target_commit_sha`
+
+Two surfaces leak. Reset both, every time, no exceptions:
+
+- **Fork `main`** — load-bearing; the pipeline reads it. `createGitDaemonRepoStep` clones `PROJECT_GITHUB_URL` and initializes the working branch from `main`'s `HEAD`. If a prior PR merged into fork `main`, the Planning agent will conclude "Implementation status: Already shipped" and emit verification-only tasks. (Discovered 27d.)
+- **Fork working branch** (`${GIT_BRANCH}`) — the PR agent pushes here at the end. If stale content sits on it from a prior cycle, that content gets shipped on top of the agent's new commits. (Discovered 27c.)
+
+```bash
+# Reset fork main (the surface the pipeline reads)
+gh api repos/${REPO}/git/refs/heads/main -X PATCH -f sha=${TARGET_SHA} -F force=true
+# Reset the working branch (the surface the PR agent pushes to)
+gh api repos/${REPO}/git/refs/heads/${GIT_BRANCH} -X PATCH -f sha=${TARGET_SHA} -F force=true \
+  || gh api repos/${REPO}/git/refs -X POST -f ref=refs/heads/${GIT_BRANCH} -f sha=${TARGET_SHA}
+# Verify — both must equal ${TARGET_SHA}
+gh api repos/${REPO}/branches/main --jq '.commit.sha'
+gh api repos/${REPO}/branches/${GIT_BRANCH} --jq '.commit.sha'
+```
+
+If verify shows anything other than `TARGET_SHA` on either surface, stop — re-run the reset, don't proceed.
+
+### Step 3 — Refresh git-daemon's cached repo
+
+git-daemon caches a `.git` per `github_url` (UUIDv5-keyed) under `/repos/<UUID>.git`. Its `refresh_repo` path **silently fails with `invalid credentials`** for existing repos (see § 12) and serves stale `head_sha`. Delete the cached repo so the next `createGitDaemonRepoStep` does a fresh clone:
+
+```bash
+# 1. Ask the management API; the returned head_sha reveals whether the cache is stale
+curl -s -X POST http://git-daemon:28741/repos -H "Content-Type: application/json" \
+  -d "{\"github_url\": \"${REPO}\"}" | python3 -m json.tool
+# 2. If head_sha != ${TARGET_SHA}, delete the cached repo by its repo_id from step 1
+docker exec pegaswarm-git-daemon-1 rm -rf /repos/<repo_id-from-step-1>.git
+# 3. Re-create — fresh clone path works (different code path from refresh)
+curl -s -X POST http://git-daemon:28741/repos -H "Content-Type: application/json" \
+  -d "{\"github_url\": \"${REPO}\"}" | python3 -m json.tool
+# head_sha must now equal ${TARGET_SHA}
+```
+
+If step 3's final `head_sha` still doesn't match, stop — investigate before triggering. Common causes: fork `main` got reset back to the merged state by an automated process between Step 2 and Step 3 (unlikely but possible), or the rm targeted the wrong UUID.
+
+### Step 4 — Post the `@pegaswarm` trigger comment
+
+Now post the trigger comment on the issue (e.g. `@pegaswarm please implement this`). Within ~10 s you should see `new message linear:…` and `[agent] starting run` in `backend.log`. If not within ~30 s, ngrok isn't reaching backend — confirm with the user.
 
 **Old failed runs cannot be retried.** A run that errored (`[agent] run failed`, `[Workflow] Error while running workflow`) has no resume path — post a fresh `@pegaswarm` comment to start a new run.
+
+### Step 5 — Operational notes
+
+- **Move tear-down tickets back to Backlog (not Canceled)** so they stay re-triggerable. Useful for benchmark iteration even though cross-run caching isn't currently effective — see next bullet.
+- **The agentRun cache currently only helps within a single workflow run, not across re-triggers.** The cache key in [`apps/backend/src/agent/agent-run-cache.ts:39-45`](../../apps/backend/src/agent/agent-run-cache.ts#L39-L45) includes `repoId` (random UUID per `createGitDaemonRepoStep` call) and `initBranch` (random UUID per prior step's output branch), both of which differ across re-triggers of the same ticket. A re-trigger of an identical-body ticket still pays full price for every step. Cache hits within a workflow run only when an agent run is retried (e.g. classifier-removal on a transient `ECONNREFUSED`). Fix candidate: drop `repoId` and `initBranch` from `executionInputsFromRequest`; `repoHeadSha` already captures content identity.
+
+### Failure signatures that mean Step 2 or Step 3 was skipped
+
+Watch for these during the run — they're confirmation that the preflight didn't take effect:
+
+- The PRD's first H2 says **"Implementation status: Already shipped"** → Step 2 (fork main reset) was skipped, OR Step 3 (git-daemon refresh) was skipped and the daemon served the pre-reset cached SHA.
+- Deep-review reviewers cite code paths the working branch never touched (e.g. `getShareableOrderUrl` when the agent's diff uses `window.location.href`) → same root cause.
+- Copilot flags duplicate / pre-existing files in the PR that don't appear in the deep-reviewer input diff → Step 2's working-branch reset was skipped.
+
+If any of these fire, stop the run via § 11's standing authorization, redo § 5 steps 2 + 3, then re-trigger.
 
 ---
 
