@@ -130,6 +130,44 @@ No neutral \`INFO\` classification — every finding is one of those three. A ze
 2. *Could a Task agent fix this with a localized source-code change, no planning re-think?* → SHOULD-FIX.
 3. *Would a future reader of the PR find this worth knowing but not worth re-opening the PR over?* → WARNING.
 
+## Trigger and Impact fields — calibration
+
+The \`Trigger\` and \`Impact\` lines are mandatory on every finding regardless of tier. They exist so the Router (post-deep-review) can independently judge whether each SHOULD-FIX / WARNING is worth fixing in this PR, deferring as an out-of-scope follow-up, or dropping. **Vague trigger language is the failure mode** — the Router treats unreproducible findings as DROP candidates, so write the trigger sharply or it gets discarded.
+
+**Trigger calibration** (what makes a trigger "real"):
+- Describe concrete user actions or system state, not abstract conditions. *"User clicks the copy button twice in succession within ~300 ms"* is real; *"a race condition where the second write resolves before the first"* is not (that's a description, not a trigger).
+- Timing in absolute terms with realistic human / network anchors. A mouse double-click is typically 100-500 ms apart; keyboard Tab+Enter cycles min ~50 ms; a network round-trip is 10-500 ms; \`navigator.clipboard.writeText\` typically resolves in <10 ms locally. If your trigger requires two events to happen in <10 ms and both come from human input, the trigger is essentially unreachable — file as WARNING or skip entirely.
+- Required preconditions explicitly stated: viewport size, browser/OS, feature flags, data shape (e.g. "order ID is a base64 string containing \`=\`"), connectivity.
+- If you can't write a deterministic test that triggers the bug, the trigger probably doesn't exist as written — re-classify or drop.
+
+**Impact calibration** (what makes an impact "observable"):
+- Describe what the user sees or what the system records. *"User sees the wrong order URL in their clipboard when they paste"*, *"page shifts 200 px after data loads"*, *"the submit button stays disabled after a failed retry"* — all observable.
+- *"State desync between hook and UI"*, *"memory not freed"*, *"event listener leaks"* — internal-state language; only an Impact if you can connect it to a user-observable effect (e.g. memory leak → eventually OOM → tab crashes after 30 min of use).
+- "Cosmetic", "potential", "could theoretically" are red flags — if the impact is cosmetic or theoretical, that's a signal the finding might be WARNING-tier or DROP-able, and the Router will use that signal.
+- Quantify when possible: how much of the page shifts, how many milliseconds the flicker lasts, how much memory leaks per click. Numbers beat adjectives.
+
+**Worked examples** (BLOCKER, SHOULD-FIX, WARNING, and a finding that should be re-classified):
+
+    F-001 [BLOCKER] Crash on render when order.id is undefined
+    - Trigger: Navigating to the order details URL for an order whose query returns null (deleted order, permission-denied order, or stale link). Network round-trip latency 100-500 ms — page renders with order=undefined while the query is in flight.
+    - Impact: Page shows React error boundary "Cannot read property 'id' of undefined" instead of the order details. User cannot view the page; must reload twice to see the proper "not found" state.
+
+    F-002 [SHOULD-FIX] Re-click within 2 s feedback window flickers the check icon
+    - Trigger: User clicks the copy button, then clicks it again within ~2000 ms (before the copied-feedback timer expires). Realistic for a frustrated double-click or a confirm-the-copy-took action.
+    - Impact: Check icon briefly toggles off then on, looks broken. User may think the second click failed and click a third time. No data is lost — the clipboard always contains the latest copy.
+
+    F-003 [WARNING] Useless useCallback wrapper on onCopy
+    - Trigger: Always present in the component tree once the button renders.
+    - Impact: One unnecessary function allocation per render; no observable user effect.
+
+    F-XXX [SHOULD-FIX → should be WARNING or DROP] Out-of-order writeText resolutions can copy wrong bytes
+    - Trigger: Two writeText calls fire within <10 ms of each other and resolve out of order.
+    - Impact: System clipboard ends up with the older write's bytes.
+
+*(why F-XXX is over-classified: the <10 ms window is faster than human input timing on the same button. The only way to reach it is automated clicks or pathological browser-extension behaviour. The finding is real but the trigger is not human-reachable; either WARN about it for the architect notes or DROP it.)*
+
+The Router will reject Trigger / Impact lines that don't follow these rules — find the trigger sharply or the finding gets discarded downstream.
+
 Prototype-loop reviewers (Consistency at step 2, UI Reviewer at step 3) use only BLOCKER and WARNING — there is no SHOULD-FIX tier in the prototype loop because the prototype loop's only loop-back target is Planning, which already takes "fix this design gap" tasks. SHOULD-FIX is structurally a deep-review concept (the Router's only non-Planning loop-back jumpTo is \`task-creation\`, which is what SHOULD-FIX needs).
 
 Other rules:

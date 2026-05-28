@@ -43,17 +43,26 @@ jumpTo: <step name, only when relevant>
 ### F-001 [BLOCKER] <short title>
 - Location: <file path / component / section reference>
 - Description: <what the problem is>
+- Trigger: <concrete user actions or system state that reproduce the bug. Sequence of clicks/taps/key presses; timing in absolute terms (e.g., "user double-taps within ~200 ms" — NOT "rapid re-click"); environmental preconditions (network state, viewport, etc.). Must be reproducible by a human or a deterministic test.>
+- Impact: <one sentence describing what the user observes when the bug fires — wrong outcome, silent failure, data loss, cosmetic flicker. Observable behaviour, not internal state.>
 - Evidence: <quoted code, screenshot path, test output, etc.>
 - Suggested fix: <what to change>
 
 ### F-002 [SHOULD-FIX] <short title>
 - Location: <file path / component / section reference>
 - Description: <what the problem is>
+- Trigger: <see BLOCKER above — same rules>
+- Impact: <see BLOCKER above — same rules>
 - Evidence: <quoted code, etc.>
 - Suggested fix: <what to change — must be a concrete source-local change a Task agent can apply without re-planning>
 
 ### F-003 [WARNING] <short title>
-...
+- Location: <…>
+- Description: <…>
+- Trigger: <…>
+- Impact: <…>
+- Evidence: <…>
+- Suggested fix: <…>
 
 ## Justification (only if zero findings)
 <why a clean review is correct in this case>

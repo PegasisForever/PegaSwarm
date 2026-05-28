@@ -291,7 +291,11 @@ Reviewers sometimes surface bugs that are **real but outside the scope of this P
 **Your job:** for each such finding, ensure there's an open Linear ticket capturing it before the current PR merges. Procedure:
 
 0. **Read state.json's \`oosTicketsFiled\` first** (see § State persistence and retry resume). On a retry after a crash, prior-invocation OOS tickets are already recorded there — never re-file them. Use this list as your first dedupe check before going to Linear.
-1. **Collect** the out-of-scope WARNINGs / BLOCKERs by reading every file under \`docs/${ticketLabel}/findings/\` (you'll read these for the summary anyway).
+1. **Collect** the candidate findings from two sources:
+   - **Deep-review Router DEFER rows.** Read every \`docs/${ticketLabel}/findings/deep-review/pass-*/router.md\`'s \`## Disposition per finding\` table. Every row with disposition \`DEFER\` is an explicit "file as OOS" decision the Router already made — these are the highest-confidence OOS candidates. Use the row's \`Finding\` cell to look up the original finding's full Trigger / Impact / Suggested fix from the per-angle findings file, then file as OOS per steps 2–5 below.
+   - **Pre-existing-bug phrases** (legacy detection — still useful). Walk every file under \`docs/${ticketLabel}/findings/\` and surface findings whose Description or Suggested fix contains the phrases listed above ("pre-existing", "shared hook", "out of scope for this ticket", etc.). These are typically also DEFERred by the Router; the Linear dedupe in step 2 catches the overlap.
+
+   Combine both sources, dedupe by file:line (same finding flagged via two paths → one OOS ticket, not two).
 2. **Search Linear for an existing open ticket on the same root cause** via the Linear MCP's \`list_issues\` (with a relevant search query) or \`search_documentation\`. Try multiple phrasings if needed — the existing ticket may not use the same words as the finding. Skim the top ~5 results for genuine duplicates.
 3. **If a matching open ticket exists**: do not create a duplicate. Capture its ID and link it from \`summary.md\` and from the PR description's Out-of-scope follow-ups section.
 4. **If no matching open ticket exists**: create one via Linear MCP \`save_issue\`:

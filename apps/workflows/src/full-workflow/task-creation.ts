@@ -88,22 +88,22 @@ ${FILES.tasks.template.replaceAll("<ticket>", ticketLabel).trimEnd()}
 
 # Deep-review SHOULD-FIX fix-tasks + PR-agent loop-back fix-tasks (when looping back on findings)
 
-If you are looping back on findings-driven verdict (either from Step 8 Router Mode A Deep, or from Step 9 PR agent's Phase B / Phase C loop-back), your job in this run is to translate each finding into a concrete fix-task that the next implementation-loop iteration will pick up. **Both pathways use the same findings-file schema; treat them symmetrically.**
+If you are looping back on findings-driven verdict (either from Step 8 Router Mode A Deep, or from Step 9 PR agent's Phase B / Phase C loop-back), your job in this run is to translate each **actionable** finding into a concrete fix-task that the next implementation-loop iteration will pick up. **Both pathways use the same findings-file schema; treat them symmetrically.**
 
-Sources to read (in order):
+**Source of truth for which findings are actionable:**
 
-1. \`docs/${ticketLabel}/findings/deep-review/pass-*/\` — highest-numbered pass-* directory. Includes per-angle / per-area findings + the router report. SHOULD-FIX findings here come from the deep-review reviewers; BLOCKER findings would have already routed via the BLOCKER path.
-2. \`docs/${ticketLabel}/findings/pr/loop-back-*.md\` — latest by timestamp. Written by the PR agent when Copilot's review or a human's comment triggered a loop-back. Contains BLOCKER / SHOULD-FIX / WARNING entries in the same standard schema.
+1. **Deep-review pathway** — read the \`## Disposition per finding\` table in \`docs/${ticketLabel}/findings/deep-review/pass-*/router.md\` (highest-numbered pass-* directory). The Router has already classified every SHOULD-FIX and WARNING into one of \`FIX\`, \`DEFER\`, \`DROP\`, or \`PROMOTE-TO-FIX\`. **Only generate fix-tasks for rows whose disposition is \`FIX\` or \`PROMOTE-TO-FIX\`.** Skip \`DEFER\` and \`DROP\` rows entirely — \`DEFER\` becomes an OOS Linear ticket at PR-open time (PR agent's job), \`DROP\` is intentionally not surfaced. BLOCKERs are NOT in the disposition table; they're auto-FIX without judgment — read each BLOCKER directly from the per-angle findings file and generate a fix-task for each.
+2. **PR-agent loop-back pathway** — read \`docs/${ticketLabel}/findings/pr/loop-back-*.md\` (latest by timestamp). PR-agent loop-back findings are NOT routed through a disposition table; they go through Copilot / human classification at write time. Treat every BLOCKER and SHOULD-FIX entry in these files as actionable (i.e. equivalent to \`FIX\`). WARNING entries from PR-agent loop-back are not actionable (they appear in summary.md only, no fix-task).
 
-You may see findings from BOTH sources at once (a PR loop-back can co-occur with prior unresolved deep-review SHOULD-FIX). Process them as one combined set — each becomes one or more fix-tasks per the sizing rule below.
+You may see findings from BOTH pathways at once (a PR loop-back can co-occur with prior unresolved deep-review SHOULD-FIX in the router disposition table). Process them as one combined set — each actionable entry becomes one or more fix-tasks per the sizing rule below.
 
-**Signal that this rule applies:** at least one of the source files above contains a BLOCKER or SHOULD-FIX finding. WARNING-only findings are noted in summary.md but don't generate fix-tasks.
+**Signal that this rule applies:** at least one source contains an actionable entry — i.e. the latest \`router.md\`'s disposition table has a row with \`FIX\` or \`PROMOTE-TO-FIX\`, OR the latest \`loop-back-*.md\` has a BLOCKER or SHOULD-FIX.
 
-In the rest of this section, "the finding source" refers to either of those two paths.
+In the rest of this section, "the finding source" refers to one of those two paths and "actionable finding" means: a deep-review BLOCKER, a disposition-table FIX or PROMOTE-TO-FIX row, OR a PR-loop-back BLOCKER / SHOULD-FIX.
 
 Procedure:
 
-1. **Enumerate the SHOULD-FIX findings** across every angle / cross-cutting findings file in the latest pass directory. Each finding has a stable ID (\`F-NNN\`) per-file; combine with the angle/area filename to make a globally-unique reference like \`correctness/correctness-orders-feature/F-001\`.
+1. **Enumerate the actionable findings.** For the deep-review pathway: walk the disposition table rows; for each \`FIX\` / \`PROMOTE-TO-FIX\` row, follow the \`Finding\` cell (e.g., \`correctness/F-001\`) back to the per-angle findings file (\`correctness-<area>.md\` in the same pass directory) and read the full BLOCKER/SHOULD-FIX/WARNING entry there — that's the source-of-truth Description / Trigger / Impact / Evidence / Suggested fix the task description must cite verbatim. Also enumerate every BLOCKER across the per-angle files directly (BLOCKERs aren't in the disposition table). For the PR-loop-back pathway: walk the actionable entries in the loop-back file. Globally-unique reference shape: \`<angle>/F-NNN\` (deep-review) or \`pr-loop-back-<isoTs>/F-NNN\` (PR-agent).
 2. **Group findings into fix-tasks using the same sizing rule that applies elsewhere in this prompt** (target ~2 hours of senior engineer work per task; combine adjacent micro-edits). Concretely:
    - **Default: combine.** Multiple SHOULD-FIX findings that share a file, share a module / folder, share an edit type (e.g., several missing \`encodeURIComponent\` calls in one URL-helpers module), or naturally read together → ONE fix-task. The single Task agent reads them all, makes the edits in one read-edit-test cycle, commits once.
    - **Split** when findings touch genuinely separate domains (e.g., one in \`src/orders/\`, one in \`src/catalog/\` with no shared code path) so independent fix-tasks can dispatch in parallel — same logic as splitting a "frontend / backend / infra" boundary in normal planning.
@@ -113,7 +113,7 @@ Procedure:
    - **ID**: hash-based per the normal ID scheme — do NOT re-use a finding ID; the task ID is independent.
    - **Priority**: \`high\`.
    - **Blocked by**: empty within the SHOULD-FIX batch (let the impl-loop's parallel-batch dispatch handle them; SHOULD-FIX fix-tasks do NOT block each other). EXCEPTION: a \`T-merge-*\` task takes precedence — if one exists, all SHOULD-FIX fix-tasks gain it as \`Blocked by\`.
-   - **Discovered from**: \`deep-review pass-NNN\` for deep-review-sourced findings, OR \`pr-loop-back <isoTs>\` for PR-agent-sourced findings — when one task covers multiple findings, list every finding reference, e.g. \`deep-review pass-002 (correctness/orders/F-001, correctness/orders/F-003)\` or \`pr-loop-back 2026-05-27c-pr-2 (loop-back/F-001, loop-back/F-002)\`. Tasks may combine findings from both sources if they share a file / module.
+   - **Discovered from**: \`deep-review pass-NNN\` for deep-review-sourced findings (also note the disposition: e.g. \`deep-review pass-002 [FIX] correctness/F-001\` or \`deep-review pass-002 [PROMOTE-TO-FIX from WARNING] mobile-ux/F-002\`), OR \`pr-loop-back <isoTs>\` for PR-agent-sourced findings — when one task covers multiple findings, list every finding reference. Tasks may combine findings from both sources if they share a file / module.
    - **Description**: for each grouped finding, include
      - The finding's reference (\`<angle>/<area>/F-NNN\`).
      - The finding's \`Description\` field verbatim (no paraphrase).

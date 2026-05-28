@@ -277,16 +277,45 @@ ${fanInBlock ? `${fanInBlock}\n\n` : ""}` +
 **Order of operations.** Step 1 computes the mechanical aggregation verdict. **ALWAYS run step 2 (oscillation analysis) regardless of the verdict** — oscillation across passes is exactly the case where prior-pass context changes the right routing decision.
 
 1. **Routing decision.**
-   - **Aggregation rule (hard, three-tier).**
-     - Any \`BLOCKER\` finding forces \`verdict: loop-back\`. Pick \`jumpTo\` per the root-cause heuristics below.
-     - Otherwise, any \`SHOULD-FIX\` finding forces \`verdict: loop-back\` with \`jumpTo: "task-creation"\`. (SHOULD-FIX is by definition a source-local fix that doesn't require planning rework — the impl loop creates fix-tasks and addresses them before the next deep-review pass.)
-     - Only \`WARNING\`-only (or zero-finding) reviews across all pass-${String(pass).padStart(3, "0")} files allow \`verdict: proceed\`.
 
-     The rule is mechanical — count BLOCKER and SHOULD-FIX markers across every findings file in the pass directory; no judgment about which findings to "honor". The reviewers' tier classification IS the routing signal.
-   - **\`jumpTo\` candidates when looping back on BLOCKER:**
-     - \`planning\` — root cause is in prd / ui-design / tech-plan (intent, scope, UX, architecture, or API). The Planning agent re-runs and revises whichever of its three artifacts is at fault.
-     - \`task-creation\` — task list miscoped or decomposition wrong. **Also use this for BLOCKERs whose root cause is in the implementation** — the task list needs to gain a fix-task that addresses the finding (the implementation loop at steps 6a/6b then picks up that task).
-   - **\`jumpTo\` when looping back on SHOULD-FIX-only:** always \`task-creation\`. SHOULD-FIX by definition has a localized source fix — never a planning-layer change.
+   **BLOCKERs are auto-forced.** Any \`BLOCKER\` finding forces \`verdict: loop-back\` regardless of the disposition pass below. Pick \`jumpTo\` per the root-cause heuristics:
+   - \`planning\` — root cause is in prd / ui-design / tech-plan (intent, scope, UX, architecture, or API). The Planning agent re-runs and revises whichever of its three artifacts is at fault.
+   - \`task-creation\` — task list miscoped or decomposition wrong, OR the BLOCKER's root cause is in the implementation and a new fix-task needs to be added.
+
+   **SHOULD-FIX and WARNING go through the disposition pass.** For every SHOULD-FIX and WARNING finding across pass-${String(pass).padStart(3, "0")}'s files, read the finding's \`Trigger\` and \`Impact\` lines and assign one of these dispositions independently — your judgment, not the reviewer's tier alone:
+
+   | Disposition | When to use | Downstream effect |
+   |---|---|---|
+   | \`FIX\` | The trigger is realistic (a human or a deterministic test can reach it on this codepath) AND the impact is observable (user sees a wrong outcome, data is lost, UX breaks). Default for SHOULD-FIX when the reviewer wrote a sharp Trigger / Impact. | Task Creation reads this row and generates a fix-task. |
+   | \`DEFER\` | The finding is real but not worth this PR. Either the trigger is sub-100 ms or otherwise not human-reachable, OR the impact is cosmetic / theoretical, OR the fix is a structural rewrite that exceeds the scope of an in-PR patch. | PR agent files an OOS Linear ticket at PR-open time. Mentioned in summary.md "Open WARNINGs / deferred" section. |
+   | \`DROP\` | The reviewer over-reached — preference-driven nit, style opinion, or trigger so vague it isn't reproducible. Use sparingly; default to \`DEFER\` when in doubt. | Recorded in router.md with rationale; doesn't surface downstream. |
+   | \`PROMOTE-TO-FIX\` | **WARNING only.** The reviewer under-classified a load-bearing concern. Use when the Trigger + Impact, read carefully, are equivalent to SHOULD-FIX or stronger. | Treated as SHOULD-FIX from this point — Task Creation generates a fix-task for it. |
+
+   **Disposition calibration anchors:**
+   - A trigger of "two writes within <10 ms on the same button" is NOT human-reachable on a mouse click — it's likely \`DEFER\` (file for shared-infrastructure rewrite) or \`DROP\` if the reviewer didn't show a concrete reproduction path.
+   - A trigger of "user double-taps within ~300 ms" IS realistic — \`FIX\` if impact is observable.
+   - "Cosmetic flicker" or "theoretical leak" impacts → \`DEFER\` unless the visible duration is multi-second.
+   - Test-coverage gaps for already-passing behavior → \`DEFER\` unless the missing test guards a load-bearing acceptance criterion the PR is supposed to enforce.
+   - Recurring across passes? The same DEFERred finding showing up in pass N+1 means reviewers feel strongly — re-evaluate (don't auto-DEFER again). They may have sharpened the trigger; promote if so.
+
+   **Verdict from the disposition pass:**
+   - Any \`BLOCKER\` (from the auto-force rule above) OR any \`FIX\` / \`PROMOTE-TO-FIX\` disposition → \`verdict: loop-back, jumpTo: task-creation\` (or \`planning\` per BLOCKER root cause).
+   - Zero BLOCKER, zero \`FIX\`, zero \`PROMOTE-TO-FIX\` → \`verdict: proceed\`. \`DEFER\` and \`DROP\` rows do NOT block proceed.
+
+   **Disposition table.** Write a \`## Disposition per finding\` section in your router.md with one row per SHOULD-FIX / WARNING finding:
+
+   \`\`\`markdown
+   | Finding | Reviewer tier | Disposition | Rationale (1-2 lines) |
+   |---|---|---|---|
+   | \`security/F-001\` | SHOULD-FIX | DEFER | Trigger needs <10 ms cross-mount race window — not human-reachable on a mouse click. Impact: clipboard occasionally has stale order URL. Filing OOS for shared-hook rewrite. |
+   | \`desktop-ux/F-001\` | SHOULD-FIX | FIX | Trigger: user double-taps copy button within ~300 ms — realistic frustrated double-click. Impact: check icon flickers, user sees broken UI. |
+   | \`mobile-ux/F-002\` | WARNING | PROMOTE-TO-FIX | Trigger: every order-detail page load on mobile portrait viewport. Impact: 200 ms layout shift; load-bearing CLS metric. |
+   | \`simplify/F-003\` | WARNING | DROP | Reviewer flagged \`useCallback\` as "useless" — preference-only; not worth a finding. |
+   \`\`\`
+
+   The table is the source of truth Task Creation and the PR agent read from. Don't omit a row for any SHOULD-FIX or WARNING finding — Task Creation will see "no row → treat as FIX" and generate a fix-task you didn't intend.
+
+   BLOCKERs are NOT in the disposition table (they're auto-FIX without judgment). Their root-cause routing lives in the \`## Routing decision\` block below the table.
 2. **Oscillation detection (runs on every pass, including loop-back passes).** On pass 1 there are no prior passes — skip this analysis (do NOT include a \`## Position changes vs. prior iterations\` section). On pass 2+, compare findings to prior passes and document position reversals in that section.
 
    **Persistent-oscillation escalation (hard rule).** Override the step-1 verdict and return \`status: BLOCKED\` when any of:
