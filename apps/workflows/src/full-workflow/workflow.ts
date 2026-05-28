@@ -1,5 +1,5 @@
 import type { StartPegaSwarmWorkflowRequest } from "@pegaswarm/contracts"
-import { FatalError, getWorkflowMetadata } from "workflow"
+import { FatalError, getWorkflowMetadata, sleep } from "workflow"
 import { createGitDaemonRepoStep } from "../common/steps.ts"
 import type { AgentRunContext } from "./context.ts"
 import { runConsistencyReviewerAgent } from "./consistency-reviewer.ts"
@@ -564,13 +564,21 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
     // pulled in by Shallow Review's merge step.
     const deepReviewAnchorSha = coord.result.deepReviewAnchorSha
 
-    // 9-angle × area + 9-cross in parallel — each forks from branchBeforeParallel
+    // 9-angle × area + 9-cross in parallel — each forks from branchBeforeParallel.
+    // Spawns are staggered by 1 s to avoid hammering the upstream Cursor LLM
+    // API with N simultaneous run.start calls — 3-of-6 simultaneous-spawn cursor
+    // errors observed in the 2026-05-28 run (see report) cluster within an 8 s
+    // window suggesting upstream rate-limit / capacity throttling. The stagger
+    // is durable workflow.sleep(), not setTimeout, so it survives restarts.
     const branchBeforeParallel = initBranch
     type ReviewBranch = { branch: string }
     const reviewPromises: Promise<ReviewBranch>[] = []
+    let spawnIndex = 0
 
     for (const area of coord.result.areas) {
       for (const angle of DEEP_REVIEW_ANGLES) {
+        if (spawnIndex > 0) await sleep(1_000)
+        spawnIndex++
         const ctx = makeCtx({
           label: `deep-${angle}-${area.id}-pass-${K}`,
           linearAccess: "disabled",
@@ -589,6 +597,8 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
     }
 
     for (const checkName of coord.result.crossCuttingChecks) {
+      if (spawnIndex > 0) await sleep(1_000)
+      spawnIndex++
       const ctx = makeCtx({
         label: `deep-cross-${checkName}-pass-${K}`,
         linearAccess: "disabled",
