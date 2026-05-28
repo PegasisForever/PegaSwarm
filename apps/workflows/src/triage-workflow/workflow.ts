@@ -1,18 +1,17 @@
 import type { StartTriageWorkflowRequest } from "@pegaswarm/contracts"
 import { getWorkflowMetadata } from "workflow"
-import {
-  createGitDaemonRepoStep,
-  markTriageDoneStep,
-} from "../common/steps.ts"
+import { createGitDaemonRepoStep } from "../common/steps.ts"
 import { runTriageAgent } from "./triage-agent.ts"
 
 export type TriageWorkflowInput = StartTriageWorkflowRequest
 
 /**
  * Single-agent triage pipeline. Classifies the Linear ticket via labels +
- * priority + human-oversight verdict using the Linear MCP. No status text
- * surfaced to the Linear thread; the agent's writes to the Linear issue are
- * the user-visible artifact.
+ * priority + human-oversight verdict using the Linear MCP, then posts a
+ * threaded reply to the `@pegaswarm triage` trigger comment with the
+ * human-action list and potential-duplicate-ticket list. The reply is the
+ * only user-visible artifact in the Linear thread — labels and priority are
+ * visible on the ticket itself.
  */
 export async function triageWorkflow(input: TriageWorkflowInput): Promise<void> {
   "use workflow"
@@ -20,23 +19,13 @@ export async function triageWorkflow(input: TriageWorkflowInput): Promise<void> 
   const { repoId } = await createGitDaemonRepoStep()
   const { workflowRunId } = getWorkflowMetadata()
 
-  const out = await runTriageAgent({
+  await runTriageAgent({
     repoId,
     initBranch: undefined,
     linearChannelId: input.linearChannelId,
     ticketLabel: input.ticketLabel,
     messageContent: input.messageContent,
+    triggerMessageId: input.triggerMessageId,
     hookKey: `triage:${workflowRunId}`,
   })
-
-  // On DONE, swap the trigger reaction 👀 → ✅ via the backend (which owns
-  // LINEAR_API_KEY). On BLOCKED, leave 👀 in place so the human sees the
-  // agent didn't successfully complete and can investigate from the Linear
-  // thread + the worker's logs-drain trace.
-  if (out.result.status === "DONE") {
-    await markTriageDoneStep({
-      triggerThreadId: input.triggerThreadId,
-      triggerMessageId: input.triggerMessageId,
-    })
-  }
 }

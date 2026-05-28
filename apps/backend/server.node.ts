@@ -7,7 +7,6 @@ import { registerGitRoutes } from "./src/routes/git.ts"
 import { registerLinearRoutes } from "./src/routes/linear.ts"
 import { registerPrStateRoutes } from "./src/routes/pr-state.ts"
 import { registerQuestionThreadRoutes } from "./src/routes/question-threads.ts"
-import { registerTriageRoutes } from "./src/routes/triage.ts"
 import { bot } from "./src/linear/bot.ts"
 
 const app = Fastify({ logger: { level: "warn" } })
@@ -28,7 +27,6 @@ registerGitRoutes(app)
 registerLinearRoutes(app)
 registerPrStateRoutes(app)
 registerQuestionThreadRoutes(app)
-registerTriageRoutes(app)
 
 await app.register(
   (linearApp) => {

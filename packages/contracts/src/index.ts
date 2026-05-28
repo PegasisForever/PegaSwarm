@@ -108,13 +108,9 @@ export const StartTriageWorkflowRequestSchema = z.object({
   /** Raw text of the `@pegaswarm` message that triggered triage. */
   messageContent: z.string(),
   /**
-   * Chat-sdk thread id (e.g., `linear:<channel>:c:<thread>`) of the
-   * comment-thread that contains the `@pegaswarm triage` trigger. Used by
-   * the workflow's post-DONE callback to mark the trigger reaction as
-   * completed (👀 → ✅).
+   * Linear comment id of the `@pegaswarm` trigger message. The Triage agent
+   * uses this as the `parentId` when posting its verdict reply.
    */
-  triggerThreadId: z.string(),
-  /** Linear comment id of the `@pegaswarm` trigger message itself. */
   triggerMessageId: z.string(),
 })
 
@@ -124,21 +120,6 @@ export type StartTriageWorkflowRequest = z.infer<
 
 export const StartTriageWorkflowResponseSchema = z.object({
   runId: z.string(),
-})
-
-/**
- * Payload for the workflows → backend callback that swaps the trigger
- * reaction (👀 → ✅) when the triage agent returns DONE.
- */
-export const MarkTriageDoneRequestSchema = z.object({
-  triggerThreadId: z.string(),
-  triggerMessageId: z.string(),
-})
-
-export type MarkTriageDoneRequest = z.infer<typeof MarkTriageDoneRequestSchema>
-
-export const MarkTriageDoneResponseSchema = z.object({
-  ok: z.literal(true),
 })
 
 export const AgentHookSuccessSchema = z.object({

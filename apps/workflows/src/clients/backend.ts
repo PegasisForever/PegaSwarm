@@ -1,9 +1,7 @@
 import {
   CreateGitDaemonRepoResponseSchema,
-  MarkTriageDoneRequestSchema,
   SetAgentRunStatusSuffixRequestSchema,
   StartAgentRunRequestSchema,
-  type MarkTriageDoneRequest,
   type SetAgentRunStatusSuffixRequest,
   type StartAgentRunRequest,
 } from "@pegaswarm/contracts"
@@ -50,29 +48,6 @@ export async function startAgentRun(
     const text = await response.text()
     throw new Error(
       `POST /api/agents/runs failed (${response.status}): ${text}`,
-    )
-  }
-}
-
-/**
- * Tell the backend the Triage agent has returned DONE. Backend uses its
- * Linear adapter (which owns LINEAR_API_KEY) to swap the trigger
- * reaction 👀 → ✅. Best-effort on the backend side; this client should
- * still 200 on transient Linear errors. Don't block the workflow's
- * terminal step on its result.
- */
-export async function markTriageDone(
-  request: MarkTriageDoneRequest,
-): Promise<void> {
-  const body = MarkTriageDoneRequestSchema.parse(request)
-  const response = await backendFetch("/api/triage/mark-done", {
-    method: "POST",
-    body: JSON.stringify(body),
-  })
-  if (!response.ok) {
-    const text = await response.text()
-    throw new Error(
-      `POST /api/triage/mark-done failed (${response.status}): ${text}`,
     )
   }
 }

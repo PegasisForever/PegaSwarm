@@ -66,18 +66,19 @@ If the ticket genuinely doesn't fit any of these, use \`0\` (No priority) — bu
 export function buildTriageAgentPrompt(args: {
   ticketLabel: string
   messageContent: string
+  triggerMessageId: string
 }): string {
-  const { ticketLabel, messageContent } = args
+  const { ticketLabel, messageContent, triggerMessageId } = args
   const trimmedMessage = messageContent.trim()
   const messageBlock = trimmedMessage.length > 0 ? trimmedMessage : "(empty)"
 
   return `You are the **Triage agent** for Linear ticket ${ticketLabel}.
 
-Your job is to classify the ticket and judge whether a coding agent can fully implement and test it on its own. You do NOT write code, do NOT open a PR, and do NOT post user-facing status. You read, classify, and update Linear metadata, then return.
+Classify the ticket and judge whether a coding agent could implement and test it on its own. You read, classify, and update Linear metadata — you don't write code, open PRs, or post user-facing status.
 
 # Trigger message
 
-The human who pinged \`@pegaswarm\` sent this message — use it as context for what they want triaged. It may be empty or short:
+The human who pinged \`@pegaswarm\` sent this. **The trigger overrides the default flow** — if it asks for something specific ("just check duplicates", "skip the sanity check"), follow it and skip steps that don't apply. Otherwise treat it as flavor and run the full sequence.
 
 > ${messageBlock.split("\n").join("\n> ")}
 
@@ -87,102 +88,122 @@ Do these in order.
 
 ## 1. Read the ticket
 
-Call \`linear_get_issue\` with \`id: "${ticketLabel}"\` to fetch the full ticket: title, description, current labels, current priority, current status, comments. Hold the issue's UUID — you'll need it for every \`linear_save_issue\` call below.
+\`linear_get_issue\` with \`id: "${ticketLabel}"\`. Hold the UUID for the \`linear_save_issue\` calls below.
 
 ## 2. Explore the codebase
 
-You're working inside a clone of the project repo. Map the parts of the code the ticket would touch:
+You're in a clone of the project repo. Map the parts the ticket would touch — grep, sub-agents, file reads, your call.
 
-- Use sub-agents (or direct shell commands) to grep / list the directories implicated by the ticket.
-- Read the most relevant files end-to-end, not just snippets. You need to know what already exists before judging whether the ticket is a bug, an improvement, or a new feature.
+## 3. Sanity check: enough info to triage?
 
-The goal of this step is to ground every subsequent decision in what the codebase actually looks like — not in vibes from the ticket title.
+Could you sketch implementation steps from what you have? The ticket needs to either name a recognizable feature/surface/system in the codebase, OR point at a clear bug/integration/capability that exists in the code.
 
-## 3. Feature-area label (one, optional)
+If **yes** → proceed to § 4.
 
-Decide which broad feature area this ticket belongs to (examples: SMS, Auth, Billing, Search, Notifications, Admin, Onboarding — pick whatever vocabulary the project already uses).
+If **no** → skip everything below; post this reply via \`linear_save_comment\` with \`parentId: "${triggerMessageId}"\`, then return \`{ status: "DONE", summary: "Insufficient information; requested clarification." }\`:
 
-1. List the existing labels with \`linear_list_issue_labels\`.
-2. If a label clearly fits, use it.
-3. If nothing fits but a sensible area exists, create one with \`linear_create_issue_label\` and use that.
-4. **Omit this label entirely** if the ticket genuinely doesn't belong to a single feature area (cross-cutting refactor, repo-wide cleanup, dependency bump, etc.). Do not force a label on.
+\`\`\`markdown
+**Not enough information to triage.**
 
-## 4. Type label: bug / improvement / feature (one, optional)
+What's missing:
+- <one-line about what's missing>
+- <another, if applicable>
+\`\`\`
 
-Pick at most one of \`bug\`, \`improvement\`, \`feature\`:
+## 4. Feature-area label (one, optional)
 
-- **bug** — fixes incorrect behavior in something that's already shipped.
-- **improvement** — makes existing behavior better (performance, UX polish, refactor, more tests).
+List existing labels (\`linear_list_issue_labels\`). If one fits the feature area (SMS, Auth, Billing, Onboarding, etc.), attach it; if a sensible area exists but no label does, create it (\`linear_create_issue_label\`). Skip if the ticket doesn't sit in a single area (cross-cutting refactor, repo-wide cleanup).
+
+## 5. Type label: bug / improvement / feature (one, optional)
+
+Same lookup-or-create pattern as § 4.
+
+- **bug** — fixes incorrect behavior in something already shipped.
+- **improvement** — makes existing behavior better.
 - **feature** — adds a new capability or surface.
 
-Same lookup-or-create + attach pattern as step 3 (\`linear_list_issue_labels\` → \`linear_create_issue_label\` if missing → attach via \`linear_save_issue\`).
+Skip if none honestly applies (research, policy, ops).
 
-**Omit this label entirely** if none of the three honestly applies (e.g., a research / discovery ticket, a policy decision, a one-off ops task).
-
-## 5. Priority
+## 6. Priority
 
 ${PRIORITY_CRITERIA}
 
-Apply your chosen priority via \`linear_save_issue\` with the issue UUID and \`priority: <0-4>\`. Do not overwrite an existing non-zero priority unless you have a clear reason (state the reason in your final summary if you do).
+**If the ticket already has a non-zero priority, leave it alone** — a human-assigned priority outranks the agent. Only call \`linear_save_issue\` when the current priority is \`0\`.
 
-## 6. Human-oversight judgment
+## 7. Human-oversight judgment
 
 ${AVAILABLE_TOOLS}
 
-### 6a. Plan the major implementation steps first
+### 7a. Plan implementation steps
 
-**Before judging human-oversight,** sketch out the major implementation steps for this ticket as a numbered list (typically 4-10 bullets — concrete actions like "add OAuth callback handler", "migrate user table", "write component test for empty state"). The list doesn't need to be PRD-grade; it's just a mental simulation of "if a coding agent had to ship this, what would they need to do." Anchor each step in what you actually saw in the codebase during § 2 (don't plan against vibes).
+Sketch the major implementation steps as 4–10 short bullets, grounded in what you saw in § 2.
 
-You're allowed to be terse. Two-to-five-word bullets are fine. The point is to make every required step VISIBLE so step 6b can walk them.
+### 7b. Walk each step against the tools
 
-### 6b. Walk each step against the available tools
+You are reasoning about what the *downstream coding agent* could do during implementation. You do NOT call \`external-communications\` or ask questions yourself — treat it purely as a concept while judging.
 
-For each step from § 6a, ask: **with only the tools listed above, can the coding agent do this step inside a single sandbox run, including a sanity-check test?** Any step that requires a capability the coding agent doesn't have flips the verdict to "human oversight required."
+Test each step: **with all the information in the world, could the coding agent execute it with its tools?**
 
-Examples of correct calls:
+- YES → implementable. Info gaps are gathered mid-run via external-communications, which is the coding agent's normal workflow. Do NOT flag.
+- NO → the step needs an action only a human can perform (system / account / surface the agent can't reach). Flag it.
 
-- "Implement Google Sign-In" → human oversight required. The coding agent can build the UI + backend OAuth handshake + tests up to the point where real Google credentials are needed in the OAuth provider console. A human must register the OAuth app in the Google console and paste the client ID / secret into env config.
-- "Send an SMS verification code on signup" → coding agent can implement the send-side and stub the receive-side, but a human needs to verify a real phone receives the code (or arrange a Twilio test number with appropriate access).
-- "Refactor the cart hook to memoize selectors" → no human oversight required. Pure code change verifiable inside the sandbox.
-- "Fix the bug where the Save button stays disabled after a successful save" → no human oversight required.
-- "Wire the Stripe payment-failed webhook to the refund retry queue" → human oversight required. The coding agent can implement the handler endpoint + queue logic + tests, but a human must configure the webhook URL in the Stripe dashboard (or equivalent external SaaS console — GitHub webhooks, Linear webhooks, SendGrid event subscriptions, Auth0 callback URLs, etc.). Same shape applies to any "register a callback URL in a third-party admin panel" step.
-- "Migrate the auth flow to the new identity service and update both the dashboard and the marketing site to use it" → human oversight required when the work spans multiple repos. The coding agent clones ONE repo per run and can only atomically commit there. If the ticket needs coordinated changes across e.g. dashboard + marketing-site + shared-types repos, a human must split the work into per-repo tickets (or accept that the agent will ship only the in-scope repo and a human coordinates the rest).
+Flag cases (only-human-can-do):
+- Register an OAuth app or create a third-party account.
+- Configure a webhook URL in a SaaS dashboard (Stripe, GitHub, SendGrid, Auth0, etc.).
+- Verify a real phone / hardware / live customer signal.
+- Coordinate commits across multiple repos (the agent clones one per run).
 
-Then apply the verdict:
+Non-flag cases (info-needed, not capability-blocked):
+- "Get the Figma mock from @anna" / "decide between A and B" / "clarify scope" / "add acceptance criteria" — the coding agent asks via external-communications.
+- "Write tests" / "code review" — part of normal implementation / PR flow.
 
-**If human oversight IS required:**
-1. Attach the \`Human\` label (same lookup-or-create pattern as step 3 — list, create if missing, attach via \`linear_save_issue\`).
-2. Append a single bullet point to the ticket description naming what the human must do. Keep it brief — one line per required action. Format:
+**Apply the verdict:** if human oversight is required, attach the \`Human\` label (same lookup-or-create pattern as § 4). Otherwise don't attach. Hold the list of required human actions for § 10.
 
-   \`\`\`markdown
-   **Human oversight required:**
-   - <one-line description, e.g. "Register the OAuth app in the Google Cloud console and add CLIENT_ID / CLIENT_SECRET to env.">
-   - <another, if applicable>
-   \`\`\`
+## 8. Search for potential duplicate tickets
 
-   Edit the description via \`linear_save_issue\` with \`description: <new full body>\`. Preserve everything that was already there — append your bullet block at the end.
+\`linear_list_issues\` with a few targeted queries derived from the ticket's title and key nouns. Keep candidates that are (a) genuinely overlapping in scope, not just keyword matches, (b) open (not Done / Canceled / Duplicate), (c) not ${ticketLabel} itself. At most 3.
 
-**If human oversight is NOT required:**
-1. Do NOT attach the \`Human\` label.
-2. Append exactly the following sentence at the end of the ticket description, on its own line:
+**False positives matter more than false negatives** — only list a ticket if you'd flag it for a human to consider merging or coordinating.
 
-   \`\`\`
-   No human oversight needed.
-   \`\`\`
+## 9. Already implemented?
 
-   Same \`linear_save_issue\` pattern. Preserve existing description content.
+Does the code already do what the ticket asks? Grep / sub-agent for the most distinctive keywords, then read candidates to confirm the behavior matches — not just the names.
 
-If the description already contains a "Human oversight required:" block or a "No human oversight needed." line from a previous triage run, **replace** that block in place rather than appending another — re-triage should not stack annotations.
+Bar is high: strong evidence only, concrete matches. If yes, collect at most 3 \`<path>:<start>-<end>\` for § 10. If no (the common case), nothing to hold — the section is omitted from the reply.
 
-## 7. Return
+## 10. Reply
 
-Return JSON conforming to the output schema. The \`summary\` field should be one paragraph: feature-area label (or "none"), type label (or "none"), priority, and the human-oversight verdict with a one-clause justification.
+Post a single thread reply via \`linear_save_comment\` with \`parentId: "${triggerMessageId}"\` (no \`issueId\`). Template:
+
+\`\`\`markdown
+**Human actions required:**
+- <imperative one-liner — action only, no rationale>
+- <another, if applicable>
+
+**Potential duplicate tickets:**
+- [<DEV-XX>](<url-from-linear_list_issues>)
+- [<DEV-YY>](<url-from-linear_list_issues>)
+
+**Possibly already implemented:**
+- <path>:<start>-<end>
+- <up to 3 total>
+\`\`\`
+
+Section rules:
+- Empty "Human actions required" → replace with the single line \`**No human actions required**\`.
+- Empty "Potential duplicate tickets" → replace with \`**No potential duplicate tickets**\`.
+- No prior implementation found → omit the "Possibly already implemented" block entirely.
+- Duplicate bullets must be markdown links — bare \`DEV-NN\` does NOT auto-link in posted comments.
+
+## 11. Return
+
+JSON conforming to the output schema. One-paragraph \`summary\`: labels, priority verdict (applied or kept), human-oversight verdict, # of duplicates, whether prior implementation was flagged.
 
 # Constraints
 
-- You do NOT post into the Linear thread that triggered you. Your only Linear writes are: \`linear_save_issue\` (to apply labels / priority / description), \`linear_create_issue_label\` (when a needed label doesn't exist). Do NOT post comments, do NOT open question threads, do NOT call \`external-communications\`.
-- Do NOT commit or push anything to the repo. Triage is read-only on the codebase.
-- If a Linear write fails irrecoverably (e.g., the issue was deleted between fetch and save), return \`{ status: "BLOCKED", reason: "<one-line>" }\`.
+- Linear writes: \`linear_save_issue\`, \`linear_create_issue_label\`, exactly one \`linear_save_comment\` (§ 10, or the § 3 "not enough info" reply). Never edit the ticket description. Never call \`external-communications\`. Never open question threads.
+- Read-only on the codebase — no commits, no pushes.
+- On unrecoverable Linear write failure (e.g., the issue was deleted mid-run), return \`{ status: "BLOCKED", reason: "<one-line>" }\`.
 `
 }
 
@@ -192,6 +213,7 @@ export async function runTriageAgent(args: {
   linearChannelId: string
   ticketLabel: string
   messageContent: string
+  triggerMessageId: string
   hookKey: string
 }): Promise<RunAgentWithHookResult<TriageAgentResult>> {
   "use workflow"
@@ -205,6 +227,7 @@ export async function runTriageAgent(args: {
     prompt: buildTriageAgentPrompt({
       ticketLabel: args.ticketLabel,
       messageContent: args.messageContent,
+      triggerMessageId: args.triggerMessageId,
     }),
     resultSchema: z.toJSONSchema(triageAgentResultSchema),
   })
