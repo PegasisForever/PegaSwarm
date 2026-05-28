@@ -31,12 +31,22 @@ import {
 import { buildTaskAgentPrompt } from "../src/full-workflow/task.ts"
 import { buildTaskCreationPrompt } from "../src/full-workflow/task-creation.ts"
 import { buildUiReviewerPrompt } from "../src/full-workflow/ui-reviewer.ts"
+import { buildTriageAgentPrompt } from "../src/triage-workflow/triage-agent.ts"
 
 const TICKET = "FULL-01"
 
 type Sample = { name: string; render: () => string }
 
 const samples: Sample[] = [
+  {
+    name: "00-triage",
+    render: () =>
+      buildTriageAgentPrompt({
+        ticketLabel: TICKET,
+        messageContent: "@pegaswarm triage",
+        triggerMessageId: "comment-uuid-placeholder-abc123",
+      }),
+  },
   {
     name: "01-planning-initial",
     render: () =>

@@ -36,17 +36,16 @@ export type DeepReviewCrossCuttingResult = z.infer<
 function crossCuttingCheckDescription(name: CrossCuttingCheck): string {
   switch (name) {
     case "migration-safety":
-      return `Inspect any DB migrations introduced. Static analysis over the migration files plus shell execution of migration up/down in a scratch DB.
-- Are they reversible?
-- Can they run during a rolling deploy without breaking the running version?
-- Do they handle existing data correctly (e.g., adding NOT NULL columns with defaults)?
-- Are there backfills with bounded batch sizes?`
+      return `Inspect any DB migrations introduced:
+- Reversible?
+- Safe under a rolling deploy alongside the running version?
+- Handles existing data correctly (e.g., NOT NULL columns with defaults)?
+- Backfills bounded in batch size?`
     case "public-api-surface":
-      return `List every new or modified public API entry point (HTTP routes, library exports, CLI commands). Static analysis over the diff plus shell execution of any project-provided API-surface generators or diff tools.
-For each, note:
-- Is this a breaking change?
-- Is it documented?
-- Does it follow the API conventions in \`tech-plan.md\`?`
+      return `List every new or modified public API entry point (HTTP routes, library exports, CLI commands). For each:
+- Breaking change?
+- Documented?
+- Follows the API conventions in \`tech-plan.md\`?`
   }
 }
 
@@ -73,24 +72,21 @@ export function buildDeepReviewCrossCuttingPrompt(args: {
 Check: **${checkName}**
 
 # What you read
-- Cumulative diff since commit \`${baseCommitSha}\` (pipeline-start HEAD). Use \`git diff ${baseCommitSha}..HEAD\`. If the SHA is not reachable (shallow clone), run \`git fetch --depth=100 origin ${baseCommitSha}\` first; deepen further if needed.
+- Cumulative diff since commit \`${baseCommitSha}\` (pipeline-start HEAD): \`git diff ${baseCommitSha}..HEAD\`. Deepen the clone with \`git fetch --depth=100 origin ${baseCommitSha}\` if the SHA isn't reachable.
 - Planning artifacts at \`docs/${ticketLabel}/{prd,ui-design,tech-plan,project-context}.md\`.
 
 # Check description
 ${crossCuttingCheckDescription(checkName)}
 
 # Tools
-Cross-cutting reviewers rely on file reads + shell tooling; they do not call the chrome-devtools MCP, Linear MCP, the \`external-communications\` CLI, or other external integrations.
+File reads + shell. No browser, Linear, or \`external-communications\` calls.
 
 # Output
-- Write findings to \`${findingsPath}\` (always).
-- git commit and push.
+Findings at \`${findingsPath}\`.
 
 # Verdict rule
 - \`pass\` — no BLOCKER findings.
 - \`fail\` — at least one BLOCKER finding.
-
-(The Router at step 8 — not you — decides routing.)
 
 ${PURE_REVIEWER_DISCIPLINE}
 

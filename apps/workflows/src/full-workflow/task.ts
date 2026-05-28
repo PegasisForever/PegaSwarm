@@ -85,16 +85,15 @@ export function buildTaskAgentPrompt(args: {
 
   const selectionBlock = assignedTaskId
     ? `# Assigned task (no selection)
-You have been dispatched by the workflow to work on **\`${assignedTaskId}\`** specifically. Do NOT pick a different task; do NOT touch other tasks' \`status\` fields. ${outstandingNote}
+Work on **\`${assignedTaskId}\`** specifically — do NOT pick a different task or touch other tasks' \`status\` fields. ${outstandingNote}
 
-If \`${assignedTaskId}\` cannot be picked up cleanly (its row was deleted, its \`Blocked by\` is unsatisfied, the task premise contradicts the plan), return \`BLOCKED\` with the appropriate reason rather than substituting another task.`
+If \`${assignedTaskId}\` cannot be picked up cleanly (row deleted, \`Blocked by\` unsatisfied, premise contradicts the plan), return \`BLOCKED\` rather than substituting another task.`
     : `# Selection priority (pick ONE item)
 ${hasOutstandingReview ? "1. Outstanding review findings from the previous iteration — the finding *is* the work." : "1. No outstanding findings; skip to (2)."}
 2. Unblocked pending tasks (every entry in \`Blocked by\` has \`status: done\`). Among unblocked, higher \`Priority\` wins.
 
 # Pre-flight checks
-- **Cycle detection.** Verify the \`blocked_by\` graph in \`${tasksPath}\` has no cycles BEFORE picking work. If a cycle exists, do NOT modify code; write a task flag (template below) and return \`BLOCKED\` with \`reason: "blocked_by-cycle"\` and \`taskFlagPath\`.
-- **No-progress detection.** If every pending task is blocked but no cycle is present, write a task flag and return \`BLOCKED\` with \`reason: "all-tasks-blocked-no-progress"\`.`
+Verify the \`blocked_by\` graph in \`${tasksPath}\` has no cycles before picking work. Cycle → \`BLOCKED\` with \`reason: "blocked_by-cycle"\`. Every pending task blocked but no cycle → \`BLOCKED\` with \`reason: "all-tasks-blocked-no-progress"\`. Write a task flag (template below) in either case before returning.`
 
   return `You are the **Step 6a Task agent** for ticket ${ticketLabel} (implementation iteration ${iteration}).
 
@@ -108,55 +107,36 @@ ${selectionBlock}
 
 # Merge-resolution task (when assigned task id starts with \`T-merge-\`)
 
-If your assigned task ID starts with \`T-merge-\`, you are NOT implementing PRD work this run. Your job is to apply the upstream merge whose conflicts caused the prior Shallow Review to loop back. Skip all selection logic, all PRD reading, all UI work — go straight to the merge.
+If your assigned task ID starts with \`T-merge-\`, skip PRD/UI work entirely — apply the upstream merge whose conflicts caused the prior Shallow Review to loop back.
 
-1. Read the linked \`docs/${ticketLabel}/findings/implementation/iteration-<M>/merge-conflict.md\` referenced in the task's Context section. Note the upstream short + full SHA, the base branch, the conflicted file list, and the per-file "what upstream changed / what this branch changed / resolution sketch" notes — they're your primary input for judgment calls.
-2. Reproduce the merge in your workdir using the recipe inlined in the task's Context (which itself came verbatim from the findings file's "Reproduction" block):
-   - \`gh auth setup-git\`
-   - \`git remote add github <url> 2>/dev/null || git remote set-url github <url>\`
-   - \`git fetch github <baseBranch>\`
-   - \`git merge --no-edit github/<baseBranch>\` — expect this to leave conflict markers in the files listed in the findings.
-3. **Resolve each conflict.** Open each conflicted file. Read both sides (\`<<<<<<<\` HEAD vs \`>>>>>>>\` github/...). Read the findings file's resolution sketch and the surrounding code in BOTH versions if needed. Pick a resolution that preserves the intent of both — favor a true merge over a take-one-side when both sides are doing legitimate work. If you're combining two independent changes to the same function, both should remain. If one side is replacing the other (e.g., upstream renamed a helper this branch was using), follow the rename.
-4. After resolving each file: remove ALL conflict markers, run any quick local sanity check that's cheap (e.g., \`pnpm tsc --noEmit\` on the touched files, or read the file for syntax sanity if no type-check is available). Don't run the full build/test suite — the next Shallow Review will run that.
-5. \`git add <each-resolved-file>\` then \`git commit --no-edit\` to finalize the merge with the default merge commit message. **Do NOT use \`-m\`** — let git preserve the standard "Merge branch '<baseBranch>' of <url>" message so the merge is recognizable in history.
-6. Mark this task \`done\` in \`${tasksPath}\` (same commit as the merge resolution, per the normal commit-and-mark-done discipline below). \`git push origin HEAD\`.
-7. Return \`{ status: "DONE", taskId, discoveredTasks: [] }\` — merge resolution never discovers new tasks; if you find code that needs further work in the merged tree, the next Shallow Review will catch it via its mechanical checks and trigger \`continue-with-fix\` for normal PRD work to follow.
+1. Read the linked \`docs/${ticketLabel}/findings/implementation/iteration-<M>/merge-conflict.md\` from the task's Context: upstream SHA, base branch, conflicted-files list, per-file resolution sketches.
+2. Run the reproduction recipe inlined in the task's Context (\`gh auth setup-git\`, add/set the \`github\` remote, \`git fetch\`, \`git merge --no-edit github/<baseBranch>\`).
+3. Resolve each conflict using the findings file's sketch — preserve both sides' intent (true merge) rather than take-one-side when both are doing legitimate work; follow renames when one side replaces the other.
+4. Cheap sanity check on touched files (e.g., \`pnpm tsc --noEmit\` on them) — skip the full suite, Shallow Review runs that.
+5. \`git add\` resolved files then \`git commit --no-edit\` (do NOT pass \`-m\` — preserve git's standard merge message).
+6. Mark the task \`done\` in \`${tasksPath}\` in the same commit, then \`git push origin HEAD\`.
+7. Return \`{ status: "DONE", taskId, discoveredTasks: [] }\` — merge resolution never discovers tasks.
 
-**If the merge itself fails for non-conflict reasons** (network, auth, base-branch missing): write a task flag with \`reason: "other"\`, \`details: "Merge resolution blocked: <error>"\`, and return BLOCKED. Shallow Review post-BLOCKED will route to Mode B. Do NOT silently substitute a different task.
+**Edge cases.** Merge fails for non-conflict reasons (network, auth, missing base): task flag with \`reason: "other"\`, \`details: "Merge resolution blocked: <error>"\`, return BLOCKED. \`git status\` already clean (someone merged elsewhere): note the no-op in the log, commit/push the marked-done \`tasks.md\`, return DONE.
 
-**If after resolving conflicts the merge is no longer needed** (e.g., \`git status\` already shows clean before you even touch anything — someone else already merged via the GitHub UI or a separate session): mark the task \`done\` with a one-line note in the agent log explaining the no-op, commit + push the marked-done \`tasks.md\`, and return DONE with empty \`discoveredTasks\`.
-
-**Strict scope.** While working on a \`T-merge-\` task, do NOT touch any file that isn't in the conflicted-files list from the findings. If you find yourself wanting to refactor or fix something else, file a discovered task for it (with the normal \`Discovered from: T-merge-...\` linkage) and return DONE; the implementation loop will pick the discovered task up on the next batch.
+**Strict scope.** Do NOT touch files outside the conflicted-files list. File unrelated cleanups as discovered tasks (\`Discovered from: T-merge-...\`) for the next batch.
 
 # Allowed UI deltas
-You MAY make small, mechanical UI changes WITHOUT looping back to UI Design:
-- Adding states to existing components (loading skeletons, error toasts, empty-state placeholders)
-- Adding props for new data shapes that don't change layout
-- Copy fixes
-
-You may NOT:
-- Create new components
-- Change layouts or information hierarchy
-- Modify design tokens
-
-Out-of-scope UI requests must return \`BLOCKED\` with \`reason: "ui-delta-out-of-scope"\` and a task flag describing the proposed change.
+Small, mechanical changes are in-scope: adding states to existing components (loading, error, empty), props for new data shapes that don't change layout, copy fixes. New components, layout / hierarchy changes, and design-token edits are out — return \`BLOCKED\` with \`reason: "ui-delta-out-of-scope"\` and a task flag describing the proposed change.
 
 # Plan contradictions
-If you discover that the task's premise contradicts the PRD / UI design / tech plan, do NOT guess. Write a task flag with \`reason: "plan-contradiction"\` and the layer responsible in \`implicatedLayer\` — one of \`planning\` (the Planning agent owns prd / ui-design / tech-plan as a single bundle, so any contradiction in those three artifacts routes here) or \`task-creation\`.
+If the task's premise contradicts the PRD / UI design / tech plan, write a task flag with \`reason: "plan-contradiction"\` and \`implicatedLayer\` — \`planning\` (covers prd / ui-design / tech-plan as a bundle) or \`task-creation\`.
 
 # Tools
-- For UI verification while implementing or extending components (including viewport coverage), drive the browser via the chrome-devtools MCP.
-- For library API lookups, query the context7 MCP.
-- Fall back to the computer-use MCP only when the target cannot be rendered in a browser.
-- Do NOT write to Linear (no question threads, no comments). Ambiguities surface as \`BLOCKED\` with a task flag; routing happens via step 6b.
+- chrome-devtools MCP for UI verification (including viewport coverage); computer-use MCP only when the target isn't browser-renderable.
+- context7 MCP for library API lookups.
+- Do NOT write to Linear. Ambiguities surface as \`BLOCKED\`; routing happens via step 6b.
 
 # Output
-- Implement one task (or address outstanding review findings) end-to-end. Mark the task \`done\` in \`${tasksPath}\` BEFORE committing.
-- Append any discovered follow-up tasks to \`${tasksPath}\` with \`Discovered from: <current task ID>\`.
-- git commit and push every file you touched.
-- Return JSON: \`{ status: "DONE", taskId, discoveredTasks }\` on success. For each discovered task, emit a full entry — \`id\`, \`status\` (typically \`pending\`), \`priority\`, and \`blockedBy\` (array of task IDs; \`"Blocked by: none"\` → \`[]\`) — matching the entry you wrote to \`tasks.md\`. The workflow's in-memory task graph relies on this; emit empty \`discoveredTasks: []\` if you didn't add any.
-- Return \`{ status: "NO_OP" }\` ONLY if \`${tasksPath}\` has no pending items AND no outstanding review findings (verify BOTH explicitly).
-- For \`BLOCKED\`, commit the task flag at \`${taskFlagPath}\` first, then return \`{ status: "BLOCKED", reason, taskFlagPath, ...implicatedLayer? }\`.
+- Implement one task (or address outstanding findings) end-to-end. Mark it \`done\` in \`${tasksPath}\` in the same commit as the code changes, then push every touched file.
+- Append discovered follow-ups to \`${tasksPath}\` with \`Discovered from: <current task ID>\`. Emit each as a full entry in \`discoveredTasks\` matching the row you wrote (the workflow's in-memory graph mirrors this list; \`"Blocked by: none"\` → \`[]\`).
+- \`NO_OP\` ONLY when \`${tasksPath}\` has no pending items AND no outstanding review findings (verify both).
+- \`BLOCKED\`: commit the task flag at \`${taskFlagPath}\` first, then return \`{ status: "BLOCKED", reason, taskFlagPath, ...implicatedLayer? }\`.
 
 # Task flag template
 
@@ -165,9 +145,8 @@ ${FILES.implTaskFlag.template.replaceAll("<M>", String(iteration)).trimEnd()}
 \`\`\`
 
 # Critical rules
-- One task per run. Never batch multiple tasks. If a task is too big, split it and append the smaller pieces, then work on the first one only.
-- Update \`${tasksPath}\` to mark the task \`done\` BEFORE committing source-code changes — both go in the same commit.
-- Never silently expand scope. File new tasks with \`Discovered from\` linkage rather than doing extra work inside the current task.
+- One task per run. If a task is too big, split it, append the smaller pieces, work on the first only.
+- Never silently expand scope — file discovered tasks with \`Discovered from\` linkage instead.
 
 ${MECHANICAL_DEFINITION_OF_DONE}
 

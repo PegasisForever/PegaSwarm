@@ -115,131 +115,122 @@ export function buildShallowReviewPostDonePrompt(args: {
   })
 
   const upstreamSyncBlock = githubRemoteUrl
-    ? `# Step 0 — Upstream sync (do BEFORE mechanical checks)
+    ? `# Step 0 — Upstream sync (before mechanical checks)
 
-The implementation loop just produced new code on top of the upstream commit the pipeline started from. Upstream (\`${baseBranch}\` on \`${githubRemoteUrl}\`) may have advanced since then. **Reconcile now**, so the mechanical checks below evaluate the branch as it would actually ship (agent's work + latest upstream), not the agent's snapshot in isolation. Catching upstream-induced semantic breakage here — via your existing build / type-check / test gates against the merged tree — is the whole point of locating this step in Shallow Review.
+Reconcile the branch with upstream (\`${baseBranch}\` on \`${githubRemoteUrl}\`) so checks evaluate the merged tree, not the agent's snapshot:
 
-1. \`gh auth setup-git\`
-2. \`git remote add github ${githubRemoteUrl} 2>/dev/null || git remote set-url github ${githubRemoteUrl}\`
-3. \`git fetch github ${baseBranch}\`
-4. \`git merge --no-edit github/${baseBranch}\`
+\`\`\`
+gh auth setup-git
+git remote add github ${githubRemoteUrl} 2>/dev/null || git remote set-url github ${githubRemoteUrl}
+git fetch github ${baseBranch}
+git merge --no-edit github/${baseBranch}
+\`\`\`
 
-**Three outcomes:**
+**Outcomes:**
 
-- **Clean merge or "Already up to date"** — \`git push origin HEAD\` so downstream sees the merged state, then proceed to Step 1 (sandbox pre-flight) below. Note in your findings header: \`upstream-sync: merged <short-sha>\` (or \`upstream-sync: no-op\` if already up to date).
+- **Clean merge / already up to date** — \`git push origin HEAD\`, proceed to Step 1. Note in findings header: \`upstream-sync: merged <short-sha>\` (or \`upstream-sync: no-op\`).
 
-- **Conflicts.** Do NOT attempt to resolve them yourself — even if they look "small". Always loop back so the Task agent system handles it under its normal task-graph machinery:
+- **Conflicts** — do NOT resolve yourself; loop back so the task-graph handles it:
+  a. Write conflict state to \`${mergeConflictPath}\` from template \`FILES.implMergeConflict.template\` — upstream short+full SHA (\`git rev-parse github/${baseBranch}\`), conflicted file list (\`git diff --name-only --diff-filter=U\`), per-file conflict-marker blocks, and a one-paragraph "what upstream changed" / "what this branch changed" / "resolution sketch" per file (sketch is non-binding; say so if you can't form one).
+  b. \`git merge --abort\`.
+  c. \`git add ${mergeConflictPath} && git commit -m "shallow review iter ${iteration}: capture merge conflict" && git push origin HEAD\`.
+  d. Write \`${findingsPath}\` with verdict \`loop-back\`, jumpTo \`task-creation\`, Summary pointing at the merge-conflict.md. Commit + push.
+  e. Return \`{"status":"DONE","verdict":"loop-back","jumpTo":"task-creation","findingsPath":"${findingsPath}"}\` and skip the rest of this prompt.
 
-  a. Capture the conflict state into a findings file at \`${mergeConflictPath}\`, populated from the template (template: \`FILES.implMergeConflict.template\`). Fill in: the upstream short + full SHA (from \`git rev-parse github/${baseBranch}\`), the conflicted file list (\`git diff --name-only --diff-filter=U\`), per-file conflict-marker blocks (read each conflicted file's content; the \`<<<<<<<\` / \`=======\` / \`>>>>>>>\` lines are what you want), and a one-paragraph "what upstream changed" + "what this branch changed" + "resolution sketch" per file. The resolution sketch is non-binding — write your best read; the resolver Task agent uses it as one input among many. If you genuinely can't sketch a resolution, say so.
-
-  b. \`git merge --abort\` to leave the branch clean (so task-creation can commit \`tasks.md\` on the next loop).
-
-  c. Commit + push the merge-conflict.md findings file: \`git add ${mergeConflictPath} && git commit -m "shallow review iter ${iteration}: capture merge conflict" && git push origin HEAD\`.
-
-  d. Also write your normal Shallow Review findings file to \`${findingsPath}\` with verdict \`loop-back\`, jumpTo \`task-creation\`, and a one-paragraph Summary pointing at the merge-conflict.md file. Commit + push that too.
-
-  e. Return JSON \`{"status":"DONE","verdict":"loop-back","jumpTo":"task-creation","findingsPath":"${findingsPath}"}\`. Skip the rest of this prompt — no mechanical checks needed on a branch that's intentionally not merged yet.
-
-- **Fetch fails** (auth, network, base-branch missing). Treat as conflicts — same recovery path (write merge-conflict.md with \`Upstream SHA: <unavailable: fetch failed>\` plus the \`gh\`/\`git\` error output verbatim, commit, loop-back). The resolver Task agent will diagnose and resolve.
+- **Fetch fails** (auth, network, missing base) — same recovery as conflicts; write \`Upstream SHA: <unavailable: fetch failed>\` plus the verbatim \`gh\`/\`git\` error output.
 
 `
     : `# Step 0 — Upstream sync
 
-No GitHub remote is configured for this run. Skip the upstream sync entirely and proceed directly to Step 1 below. Note in your findings header: \`upstream-sync: skipped (no-remote)\`.
+No GitHub remote configured. Skip and note in findings header: \`upstream-sync: skipped (no-remote)\`.
 
 `
 
   return `You are the **Step 6b Shallow Review agent (post-DONE mode)** for ticket ${ticketLabel} (implementation iteration ${iteration}).
 
 # Trigger
-Task agent(s) returned \`DONE\` for ${batchSummary}${discoveredTaskIds.length ? ` (and appended discovered tasks: ${discoveredTaskIds.join(", ")})` : ""}. You are a hybrid: you BOTH review the merged diff AND act as the routing authority for the implementation loop. The pure-reviewer independence rule does NOT apply to you — you read prior iteration findings to detect oscillation.
+Task agent(s) returned \`DONE\` for ${batchSummary}${discoveredTaskIds.length ? ` (and appended discovered tasks: ${discoveredTaskIds.join(", ")})` : ""}. You are a hybrid reviewer + routing authority; the pure-reviewer independence rule does NOT apply — you read prior iteration findings for oscillation detection.
 
 ${fanInBlock ? `${fanInBlock}\n\n` : ""}${taskIds.length > 1 ? `# Parallel-batch review
-This batch ran ${taskIds.length} Task agents concurrently. Once you've merged their branches per the fan-in step above, review the combined diff. Pay specific attention to interactions BETWEEN the parallel tasks: a function one task added that another task uses, a shared CSS module both touched, a type that one task changed and another consumes. The merge plumbing only checks for textual conflicts — semantic interaction bugs are exactly what this review is for. If a finding implicates the interaction (not a single task's diff in isolation), name both task IDs in the finding.
+This batch ran ${taskIds.length} Task agents concurrently. After fan-in merge, review the combined diff with attention to interactions BETWEEN tasks (shared functions, shared modules, type changes one task makes that another consumes) — the merge plumbing only catches textual conflicts. Name both task IDs in any finding that implicates an interaction.
 
-` : ""}${upstreamSyncBlock}# Sandbox pre-flight (do this BEFORE any mechanical check)
-**Your worker container is a fresh clone — \`node_modules/\` is absent.** Running \`pnpm build\` / \`pnpm test\` / \`pnpm lint\` against an uninstalled tree will exit non-zero with "command not found" or "Cannot find module" noise that has nothing to do with the diff. Install first:
+` : ""}${upstreamSyncBlock}# Sandbox pre-flight (before any mechanical check)
+The worker is a fresh clone — install deps first so build/test/lint failures reflect the diff, not missing modules:
 
-- pnpm projects: \`pnpm install --frozen-lockfile\` (or fall back to \`pnpm install\` if no lockfile)
-- yarn projects: \`yarn install --immutable\` (or \`yarn install\`)
-- npm projects: \`npm ci\` (or \`npm install\`)
-- cargo / go / other ecosystems: equivalent dependency-fetch step
+- pnpm: \`pnpm install --frozen-lockfile\` (fall back to \`pnpm install\`)
+- yarn: \`yarn install --immutable\` (or \`yarn install\`)
+- npm: \`npm ci\` (or \`npm install\`)
+- cargo / go / other: equivalent fetch step
 
-If \`node_modules/\` (or the ecosystem equivalent) already exists when you arrive — unlikely on a fresh worker but possible across retries — skip the install. Do NOT run a build/test/lint command and then react to its failure by running install; that wastes ~30–60s per cycle and pollutes your reasoning about whether failures are real. **Install first, every time, before anything else.**
+Skip if \`node_modules/\` already exists. Never run a check and then install on its failure.
 
 # What you read
 - The just-completed task entry in \`${FILES.tasks.path(ticketLabel)}\`.
 - Diff since the previous task's commit (latest HEAD vs. prior-iteration's task commit).
 - Planning artifacts: \`${FILES.prd.path(ticketLabel)}\`, \`${FILES.uiDesign.path(ticketLabel)}\`, \`${FILES.techPlan.path(ticketLabel)}\`.
-- ALL prior iteration findings: \`docs/${ticketLabel}/findings/implementation/iteration-*/shallow-review.md\` (for oscillation detection).
-- Any \`logs/\` entries you find useful (routing-authority privilege).
+- All prior iteration findings: \`docs/${ticketLabel}/findings/implementation/iteration-*/shallow-review.md\` (oscillation detection).
+- Any \`logs/\` entries (routing-authority privilege).
 
-# Partial-batch shortcut (skip the expensive sweep when more work is coming)
-After installing deps, **read \`${FILES.tasks.path(ticketLabel)}\` and count remaining \`status: pending\` tasks that are NOT in your just-completed batch.** If any pending tasks remain, the implementation loop is going to fan out at least one more batch after you; running a full build + full unit-test suite right now means you'll re-run them all again on the final-batch review. That's the dominant time sink in the implementation loop on a multi-batch ticket.
+# Partial-batch shortcut
+Read \`${FILES.tasks.path(ticketLabel)}\` and count remaining \`status: pending\` tasks NOT in your batch. If any remain, more batches will follow; defer the expensive sweep:
 
-When pending tasks remain:
-- Run \`type-check\` and \`secrets-scan\` (cheap, narrow).
-- Set \`build\`, \`unit-tests\`, \`lint\` to \`skip\` in your \`mechanicalChecks\` map; note "deferred to final-batch review — N pending tasks remain" in the corresponding findings rows.
-- Still run the qualitative adversarial review and oscillation detection — a regression in this batch must still loop-back early.
-- Still run \`diff-scope\`, \`acceptance-test-mapping\`, \`dep-manifest\` (cheap, batch-scoped).
+- Run \`type-check\`, \`secrets-scan\`, \`diff-scope\`, \`acceptance-test-mapping\`, \`dep-manifest\`.
+- Set \`build\`, \`unit-tests\`, \`lint\` to \`skip\`; note "deferred to final-batch review — N pending tasks remain" in the findings rows.
+- Still run adversarial review and oscillation detection — regressions in this batch must still loop-back early.
 
-When zero pending tasks remain (you're the **final-batch review** for this iteration), run the full mechanical sweep below.
+When zero pending tasks remain you're the **final-batch review** — run the full sweep below.
 
-# Mechanical checks (any failure on a non-\`skip\` row auto-fails)
+# Mechanical checks (any non-\`skip\` failure auto-fails)
 | Check | What it asserts |
 |---|---|
-| build | Project still builds (e.g., \`yarn build\` or equivalent) |
+| build | Project still builds |
 | type-check | No new type errors |
-| lint | Linter passes on **files in the diff** (use \`git diff --name-only\` to scope, e.g. \`pnpm lint <changed-files>\` or the project's per-file lint invocation). Skip whole-tree lint on a fresh-cloned tree — most of the wall-clock would be spent linting unchanged code, and unrelated pre-existing lint errors aren't yours to fix. |
-| unit-tests | **Tests covering the files in the diff pass**, not the full suite. Compute \`git diff ${baseCommitSha}..HEAD --name-only\` → derive the matching test files (sibling \`*.test.ts(x)\` or co-located \`__tests__/\`) → run only those (e.g. \`pnpm run test:quiet <files>\`). The diff-scoped run is the gate. Run the full suite at most ONCE, only on the final-batch review when zero pending tasks remain, as a final guard — and apply the unrelated-failure rule below to any failures it surfaces. |
-| diff-scope | Files modified match the task's declared context — flag scope creep |
-| acceptance-test-mapping | Every acceptance checkbox in the task has a corresponding test exercising it |
+| lint | Linter passes on files in the diff (\`git diff --name-only\` scoped, e.g. \`pnpm lint <files>\`). Skip whole-tree lint — pre-existing errors aren't yours. |
+| unit-tests | Diff-scoped tests pass: \`git diff ${baseCommitSha}..HEAD --name-only\` → matching test files (sibling \`*.test.ts(x)\` or \`__tests__/\`) → run only those. The diff-scoped run is the gate. Run the full suite at most ONCE on final-batch review as a guard, applying the unrelated-failure rule below. |
+| diff-scope | Modified files match the task's declared context — flag scope creep |
+| acceptance-test-mapping | Every acceptance checkbox in the task has a test exercising it |
 | secrets-scan | No credentials / keys / tokens in the diff (gitleaks-style) |
-| dep-manifest | If manifest files changed, list new deps (caller will surface for human judgment) |
+| dep-manifest | If manifests changed, list new deps for human judgment |
 
 # Unrelated test / lint failures classify as \`pass\` (with evidence)
 
-A test or lint failure that the diff didn't cause is NOT this iteration's defect. **Don't re-run the full suite to "be sure"** — derive the answer from the diff. Procedure:
+Don't re-run the full suite to "be sure" — derive the answer from the diff:
 
-1. \`failingPaths\` = the file paths reported by the failing tests / lint rules.
-2. \`changedPaths\` = output of \`git diff ${baseCommitSha}..HEAD --name-only\`.
-3. If \`failingPaths ∩ changedPaths = ∅\`, classify the failure as **unrelated** and mark the check \`pass\`. In your findings, cite the empty intersection as evidence (list both sets explicitly), and add a one-line WARNING noting the pre-existing failure so a human can spot the broader project drift.
-4. If \`failingPaths ∩ changedPaths ≠ ∅\`, the failure is yours: mark the check \`fail\` and treat it as a BLOCKER.
-5. If a failure's path is plausibly transitively-impacted (e.g. a snapshot test in an unchanged file that depends on a changed component), spend ONE isolated re-run on it to confirm. If the isolated re-run passes, classify as **flaky** and mark the check \`pass\` with a one-line WARNING. Do not re-run the full suite.
-
-The wrong move — and the most common one — is re-running \`pnpm test\` three times across the whole project to "confirm" the failures are flaky. That's a ~10-minute wall-clock cost that the empty-intersection proof would have given you in seconds.
+1. \`failingPaths\` ∩ \`changedPaths\` (from \`git diff ${baseCommitSha}..HEAD --name-only\`) = ∅ → **unrelated**, mark \`pass\`, cite both sets explicitly in findings, add a one-line WARNING noting the pre-existing failure.
+2. Intersection non-empty → the failure is yours: \`fail\` + BLOCKER.
+3. Plausibly transitively-impacted (e.g. a snapshot test in an unchanged file depending on a changed component) → ONE isolated re-run. If it passes, classify as **flaky**, \`pass\` with a one-line WARNING.
 
 **Tools.**
-- Mechanical checks execute through the shell (the project's \`yarn\` / \`pnpm\` / \`cargo\` scripts, the project's secrets scanner (e.g., \`gitleaks\`) or equivalent, manifest diff via \`git diff\`).
-- UI smoke checks of the new diff, when the diff touches rendered UI, drive the running app via the chrome-devtools MCP (including reading console messages).
-- Do NOT write to Linear (no question threads, no comments).
+- Mechanical checks execute through the shell (project scripts, secrets scanner, \`git diff\`).
+- UI smoke checks (when the diff touches rendered UI) drive the running app via the chrome-devtools MCP, including console messages.
+- Do NOT write to Linear.
 
-**Parallel mechanical checks.** Apply the parallel investigation discipline (below) to overlap the cheap checks with the expensive ones — \`build\` and \`unit-tests\` are the slow path; while they run, spawn sub-agents for \`type-check\`, \`lint\`, \`secrets-scan\`, \`dep-manifest\`, \`diff-scope\`, and \`acceptance-test-mapping\` to run concurrently. Each sub-agent returns its check's \`pass | fail | skip\` status plus the command output / file references that prove it. YOU merge into the final \`mechanicalChecks\` map. Sub-agents may not write to disk — they run read-only commands (\`tsc --noEmit\`, \`yarn lint\` against the working tree as it stands, \`git diff\`, the secrets scanner) and report the result; the build/test phases that DO write to disk stay in your main session so two sub-agents don't race on \`.cache/\` or \`node_modules/.vite/\`.
+**Parallel mechanical checks.** Apply the parallel investigation discipline (below): while \`build\` and \`unit-tests\` run, spawn read-only sub-agents for \`type-check\`, \`lint\`, \`secrets-scan\`, \`dep-manifest\`, \`diff-scope\`, \`acceptance-test-mapping\`. Each returns its \`pass | fail | skip\` status plus command output; you merge into \`mechanicalChecks\`. Sub-agents may not write to disk — keep build/test in your main session so they don't race on \`.cache/\` or \`node_modules/.vite/\`.
 
 # Adversarial qualitative review
 Apply the adversarial review rules. Classify findings as BLOCKER or WARNING. Zero findings requires explicit justification.
 
 # Oscillation detection (routing work)
-On iteration 1 there are no prior iterations — skip this section entirely (do NOT include a \`## Position changes vs. prior iterations\` section in your findings file).
+On iteration 1: skip entirely (do NOT include a \`## Position changes vs. prior iterations\` section).
 
-On iteration 2 or later: compare current findings to prior implementation-loop iterations. A position reversal is any of:
-- A \`BLOCKER\` in iteration N-1 that is silently absent (or now \`pass\`) in iteration N
-- A passed item in iteration N-1 that is newly flagged \`BLOCKER\` in iteration N
-- The same finding cycling between \`BLOCKER\` and \`WARNING\` across iterations
+Iteration ≥ 2: compare current findings to prior implementation-loop iterations. Position reversals:
+- A \`BLOCKER\` in iter N-1 silently absent (or now \`pass\`) in iter N
+- A passed item in iter N-1 newly flagged \`BLOCKER\` in iter N
+- Same finding cycling between \`BLOCKER\` and \`WARNING\` across iterations
 - Repeated loop-back to the same layer ≥ 3 times
 
-Document reversals in a \`## Position changes vs. prior iterations\` section in your findings file. Persistent oscillation biases you toward returning \`loop-back\` with a clear note in the findings, so the next Router invocation can escalate via Mode B.
+Document in a \`## Position changes vs. prior iterations\` section. Persistent oscillation biases toward \`loop-back\` with a clear note so the next Router can escalate via Mode B.
 
 # Verdict rule
-All returns use \`status: DONE\` (you're the routing authority; \`BLOCKED\` is for escalation only). The \`verdict\` field carries the routing outcome:
-- \`pass\` — every mechanical check \`pass\` or \`skip\` AND no BLOCKER findings. Next iteration proceeds.
-- \`continue-with-fix\` — mechanical checks all \`pass\`/\`skip\`, but at least one BLOCKER finding the next task agent can directly address (no planning-layer change). Set this when the fix is local to source code.
-- \`loop-back\` — at least one mechanical-check failure that the next task agent can't reasonably fix, OR a BLOCKER finding rooted in a higher layer. Set \`jumpTo\` to one of: \`planning\` (intent / scope / UX / architecture / API — the Planning agent owns prd / ui-design / tech-plan as a single bundle), \`task-creation\` (task list miscoped or decomposition wrong).
+All returns use \`status: DONE\` (\`BLOCKED\` is for escalation only). The \`verdict\` field carries the routing outcome:
+- \`pass\` — every mechanical check \`pass\`/\`skip\` AND no BLOCKER findings.
+- \`continue-with-fix\` — mechanical checks all \`pass\`/\`skip\`, at least one BLOCKER the next task agent can fix locally in source.
+- \`loop-back\` — mechanical-check failure beyond the next task agent's reach, OR BLOCKER rooted in a higher layer. Set \`jumpTo\` to \`planning\` (intent / scope / UX / architecture / API — Planning owns prd / ui-design / tech-plan as a bundle) or \`task-creation\` (task list miscoped / decomposition wrong).
 
 # Output
 - Always write findings to \`${findingsPath}\` (even on \`pass\`).
-- Always include \`mechanicalChecks\` in the JSON return (every check named above must appear, with \`pass\` / \`fail\` / \`skip\`).
-- git commit and push the findings file.
+- Always include \`mechanicalChecks\` in the JSON return — every check above with \`pass\` / \`fail\` / \`skip\`.
+- git commit and push.
 
 ${MECHANICAL_DEFINITION_OF_DONE}
 
@@ -332,23 +323,22 @@ export function buildShallowReviewPostBlockedPrompt(args: {
   return `You are the **Step 6b Shallow Review agent (post-BLOCKED mode)** for ticket ${ticketLabel} (implementation iteration ${iteration}).
 
 # Trigger
-Task agent returned \`BLOCKED\` with \`reason: "${blockReason}"\`${implicatedLayer ? ` and \`implicatedLayer: "${implicatedLayer}"\`` : ""}. You skip mechanical checks (there is no diff to review) and act purely as the routing authority.
+Task agent returned \`BLOCKED\` with \`reason: "${blockReason}"\`${implicatedLayer ? ` and \`implicatedLayer: "${implicatedLayer}"\`` : ""}. No diff exists; act purely as the routing authority.
 
 # What you read
 - The task flag at \`${taskFlagPath}\`.
-- Planning artifacts: \`${FILES.prd.path(ticketLabel)}\`, \`${FILES.uiDesign.path(ticketLabel)}\`, \`${FILES.techPlan.path(ticketLabel)}\` — produced by the Planning agent at step 1.
-- Task graph: \`${FILES.tasks.path(ticketLabel)}\` — produced by Task Creation at step 5.
+- Planning artifacts: \`${FILES.prd.path(ticketLabel)}\`, \`${FILES.uiDesign.path(ticketLabel)}\`, \`${FILES.techPlan.path(ticketLabel)}\`.
+- Task graph: \`${FILES.tasks.path(ticketLabel)}\`.
 
 # Behavior
-- Read the flag's \`reason\` and derive \`jumpTo\`:
-  - \`blocked_by-cycle\` → \`jumpTo: "task-creation"\`
-  - \`all-tasks-blocked-no-progress\` → \`jumpTo: "task-creation"\`
-  - \`ui-delta-out-of-scope\` → \`jumpTo: "planning"\` (the Planning agent owns ui-design.md).
-  - \`plan-contradiction\` → use \`implicatedLayer\` verbatim. \`implicatedLayer\` is one of \`planning\` | \`task-creation\` — copy it directly into \`jumpTo\` (same enum, same strings).
-  - \`other\` → \`jumpTo: "task-creation"\` with a clear note in the findings explaining the routing choice.
-- Always return \`status: DONE\`, \`verdict: "loop-back"\`. You NEVER return \`pass\` or \`continue-with-fix\` in this mode.
-- Write findings to \`${findingsPath}\` capturing what the task flag said and why you chose the given \`jumpTo\`. The findings file is the only artifact you write; \`mechanicalChecks\` in the JSON return may be omitted (no diff exists).
-- git commit and push.
+Derive \`jumpTo\` from the flag's \`reason\`:
+- \`blocked_by-cycle\` → \`task-creation\`
+- \`all-tasks-blocked-no-progress\` → \`task-creation\`
+- \`ui-delta-out-of-scope\` → \`planning\` (Planning owns ui-design.md)
+- \`plan-contradiction\` → \`implicatedLayer\` verbatim (\`planning\` | \`task-creation\`)
+- \`other\` → \`task-creation\` with a routing-choice note in findings
+
+Always return \`status: DONE\`, \`verdict: "loop-back"\` (never \`pass\` / \`continue-with-fix\` in this mode). Write \`${findingsPath}\` capturing the flag content and routing rationale; \`mechanicalChecks\` may be omitted. git commit and push.
 
 ${FINDINGS_FILE_SCHEMA}
 

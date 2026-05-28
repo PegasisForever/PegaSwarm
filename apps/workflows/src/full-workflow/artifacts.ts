@@ -97,19 +97,15 @@ status: <DONE | NO_OP | BLOCKED | FAILED>
 - <decision>: <brief reasoning>
 
 ## Files / sections inspected
-<List the load-bearing files (and sections / line ranges where applicable) you actually read or grepped this run. Skip your own output files. Skip files you only opened to commit them. The goal: a future reader can tell which corners of the repo informed your decisions vs. which you inferred.>
+<Load-bearing files / sections / line ranges you actually read or grepped. Skip your own outputs.>
 - <path[#section] or path:Lstart-end>: <what you took from it>
 
 ## Considered then dropped
-<Positions you took mid-run and then reversed, discarded, or downgraded. This is the highest-signal section for tuning the workflow — DO NOT compress it to look polished. Examples by role:
-  • source agent: a decision you initially made and then reversed (e.g., "first I planned to use window.location.href, then re-read urls.ts and switched to canonical")
-  • reviewer: a finding you drafted and then retracted or reclassified (e.g., "almost filed BLOCKER on double-encoding; re-read orderPath impl and confirmed safe")
-  • routing authority: an escalation you nearly made (Linear post / loop-back / BLOCKED) and what reversed your mind
-Omit only if you genuinely had no reversals.>
+<Positions you reversed, discarded, or downgraded mid-run. Highest-signal section — don't polish. Source agents: reversed decisions. Reviewers: retracted / reclassified findings. Routing authorities: near-escalations. Omit only if no reversals.>
 - <what was considered>: <what reversed it>
 
 ## Dead ends and retries
-<Mechanical approaches that failed and had to be redone. Examples: a build that failed and needed config tweaks, a publish that hit a size cap and required trimming, a story-id that took several tries to resolve, an accidental file modification you reverted with git restore. Be specific about the failure mode and what fixed it. Omit only if everything worked first try.>
+<Mechanical approaches that failed and got redone (failed builds, oversized publishes, accidental edits reverted with git restore). Specific failure mode + fix. Omit if everything worked first try.>
 - <what failed>: <what fixed it>
 
 ## Ambiguities encountered
@@ -240,16 +236,12 @@ For each screen or surface touched:
     template: `# Summary: <ticket-id> — <feature name>
 
 ## What shipped
-One short paragraph (3-5 sentences) distilling what the PR implements,
-in product terms. Read like a release-notes entry, not a tech narrative.
+One short paragraph (3-5 sentences) — product terms, release-notes tone.
 
 ## Architectural decisions (worth preserving)
-The 2-5 decisions a future engineer reading this PR would want to understand:
+2-5 non-obvious / counterintuitive choices a future engineer would want to know:
 - <decision>: <one-line rationale>
 - <decision>: <one-line rationale>
-
-(Omit "we used React" / "we used the existing useFoo hook" — keep only
-non-obvious or counterintuitive choices.)
 
 ## Code changes
 - \`path/to/new-file.ts\` (new, NN lines) — one-line description
@@ -265,16 +257,11 @@ non-obvious or counterintuitive choices.)
 - **Migration safety** / **Public API surface** (cross-cutting, when run): pass / fail — one-line summary
 
 ## Open WARNINGs (non-blocking)
-Brief list of WARNINGs from the deep review that did not block merge.
-These are visible to the human approver at PR review time; documented here
-so the merged history retains the context.
+Deep-review WARNINGs that did not block merge; retained for the merged history.
 
 ## Out-of-scope follow-ups
-Linear tickets the PR agent filed for pre-existing or out-of-scope bugs
-discovered during this run:
-- [<TICKET-ID>](https://linear.app/...) — <one-line description, with link to the originating finding>
-
-(Omit this section entirely if no follow-ups were filed.)
+Linear tickets filed for pre-existing or OOS bugs discovered this run (omit section if none):
+- [<TICKET-ID>](https://linear.app/...) — <one-line description, with link to originating finding>
 
 ## Pipeline metadata
 - Prototype iterations: N

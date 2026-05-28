@@ -82,49 +82,44 @@ export function buildDeepReviewCoordinatorPrompt(args: {
   const anchorBlock = githubRemoteUrl
     ? `# Step 0 — Compute the diff anchor
 
-The Shallow Review at step 6b has already merged upstream (\`${baseBranch}\` on \`${githubRemoteUrl}\`) into the working branch — your HEAD already reflects the agent's work plus the latest upstream. You do NOT merge or fetch-and-merge here. You only need to compute the correct **diff anchor** for the downstream deep reviewers, so their \`git diff $ANCHOR..HEAD\` shows the agent's net contribution (not upstream churn).
+Shallow Review (6b) already merged upstream (\`${baseBranch}\` on \`${githubRemoteUrl}\`) into HEAD; do not merge again. Compute the anchor so downstream reviewers' \`git diff $ANCHOR..HEAD\` shows only the agent's net contribution:
 
-1. \`gh auth setup-git\`
-2. \`git remote add github ${githubRemoteUrl} 2>/dev/null || git remote set-url github ${githubRemoteUrl}\`
-3. \`git fetch github ${baseBranch}\` — just to refresh the local view of \`github/${baseBranch}\`. Do not merge.
-4. \`ANCHOR=$(git merge-base HEAD github/${baseBranch})\` — the most-recent commit common to HEAD and upstream's tip. After Shallow Review's earlier merge this equals the upstream SHA it merged in; if upstream has advanced since, this stays at that merged SHA (you don't need to re-merge in this step).
-5. \`echo "deepReviewAnchorSha=$ANCHOR"\` — record it; return as the \`deepReviewAnchorSha\` field in your JSON output.
+\`\`\`
+gh auth setup-git
+git remote add github ${githubRemoteUrl} 2>/dev/null || git remote set-url github ${githubRemoteUrl}
+git fetch github ${baseBranch}
+ANCHOR=$(git merge-base HEAD github/${baseBranch})
+\`\`\`
 
-If the fetch fails (auth, network, base-branch missing), fall back to \`ANCHOR=${baseCommitSha}\` and proceed. The deep reviewers' diff will be slightly broader than ideal but the area-split work below is unaffected.
+Return \`$ANCHOR\` as \`deepReviewAnchorSha\`. If the fetch fails, fall back to \`ANCHOR=${baseCommitSha}\`.
 
 `
     : `# Step 0 — Compute the diff anchor
 
-No GitHub remote was configured for this run. Set \`deepReviewAnchorSha\` in your return to the pipeline-start anchor \`${baseCommitSha}\` and use \`git diff ${baseCommitSha}..HEAD\` for the area-split work below.
+No GitHub remote configured. Set \`deepReviewAnchorSha = ${baseCommitSha}\` and use \`git diff ${baseCommitSha}..HEAD\` below.
 
 `
 
   return `You are the **Step 7 Feature Area Coordinator** for ticket ${ticketLabel} (deep-review pass ${pass}).
 
 ${anchorBlock}# What you read
-- Cumulative diff. Use \`git diff $ANCHOR..HEAD\` (where \`$ANCHOR\` is the value you computed in Step 0). If the SHA is not reachable (the sandbox may be a shallow clone), first run \`git fetch --depth=100 origin $ANCHOR\`; if that still fails, deepen further with \`--depth=500\` or use \`git fetch --unshallow\`.
+- Cumulative diff via \`git diff $ANCHOR..HEAD\`. If \`$ANCHOR\` isn't reachable (shallow clone), deepen with \`git fetch --depth=100 origin $ANCHOR\` (or \`--unshallow\`).
 - Planning artifacts: \`${FILES.prd.path(ticketLabel)}\`, \`${FILES.uiDesign.path(ticketLabel)}\`, \`${FILES.techPlan.path(ticketLabel)}\`, \`${FILES.tasks.path(ticketLabel)}\`, \`${FILES.projectContext.path(ticketLabel)}\` (if present).
 
 # Behavior
-1. Identify distinct functional **areas** in the diff (e.g. \`checkout-flow\`, \`user-profile\`, \`notifications-pipeline\`). For each, give an \`id\` (kebab-case, used as the area filename slug), a one-line \`description\`, and the list of \`touchedFiles\` (relative paths).
-2. Identify which **cross-cutting checks** are relevant given the diff. Available checks: ${CROSS_CUTTING_CHECKS.map((c) => `\`${c}\``).join(", ")}. Include only the ones that actually have work to evaluate (e.g., include \`migration-safety\` only if migrations were touched). \`constitution-compliance\` runs unless the diff is trivially empty.
-3. Return JSON conforming to the output schema (\`status: DONE\` with \`deepReviewAnchorSha\` + \`areas\` + \`crossCuttingChecks\`). Do NOT write any files this step — the orchestrator routes the per-area / per-check reviewers based on your return.
+1. Identify distinct functional **areas** in the diff (e.g. \`checkout-flow\`, \`user-profile\`, \`notifications-pipeline\`). For each, give an \`id\` (kebab-case, used as the area filename slug), a one-line \`description\`, and \`touchedFiles\` (relative paths).
+2. Identify which **cross-cutting checks** are relevant. Available: ${CROSS_CUTTING_CHECKS.map((c) => `\`${c}\``).join(", ")}. Include only ones with actual work to evaluate (e.g., \`migration-safety\` only if migrations were touched).
+3. Return JSON matching the schema. Do not write files — the orchestrator routes reviewers from your return.
 
-# Area sizing heuristic
-**Each area should be roughly one day of work for a senior human engineer to fully review in detail** (read every line of the diff in that area, trace integration sites, run the relevant tools, write a thoughtful review). Use this as your sizing anchor:
+# Area sizing
+**Each area ≈ one day of senior-engineer review work.** A small single-component feature (~few hundred LOC, one folder) is **one area** — don't split a coherent feature by sub-folder or file. A change genuinely spanning multiple concerns (new UI + new endpoint + migration; or refactor touching auth + routing + theming) is **multiple areas**, sized ~1 day each. Under a few hours → fold in or drop; multiple days → split along a real seam (module / concern / code-owner).
 
-- A small, single-component feature (~few hundred LOC, one folder, no cross-module concerns) is **one area** — do not split it by sub-folder, by component-vs-integration-site, or by file just because the diff has multiple files. Splitting a single coherent feature into 2 areas multiplies reviewer count without adding analytical depth — the per-angle reviewers will end up duplicating work and converging on the same findings.
-- A larger feature that genuinely spans multiple concerns (e.g., new UI surface + new backend endpoint + new migration; or a refactor touching auth + routing + theming) is **multiple areas**, sized so each one is ~1 day for a human.
-- If you find yourself drafting an area whose review would take under a few hours, that area is too small — fold it into a sibling area or drop it. Conversely if an area would take multiple days, split it along a real seam (different module, different concern, different code-owner).
-
-A useful self-check: if you can't imagine a human reviewer being meaningfully busier reviewing area X separately than they would be reviewing X-as-part-of-its-natural-parent, X shouldn't be its own area.
-
-The matrix multiplies — each area you create spawns 6 angle reviewers (one per \`desktop-ux\`, \`mobile-ux\`, \`security\`, \`performance\`, \`correctness\`, \`simplify\`). Two areas means 12 reviewer agentRuns. Spend areas like a budget.
+The matrix multiplies: each area spawns 6 angle reviewers (\`desktop-ux\`, \`mobile-ux\`, \`security\`, \`performance\`, \`correctness\`, \`simplify\`). Spend areas like a budget.
 
 # Notes
-- Empty \`areas\` is allowed; in that case only cross-cutting reviewers will run.
-- Choose area boundaries so each (angle × area) reviewer can read a focused subset of the diff without overlap. If two areas share a file, that's OK — note it in the description.
-- It is the **reviewer's** job to detect when its angle has nothing meaningful to evaluate (no auth touched → \`security\` will \`skip\` all its checks; no new chunks / no SQL → \`performance\` will \`skip\` likewise). Do NOT pre-prune the angle list to "save reviewer time" — every angle × area pair is spawned regardless, and reviewers who have nothing to review return \`pass\` quickly via \`skip\`. Your job here is sizing **areas**, not selecting **angles**.
+- Empty \`areas\` is allowed; only cross-cutting reviewers run then.
+- Shared files between areas are fine — note it in the description.
+- Don't pre-prune angles — every (angle × area) pair is spawned and irrelevant ones \`skip\` themselves. Your job is sizing **areas**, not selecting **angles**.
 
 ${PIPELINE_OVERVIEW}
 

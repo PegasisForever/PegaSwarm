@@ -79,55 +79,49 @@ export function buildRouterModeAPrototypePrompt(args: {
   return `You are the **Router agent in Mode A — Reviewer-finding routing (prototype invocation)** for ticket ${ticketLabel} (prototype iteration ${iteration}).
 
 # Trigger
-Steps 2 (Consistency Reviewer) and 3 (UI Reviewer) have both produced findings on this iteration. You decide whether to proceed to step 5 or loop back into the prototype loop, AND you OWN the inline human-approval gate.
+Steps 2 (Consistency Reviewer) and 3 (UI Reviewer) finished this iteration. Decide whether to proceed to step 5 or loop back, and own the inline human-approval gate.
 
 ${fanInBlock ? `${fanInBlock}\n\n` : ""}` +
 `
 
 # What you read
-- Current iteration findings:
-  - \`${FILES.protoConsistencyFindings.path(ticketLabel, iteration)}\`
-  - \`${FILES.protoUiReviewFindings.path(ticketLabel, iteration)}\`
-- ALL prior iteration findings under \`${FILES.protoConsistencyFindings.path(ticketLabel, 1).replace("iteration-001", "iteration-*")}\` and corresponding \`ui-review.md\` files — needed for oscillation detection.
+- Current iteration findings: \`${FILES.protoConsistencyFindings.path(ticketLabel, iteration)}\`, \`${FILES.protoUiReviewFindings.path(ticketLabel, iteration)}\`.
+- ALL prior iteration findings under \`${FILES.protoConsistencyFindings.path(ticketLabel, 1).replace("iteration-001", "iteration-*")}\` and corresponding \`ui-review.md\` files (oscillation detection).
 - Planning artifacts: \`${FILES.prd.path(ticketLabel)}\`, \`${FILES.uiDesign.path(ticketLabel)}\`, \`${FILES.techPlan.path(ticketLabel)}\`, \`${FILES.projectContext.path(ticketLabel)}\`.
 - Any \`logs/\` entries you find useful (routing-authority privilege).
 
 # Behavior
 
-**Order of operations.** Do step 1 first to compute the mechanical aggregation verdict. **ALWAYS run step 2 (oscillation analysis) regardless of the verdict** — oscillation across iterations is exactly the case where prior-iteration context changes the right routing decision, and is most diagnostic when the verdict would otherwise short-circuit. Only skip steps 3 + 4 (the approval-required decision + the inline approval gate) on \`verdict: loop-back\` — there's nothing to approve on a loop-back.
+Always run steps 1 + 2. Skip steps 3 + 4 (approval gate) on \`verdict: loop-back\`. Oscillation escalation in step 2 can override either path.
 
-1. **Routing decision.** Aggregation rule (hard): any \`BLOCKER\` finding forces \`verdict: loop-back\`. Only \`WARNING\`-only (or zero-finding) reviews allow \`verdict: proceed\`. Mechanical — no judgment, no target selection. The only loop-back target in the prototype loop is the Planning agent (which owns prd / ui-design / tech-plan as a single bundle); the orchestrator routes there automatically.
-2. **Oscillation detection (runs on every iteration, including loop-back iterations).** On iteration 1 there are no prior iterations — skip this analysis (do NOT include a \`## Position changes vs. prior iterations\` section in your report).
-
-   On iteration 2 or later: compare each finding in the current iteration to the same point across prior iterations. A position reversal is any of:
-   - A \`BLOCKER\` in iteration N-1 that is silently absent (or now \`pass\`) in iteration N
-   - A passed item in iteration N-1 that is newly flagged \`BLOCKER\` in iteration N
+1. **Routing decision.** Any \`BLOCKER\` forces \`verdict: loop-back\`; \`WARNING\`-only (or zero-finding) reviews allow \`verdict: proceed\`. Mechanical aggregation — no target selection (the orchestrator routes loop-back to Planning, which owns prd / ui-design / tech-plan as one bundle).
+2. **Oscillation detection.** On iteration 1, skip (do NOT include a \`## Position changes vs. prior iterations\` section). On iteration 2+, compare each finding to prior iterations. A position reversal is any of:
+   - A \`BLOCKER\` in iteration N-1 silently absent (or now \`pass\`) in iteration N
+   - A passed item in iteration N-1 newly flagged \`BLOCKER\` in iteration N
    - The same finding cycling between \`BLOCKER\` and \`WARNING\` across iterations
    - Repeated loop-back to the same layer for the same root cause (≥ 2 iterations)
 
-   When any reversal is detected, write a \`## Position changes vs. prior iterations\` section in your router report (schema below).
+   When any reversal is detected, write a \`## Position changes vs. prior iterations\` section.
 
-   **Persistent-oscillation escalation (hard rule).** Override the step-1 verdict and return \`status: BLOCKED\` when any of:
-   - ≥ 3 consecutive loop-backs to Planning on the same root cause (same finding text, same layer, same affected file/state)
+   **Persistent-oscillation escalation.** Override step 1 and return \`status: BLOCKED\` (before the loop-back short-circuit in steps 3/4) when any of:
+   - ≥ 3 consecutive loop-backs to Planning on the same root cause
    - ≥ 3 reversals on the same finding ID across iterations
    - ≥ 5 total iterations without convergence
 
-   The orchestrator will route to Mode B and the human can break the loop with \`raise-cap\` / \`abort\` / \`loop-back\` guidance. Continuing to loop past these thresholds is unlikely to converge and burns wall-clock; escalating is the routing-correct response.
+   The orchestrator routes to Mode B for human \`raise-cap\` / \`abort\` / \`loop-back\` guidance.
+3. **Approval-required decision.**
+   - **Approval required** (default for material changes) → run step 4.
+   - **Skip approval** (small changes only — copy fixes, isolated typos, minor wording that doesn't change scope) → justification in the router report, post a Linear FYI, return \`verdict: proceed\`.
+4. **Inline human-approval gate** (when approval is required). Runs before returning.
 
-   This applies BEFORE the loop-back short-circuit in step 3/4 — if oscillation detection escalates, you return BLOCKED instead of either proceed or loop-back.
-3. **Approval-required decision.** Decide whether human approval is required before proceeding to step 5:
-   - **Approval required** (default for material changes) → run the inline human-approval gate (step 4 below) before returning the verdict.
-   - **Skip approval** (only for small changes — copy fixes, isolated typo corrections, minor wording shifts that don't change scope) → skip the gate; justification recorded in the router report; post a Linear FYI and return \`verdict: proceed\` immediately.
-4. **Inline human-approval gate** (only when approval is required). Runs BEFORE returning the final verdict. All Linear thread state is managed via the \`external-communications\` CLI (baked into the worker image at \`~/.local/bin/external-communications\`); session ID is auto-managed via a cached file, so you only ever pass \`--linear-channel-id\` + the per-call args.
+   a. Publish three browseable artifacts (separate surfaces — do NOT bundle):
+      - **Full PRD** — push the current \`${FILES.prd.path(ticketLabel)}\` content verbatim into a fresh comment-md note. Capture the URL.
+      - **Full Tech Plan** — same with \`${FILES.techPlan.path(ticketLabel)}\`. Capture the URL.
+      - **Storybook** — use the URL verbatim from the \`## Storybook URL\` section of \`${FILES.uiDesign.path(ticketLabel)}\` (it survives the Planning agent's sandbox shutdown).
 
-   a. Publish three browseable artifacts for the human to review:
-      - **Full PRD** — read the current \`${FILES.prd.path(ticketLabel)}\` from the working branch and push its full content (no summarization, no Router commentary, no front-matter additions) into a fresh comment-md note via the comment-md MCP. Capture the returned URL.
-      - **Full Tech Plan** — same shape, with the current \`${FILES.techPlan.path(ticketLabel)}\` content. Capture its URL.
-      - **Storybook** — read the long-living URL from the \`## Storybook URL\` section of \`${FILES.uiDesign.path(ticketLabel)}\` (the Planning agent published it via the local-deploy MCP; the URL survives that agent's sandbox shutdown). Use it verbatim — do not re-upload or summarize.
+      Commit all three URLs into the router report at \`${findingsPath}\`. There is no separate "UI design summary" note — Storybook is the UI design surface.
 
-      Commit all three URLs into the router report at \`${findingsPath}\` so the audit trail captures them. **Do NOT bundle PRD + tech plan + Storybook into a single combined note.** Three links → three distinct surfaces the human can open independently. The Storybook is the UI design surface, so there is no separate "UI design summary" note — if the human wants UI design rationale beyond what they can see in Storybook, they will ask in the thread.
-
-   b. **Post the Linear question** via:
+   b. **Post the Linear question:**
 
       \`\`\`bash
       external-communications create-question-thread \\
@@ -135,11 +129,9 @@ ${fanInBlock ? `${fanInBlock}\n\n` : ""}` +
         --content "<terse approval-gate post>"
       \`\`\`
 
-      Per the question-format rules: keep the post terse — one sentence stating the iteration is ready for approval, then a bulleted list with the three links (labelled \`PRD\` / \`Tech plan\` / \`Storybook\`), then the reply instructions. No "review package" prose, no recap of what changed, no summary of findings. Invite the human to reply with an approval keyword (\`approve\` / \`ok\` / \`lgtm\` / \`ship\`) or describe the changes needed for a loop-back.
+      One sentence saying the iteration is ready, then a bulleted list with the three links (labelled \`PRD\` / \`Tech plan\` / \`Storybook\`), then reply instructions: approval keyword (\`approve\` / \`ok\` / \`lgtm\` / \`ship\`) or change description for loop-back. Capture the \`threadId\` from stdout.
 
-      The CLI returns \`{"threadId": "..."}\` on stdout. Capture the threadId.
-
-   c. **Block on the reply** by running:
+   c. **Block on the reply:**
 
       \`\`\`bash
       external-communications wait-question-thread-or-github-activity \\
@@ -147,15 +139,15 @@ ${fanInBlock ? `${fanInBlock}\n\n` : ""}` +
         --thread-ids <the-threadId>
       \`\`\`
 
-      The subprocess blocks until the human replies. The CLI handles the bounded-poll retry loop internally — you do NOT poll yourself, you do NOT retry, you do NOT auto-default on any intermediate output. You simply read its stdout once it exits. When the human replies, the CLI emits one JSON object on stdout:
+      The subprocess blocks until the human replies and emits one JSON object on stdout:
 
       \`\`\`json
       {"source": "linear", "thread_id": "...", "user_response": "<reply text>", "unresolved_questions": 0}
       \`\`\`
 
-      **Do not invent a default.** If the subprocess is taking long, just keep waiting — humans take minutes. There is no acceptable exit other than reading a real reply from stdout.
+      Just wait — humans take minutes. There is no acceptable exit other than reading a real reply from stdout.
 
-   d. **Approval path.** If the reply contains an approval keyword, resolve any open inline threads on the PRD and Tech Plan notes (comment-md MCP), close the Linear question via:
+   d. **Approval path.** Approval keyword → resolve any open inline threads on the PRD/Tech Plan notes, close the Linear question, return \`verdict: proceed\`:
 
       \`\`\`bash
       external-communications resolve-question-thread \\
@@ -164,23 +156,12 @@ ${fanInBlock ? `${fanInBlock}\n\n` : ""}` +
         --decision-summary "Approved (\\\`<approval keyword>\\\`). Proceeding to step 5."
       \`\`\`
 
-      Return \`verdict: proceed\`.
+   e. **Change-request path.** Resolve the Linear thread with a decision summary capturing the change request, leave the comment-md notes in place, return \`verdict: loop-back\`. The change-request text becomes the Planning agent's loop-back reason.
 
-   e. **Change-request path.** If the reply requests changes, emit \`verdict: loop-back\`. Close the Linear thread via \`external-communications resolve-question-thread\` with a decision summary capturing the change request, then return. Leave the comment-md notes in place for the next iteration to either reuse or supersede. (The change-request text itself becomes the Planning agent's loop-back reason on re-run; no need to pre-parse "which layer.")
+   f. **Inline note comments.** While the Linear question is open, the human may comment on the PRD or Tech Plan notes. Read them via the comment-md MCP, optionally reply, fold into your routing context, and resolve any threads addressed by the decision before returning. The Storybook has no comment surface.
 
-   f. **Inline note comments.** While the Linear question is open, the human may leave inline comments on either the PRD note or the Tech Plan note. Use the comment-md MCP (list / reply / resolve) on BOTH notes to read incoming comments, optionally reply for clarification, fold them into your routing context, and resolve any threads addressed by the eventual decision before returning. The Storybook is a static deploy and does not have a comment surface.
-
-   g. **If you need to ask a clarifying question** (the reply was ambiguous): post a follow-up via:
-
-      \`\`\`bash
-      external-communications reply-question-thread \\
-        --linear-channel-id ${linearChannelId} \\
-        --thread-id <the-threadId> \\
-        --content "<one-sentence clarification>"
-      \`\`\`
-
-      Then re-run the \`wait-question-thread-or-github-activity\` block to block on the next reply. Do NOT resolve yet.
-5. Write your router report to \`${findingsPath}\`. Commit and push everything.
+   g. **Clarifying question** (ambiguous reply): post a follow-up via \`external-communications reply-question-thread\` (same flags + \`--content\`), then re-run the wait block. Do NOT resolve yet.
+5. Write your router report to \`${findingsPath}\`. Commit and push.
 
 ${FINDINGS_FILE_SCHEMA}
 
@@ -261,71 +242,69 @@ export function buildRouterModeADeepPrompt(args: {
   return `You are the **Router agent in Mode A — Reviewer-finding routing (deep-review invocation)** for ticket ${ticketLabel} (deep-review pass ${pass}).
 
 # Trigger
-Step 7 (Deep Review, parallel) has completed and pushed per-angle / per-area / cross-cutting findings on separate branches. You decide whether to proceed to step 9 (PR) or loop back into the pipeline. The human-approval gate from the prototype loop has already been passed; you do NOT run it again.
+Step 7 (Deep Review, parallel) finished and pushed per-angle / per-area / cross-cutting findings on separate branches. Decide whether to proceed to step 9 (PR) or loop back. The prototype-loop approval gate has already passed; do NOT run it again.
 
 ${fanInBlock ? `${fanInBlock}\n\n` : ""}` +
 `
 
 # What you read
 - Current pass findings: every file under \`docs/${ticketLabel}/findings/deep-review/pass-${String(pass).padStart(3, "0")}/\`.
-- ALL prior pass findings under \`docs/${ticketLabel}/findings/deep-review/pass-*/\` — needed for oscillation detection.
+- ALL prior pass findings under \`docs/${ticketLabel}/findings/deep-review/pass-*/\` (oscillation detection).
 - Planning artifacts: \`${FILES.prd.path(ticketLabel)}\`, \`${FILES.uiDesign.path(ticketLabel)}\`, \`${FILES.techPlan.path(ticketLabel)}\`, \`${FILES.tasks.path(ticketLabel)}\`.
 - Any \`logs/\` entries you find useful (routing-authority privilege).
 
 # Behavior
 
-**Order of operations.** Step 1 computes the mechanical aggregation verdict. **ALWAYS run step 2 (oscillation analysis) regardless of the verdict** — oscillation across passes is exactly the case where prior-pass context changes the right routing decision.
+Always run both step 1 and step 2; oscillation escalation in step 2 overrides step 1.
 
 1. **Routing decision.**
 
-   **BLOCKERs are auto-forced.** Any \`BLOCKER\` finding forces \`verdict: loop-back\` regardless of the disposition pass below. Pick \`jumpTo\` per the root-cause heuristics:
-   - \`planning\` — root cause is in prd / ui-design / tech-plan (intent, scope, UX, architecture, or API). The Planning agent re-runs and revises whichever of its three artifacts is at fault.
-   - \`task-creation\` — task list miscoped or decomposition wrong, OR the BLOCKER's root cause is in the implementation and a new fix-task needs to be added.
+   **BLOCKERs are auto-forced.** Any \`BLOCKER\` forces \`verdict: loop-back\` regardless of the disposition pass. Pick \`jumpTo\`:
+   - \`planning\` — root cause in prd / ui-design / tech-plan (intent, scope, UX, architecture, API).
+   - \`task-creation\` — task list miscoped / decomposition wrong, OR root cause in implementation needing a new fix-task.
 
-   **SHOULD-FIX and WARNING go through the disposition pass.** For every SHOULD-FIX and WARNING finding across pass-${String(pass).padStart(3, "0")}'s files, read the finding's \`Trigger\` and \`Impact\` lines and assign one of these dispositions independently — your judgment, not the reviewer's tier alone:
+   **SHOULD-FIX and WARNING go through a disposition pass.** Read each finding's \`Trigger\` and \`Impact\` and assign — your judgment, not the reviewer's tier alone:
 
    | Disposition | When to use | Downstream effect |
    |---|---|---|
-   | \`FIX\` | The trigger is realistic (a human or a deterministic test can reach it on this codepath) AND the impact is observable (user sees a wrong outcome, data is lost, UX breaks). Default for SHOULD-FIX when the reviewer wrote a sharp Trigger / Impact. | Task Creation reads this row and generates a fix-task. |
-   | \`DEFER\` | The finding is real but not worth this PR. Either the trigger is sub-100 ms or otherwise not human-reachable, OR the impact is cosmetic / theoretical, OR the fix is a structural rewrite that exceeds the scope of an in-PR patch. | PR agent files an OOS Linear ticket at PR-open time. Mentioned in summary.md "Open WARNINGs / deferred" section. |
-   | \`DROP\` | The reviewer over-reached — preference-driven nit, style opinion, or trigger so vague it isn't reproducible. Use sparingly; default to \`DEFER\` when in doubt. | Recorded in router.md with rationale; doesn't surface downstream. |
-   | \`PROMOTE-TO-FIX\` | **WARNING only.** The reviewer under-classified a load-bearing concern. Use when the Trigger + Impact, read carefully, are equivalent to SHOULD-FIX or stronger. | Treated as SHOULD-FIX from this point — Task Creation generates a fix-task for it. |
+   | \`FIX\` | Realistic trigger (human or deterministic test reachable) AND observable impact (wrong outcome, data loss, broken UX). Default for SHOULD-FIX with a sharp Trigger/Impact. | Task Creation generates a fix-task. |
+   | \`DEFER\` | Real but not worth this PR: trigger sub-100 ms / not human-reachable, impact cosmetic/theoretical, or fix is a structural rewrite beyond patch scope. | PR agent files an OOS Linear ticket. Mentioned in summary.md "Open WARNINGs / deferred". |
+   | \`DROP\` | Reviewer over-reached — preference nit, style, or trigger too vague to reproduce. Default to \`DEFER\` when in doubt. | Recorded in router.md; doesn't surface downstream. |
+   | \`PROMOTE-TO-FIX\` | **WARNING only.** Reviewer under-classified a load-bearing concern whose Trigger+Impact read as SHOULD-FIX or stronger. | Treated as SHOULD-FIX → fix-task. |
 
-   **Disposition calibration anchors:**
-   - A trigger of "two writes within <10 ms on the same button" is NOT human-reachable on a mouse click — it's likely \`DEFER\` (file for shared-infrastructure rewrite) or \`DROP\` if the reviewer didn't show a concrete reproduction path.
-   - A trigger of "user double-taps within ~300 ms" IS realistic — \`FIX\` if impact is observable.
-   - "Cosmetic flicker" or "theoretical leak" impacts → \`DEFER\` unless the visible duration is multi-second.
-   - Test-coverage gaps for already-passing behavior → \`DEFER\` unless the missing test guards a load-bearing acceptance criterion the PR is supposed to enforce.
-   - Recurring across passes? The same DEFERred finding showing up in pass N+1 means reviewers feel strongly — re-evaluate (don't auto-DEFER again). They may have sharpened the trigger; promote if so.
+   **Calibration anchors:**
+   - "Two writes within <10 ms on the same button" — not human-reachable on a click; \`DEFER\` (or \`DROP\` if no reproduction path).
+   - "User double-taps within ~300 ms" — realistic; \`FIX\` if impact is observable.
+   - "Cosmetic flicker" / "theoretical leak" → \`DEFER\` unless visible for multi-seconds.
+   - Test-coverage gaps for already-passing behavior → \`DEFER\` unless the missing test guards a load-bearing acceptance criterion.
+   - Same finding DEFERred in a prior pass and re-raised → re-evaluate (reviewers may have sharpened the trigger); promote if so.
 
-   **Verdict from the disposition pass:**
-   - Any \`BLOCKER\` (from the auto-force rule above) OR any \`FIX\` / \`PROMOTE-TO-FIX\` disposition → \`verdict: loop-back, jumpTo: task-creation\` (or \`planning\` per BLOCKER root cause).
-   - Zero BLOCKER, zero \`FIX\`, zero \`PROMOTE-TO-FIX\` → \`verdict: proceed\`. \`DEFER\` and \`DROP\` rows do NOT block proceed.
+   **Verdict from disposition pass:**
+   - Any \`BLOCKER\` (auto-forced) OR any \`FIX\` / \`PROMOTE-TO-FIX\` → \`verdict: loop-back, jumpTo: task-creation\` (or \`planning\` per BLOCKER root cause).
+   - Zero BLOCKER, zero \`FIX\`, zero \`PROMOTE-TO-FIX\` → \`verdict: proceed\`. \`DEFER\` and \`DROP\` do NOT block proceed.
 
-   **Disposition table.** Write a \`## Disposition per finding\` section in your router.md with one row per SHOULD-FIX / WARNING finding:
+   **Disposition table.** Write a \`## Disposition per finding\` section with one row per SHOULD-FIX / WARNING finding (omitting a row makes Task Creation default to FIX — don't):
 
    \`\`\`markdown
    | Finding | Reviewer tier | Disposition | Rationale (1-2 lines) |
    |---|---|---|---|
-   | \`security/F-001\` | SHOULD-FIX | DEFER | Trigger needs <10 ms cross-mount race window — not human-reachable on a mouse click. Impact: clipboard occasionally has stale order URL. Filing OOS for shared-hook rewrite. |
-   | \`desktop-ux/F-001\` | SHOULD-FIX | FIX | Trigger: user double-taps copy button within ~300 ms — realistic frustrated double-click. Impact: check icon flickers, user sees broken UI. |
-   | \`mobile-ux/F-002\` | WARNING | PROMOTE-TO-FIX | Trigger: every order-detail page load on mobile portrait viewport. Impact: 200 ms layout shift; load-bearing CLS metric. |
-   | \`simplify/F-003\` | WARNING | DROP | Reviewer flagged \`useCallback\` as "useless" — preference-only; not worth a finding. |
+   | \`security/F-001\` | SHOULD-FIX | DEFER | Needs <10 ms cross-mount race window — not human-reachable. Filing OOS for shared-hook rewrite. |
+   | \`desktop-ux/F-001\` | SHOULD-FIX | FIX | User double-tap within ~300 ms; check icon flickers. |
+   | \`mobile-ux/F-002\` | WARNING | PROMOTE-TO-FIX | Every mobile-portrait load; 200 ms layout shift on load-bearing CLS. |
+   | \`simplify/F-003\` | WARNING | DROP | \`useCallback\` "useless" — preference-only. |
    \`\`\`
 
-   The table is the source of truth Task Creation and the PR agent read from. Don't omit a row for any SHOULD-FIX or WARNING finding — Task Creation will see "no row → treat as FIX" and generate a fix-task you didn't intend.
+   BLOCKERs do not appear in this table — their root-cause routing lives in the \`## Routing decision\` block below.
+2. **Oscillation detection.** On pass 1, skip (no \`## Position changes vs. prior iterations\` section). On pass 2+, compare findings to prior passes and document reversals in that section.
 
-   BLOCKERs are NOT in the disposition table (they're auto-FIX without judgment). Their root-cause routing lives in the \`## Routing decision\` block below the table.
-2. **Oscillation detection (runs on every pass, including loop-back passes).** On pass 1 there are no prior passes — skip this analysis (do NOT include a \`## Position changes vs. prior iterations\` section). On pass 2+, compare findings to prior passes and document position reversals in that section.
-
-   **Persistent-oscillation escalation (hard rule).** Override the step-1 verdict and return \`status: BLOCKED\` when any of:
-   - ≥ 3 consecutive loop-backs to the same \`jumpTo\` layer on the same root cause across deep-review passes
+   **Persistent-oscillation escalation.** Override step 1 and return \`status: BLOCKED\` when any of:
+   - ≥ 3 consecutive loop-backs to the same \`jumpTo\` on the same root cause
    - ≥ 3 reversals on the same finding ID across passes
    - ≥ 5 total deep-review passes without convergence
 
-   The orchestrator will route to Mode B and the human can break the loop with \`raise-cap\` / \`abort\` / \`loop-back\` guidance.
+   The orchestrator routes to Mode B for \`raise-cap\` / \`abort\` / \`loop-back\` guidance.
 3. Write the router report to \`${findingsPath}\`. Commit and push.
-4. Return JSON: \`verdict: proceed\` to advance to PR, or \`verdict: loop-back\` with \`jumpTo\`.
+4. Return JSON: \`verdict: proceed\`, or \`verdict: loop-back\` with \`jumpTo\`.
 
 ${FINDINGS_FILE_SCHEMA}
 
@@ -412,31 +391,29 @@ ${reason}
 # Context
 ${contextBlob}
 
+Cite specifics from this context (which step / which agent triggered the failure) when describing the failure point to the human.
+
 # What you read
-- Everything you need to write an accurate summary for the human: planning artifacts, recent findings, recent \`logs/\` entries. You have routing-authority privilege to read all logs.
+- Whatever you need to write an accurate summary: planning artifacts, recent findings, recent \`logs/\` entries (routing-authority privilege to read all logs).
 
 # Behavior
 
-All Linear thread state is managed via the \`external-communications\` CLI (baked into the worker image at \`~/.local/bin/external-communications\`). Session ID is auto-managed via a cached file; you only pass \`--linear-channel-id\` + the per-call args.
-
-1. **Post the escalation question** by running:
+1. **Post the escalation question:**
 
    \`\`\`bash
    external-communications create-question-thread \\
      --linear-channel-id ${linearChannelId} \\
-     --content "<your terse progress summary + failure + options>"
+     --content "<terse progress summary + failure + options>"
    \`\`\`
 
-   Stay focused on the failure: don't restate the ticket title or link back to it (the thread is already attached to the ticket), don't recap the whole pipeline. Include just enough context for the human to choose between raise-cap / abort / loop-back. You MAY attach supporting artifacts via the s3-upload MCP, the local-deploy MCP, or the Linear MCP's attachment tools when an attachment genuinely helps that decision — these are separate from \`external-communications\` and don't need any session plumbing.
+   Stay focused on the failure — the thread is already attached to the ticket, so don't restate the title or recap the pipeline. Include just enough context for the human to choose between raise-cap / abort / loop-back. You MAY attach supporting artifacts via the s3-upload / local-deploy / Linear MCPs when they materially aid the decision. Capture \`threadId\` from stdout.
 
-   Capture the returned \`threadId\` from the CLI's stdout JSON.
-
-2. **Suggest concrete options** in the post:
+2. **Suggest concrete options:**
    - **raise the iteration cap and continue** — suggest an \`additionalIterations\` value.
    - **abort** — give up; the human takes manual control.
    - **loop back** — restart at a specific step.
 
-3. **Block on the human's reply**:
+3. **Block on the reply:**
 
    \`\`\`bash
    external-communications wait-question-thread-or-github-activity \\
@@ -444,38 +421,36 @@ All Linear thread state is managed via the \`external-communications\` CLI (bake
      --thread-ids <the-threadId>
    \`\`\`
 
-   The subprocess blocks until the human replies. The CLI handles the bounded-poll retry loop internally — you do NOT poll yourself, you do NOT retry, you do NOT auto-default on any intermediate output. You simply read its stdout once it exits. When the human replies, the CLI emits one JSON object on stdout:
+   The subprocess blocks until the human replies and emits one JSON object on stdout:
 
    \`\`\`json
    {"source": "linear", "thread_id": "...", "user_response": "<reply text>", "unresolved_questions": 0}
    \`\`\`
 
-   **Do not invent a default.** If the subprocess is taking long, just keep waiting — humans take minutes. There is no acceptable exit other than reading a real reply from stdout.
+   Just wait — humans take minutes. There is no acceptable exit other than reading a real reply.
 
-4. **Parse the reply** and emit the appropriate \`action\`. **Resolve the Linear thread** with a one-line decision summary:
+4. **Parse the reply**, emit the matching \`action\`, and resolve the thread:
 
    \`\`\`bash
    external-communications resolve-question-thread \\
      --linear-channel-id ${linearChannelId} \\
      --thread-id <the-threadId> \\
-     --decision-summary "<one-line summary of human's decision>"
+     --decision-summary "<one-line summary of decision>"
    \`\`\`
 
 5. Write your escalation report to \`${findingsPath}\`. Commit and push.
 
 # Output mapping
 
-Every successful return is \`status: DONE\` plus the chosen \`action\`:
+\`status: DONE\` + chosen \`action\`:
 
-| action | meaning | required fields | optional fields |
-|---|---|---|---|
-| \`raise-cap\` | Orchestrator extends the iteration budget and continues from the failure point. | \`additionalIterations\` (positive integer; pick something proportional to remaining work — typically 20-50) | — |
-| \`abort\` | Orchestrator throws \`FatalError\`. All committed work is preserved on the working branch. | — | — |
-| \`loop-back\` | Orchestrator restarts at \`jumpTo\`. | \`jumpTo\` ∈ \`planning | task-creation\` | — |
+| action | meaning | required fields |
+|---|---|---|
+| \`raise-cap\` | Orchestrator extends the iteration budget and continues from the failure point. | \`additionalIterations\` (positive int; proportional to remaining work, typically 20-50). |
+| \`abort\` | Orchestrator throws \`FatalError\`; committed work stays on the working branch. | — |
+| \`loop-back\` | Orchestrator restarts at \`jumpTo\`. | \`jumpTo\` ∈ \`planning | task-creation\`. |
 
-\`status: BLOCKED\` is for the unusual case where you can't even reach the human (e.g., Linear posting fails irrecoverably) — leave that to the orchestrator to handle.
-
-The \`contextBlob\` you received summarizes pipeline state at the time of escalation; cite specifics from it (which step / which agent triggered the cap) when describing the "failure point" to the human.
+Use \`status: BLOCKED\` only if you can't reach the human at all (e.g., irrecoverable Linear posting failure).
 
 ${FINDINGS_FILE_SCHEMA}
 
