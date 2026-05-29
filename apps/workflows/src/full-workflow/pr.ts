@@ -262,13 +262,20 @@ ciGreen         = false   # check-rollup is SUCCESS
 pinged          = false   # merge-decision question thread posted
 \`\`\`
 
-## Step 1 — Request Copilot review (once per invocation)
+## Step 1 — Hide artifacts, then request Copilot review (once per invocation)
+
+Copilot wastes review budget scanning the \`docs/${ticketLabel}/\` artifacts (PRD, tech plan, findings, agent execution log). Commit their removal first, capture the SHA as \`HIDE_COMMIT\`, then request the review:
 
 \`\`\`bash
+git rm -r docs/${ticketLabel}
+git commit -m "Hide artifacts from Copilot review (will revert)"
+${prBranchName ? `git push github HEAD:refs/heads/${prBranchName}` : `git push`}
+HIDE_COMMIT=$(git rev-parse HEAD)
+
 gh pr edit <PR-NUMBER> --add-reviewer copilot-pull-request-reviewer
 \`\`\`
 
-If gh exits non-zero with "not a collaborator" / "Reviews may only be requested from collaborators" / 404 / 422, return \`{ status: "BLOCKED", verdict: "blocked", reason: "missing-copilot", details: "<gh error verbatim>" }\` — do not retry (org-level config). Do NOT re-request Copilot later in this invocation, even after direct-fix pushes; the next invocation handles re-review.
+If \`gh pr edit\` exits non-zero with "not a collaborator" / "Reviews may only be requested from collaborators" / 404 / 422, return \`{ status: "BLOCKED", verdict: "blocked", reason: "missing-copilot", details: "<gh error verbatim>" }\` — do not retry (org-level config). (No need to revert \`HIDE_COMMIT\` first; the next invocation re-fetches PR state.) Do NOT re-request Copilot later in this invocation, even after direct-fix pushes; the next invocation handles re-review.
 
 ## Step 2 — Probe CI configuration once
 
@@ -283,6 +290,15 @@ If empty after 60s, set \`ciGreen = true\` (and note "no CI configured" in invoc
 ## Step 3 — The wait loop (one LLM turn per event)
 
 Fire ONE \`external-communications wait-...\` call per LLM turn. When it returns, read the JSON, classify on the *body*, act, then fire the next wait call. **Do NOT** write a shell \`while\` loop that classifies in-process (e.g. with \`python3 -c\` heredocs grepping for "copilot") — that only sees the author, not the finding content, and silently bypasses the substantive-vs-trivial classification.
+
+**Restore artifacts on first exit from the wait loop.** The very first time the wait loop returns — whether with an event (Copilot review, CI status, human comment, merge) or with \`timeout\` exit 124 — revert \`HIDE_COMMIT\` *before* doing anything else:
+
+\`\`\`bash
+git revert $HIDE_COMMIT --no-edit
+${prBranchName ? `git push github HEAD:refs/heads/${prBranchName}` : `git push`}
+\`\`\`
+
+Track this with a local \`artifactsRestored\` flag (init \`false\`, set \`true\` after the revert) and skip on subsequent events in the same invocation. All commits that come after — loop-back finding files, trivial-fix commits, terminal-merge cleanup, BLOCKED returns — run against the restored tree.
 
 ### The per-event wait command
 

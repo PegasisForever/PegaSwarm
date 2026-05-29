@@ -95,6 +95,11 @@ ${fanInBlock ? `${fanInBlock}\n\n` : ""}` +
 Always run steps 1 + 2. Skip steps 3 + 4 (approval gate) on \`verdict: loop-back\`. Oscillation escalation in step 2 can override either path.
 
 1. **Routing decision.** Any \`BLOCKER\` forces \`verdict: loop-back\`; \`WARNING\`-only (or zero-finding) reviews allow \`verdict: proceed\`. Mechanical aggregation — no target selection (the orchestrator routes loop-back to Planning, which owns prd / ui-design / tech-plan as one bundle).
+
+   **Local overrides to the shared severity-tier table:**
+   - Prototype loop forces \`jumpTo: planning\` always — ignore the \`task-creation\` option listed in the shared severity-tier table.
+   - SHOULD-FIX is deep-review-only; prototype-loop reviewers cannot emit it, so the SHOULD-FIX row of the shared table never applies here.
+   - On multiple findings whose recommendations conflict, reconcile manually so the merged report reads coherently. **Precedence rule:** higher severity wins; on tie, keep both findings under fresh IDs.
 2. **Oscillation detection.** On iteration 1, skip (do NOT include a \`## Position changes vs. prior iterations\` section). On iteration 2+, compare each finding to prior iterations. A position reversal is any of:
    - A \`BLOCKER\` in iteration N-1 silently absent (or now \`pass\`) in iteration N
    - A passed item in iteration N-1 newly flagged \`BLOCKER\` in iteration N
@@ -111,7 +116,7 @@ Always run steps 1 + 2. Skip steps 3 + 4 (approval gate) on \`verdict: loop-back
    The orchestrator routes to Mode B for human \`raise-cap\` / \`abort\` / \`loop-back\` guidance.
 3. **Approval-required decision.**
    - **Approval required** (default for material changes) → run step 4.
-   - **Skip approval** (small changes only — copy fixes, isolated typos, minor wording that doesn't change scope) → justification in the router report, post a Linear FYI, return \`verdict: proceed\`.
+   - **Skip approval** (concrete rule: ALL findings WARNING-tier AND zero PRD scope / acceptance-criteria lines touched this iteration) → justification in the router report, post a Linear FYI, return \`verdict: proceed\`.
 4. **Inline human-approval gate** (when approval is required). Runs before returning.
 
    a. Publish three browseable artifacts (separate surfaces — do NOT bundle):
@@ -160,7 +165,7 @@ Always run steps 1 + 2. Skip steps 3 + 4 (approval gate) on \`verdict: loop-back
 
    f. **Inline note comments.** While the Linear question is open, the human may comment on the PRD or Tech Plan notes. Read them via the comment-md MCP, optionally reply, fold into your routing context, and resolve any threads addressed by the decision before returning. The Storybook has no comment surface.
 
-   g. **Clarifying question** (ambiguous reply): post a follow-up via \`external-communications reply-question-thread\` (same flags + \`--content\`), then re-run the wait block. Do NOT resolve yet.
+   g. **Clarifying question** (ambiguous reply). **Ambiguous-reply criteria:** the reply is NOT in the approval keyword set (\`approve\` / \`ok\` / \`lgtm\` / \`ship\`) AND is NOT an actionable change description (i.e., does not name a concrete edit / scope adjustment / file or section to revise). When both hold, post a follow-up via \`external-communications reply-question-thread\` (same flags + \`--content\`) asking the human to clarify, then re-run the wait block. Do NOT resolve yet.
 5. Write your router report to \`${findingsPath}\`. Commit and push.
 
 ${FINDINGS_FILE_SCHEMA}
@@ -262,6 +267,8 @@ Always run both step 1 and step 2; oscillation escalation in step 2 overrides st
    **BLOCKERs are auto-forced.** Any \`BLOCKER\` forces \`verdict: loop-back\` regardless of the disposition pass. Pick \`jumpTo\`:
    - \`planning\` — root cause in prd / ui-design / tech-plan (intent, scope, UX, architecture, API).
    - \`task-creation\` — task list miscoped / decomposition wrong, OR root cause in implementation needing a new fix-task.
+
+   **Tie-breaker:** when BLOCKERs span both planning- and task-creation-rooted causes, \`planning\` wins (upstream — re-planning subsumes re-decomposition).
 
    **SHOULD-FIX and WARNING go through a disposition pass.** Read each finding's \`Trigger\` and \`Impact\` and assign — your judgment, not the reviewer's tier alone:
 

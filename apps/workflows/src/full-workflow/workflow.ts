@@ -602,6 +602,7 @@ export async function fullWorkflow(input: FullWorkflowInput): Promise<void> {
             pass: K,
             angle,
             area: area.id,
+            touchedFiles: area.touchedFiles,
             baseCommitSha: deepReviewAnchorSha,
           }).then((r) => ({ branch: r.branch })),
         )

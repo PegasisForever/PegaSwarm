@@ -107,9 +107,27 @@ ${anchorBlock}# What you read
 - Planning artifacts: \`${FILES.prd.path(ticketLabel)}\`, \`${FILES.uiDesign.path(ticketLabel)}\`, \`${FILES.techPlan.path(ticketLabel)}\`, \`${FILES.tasks.path(ticketLabel)}\`, \`${FILES.projectContext.path(ticketLabel)}\` (if present).
 
 # Behavior
-1. Identify distinct functional **areas** in the diff (e.g. \`checkout-flow\`, \`user-profile\`, \`notifications-pipeline\`). For each, give an \`id\` (kebab-case, used as the area filename slug), a one-line \`description\`, and \`touchedFiles\` (relative paths).
-2. Identify which **cross-cutting checks** are relevant. Available: ${CROSS_CUTTING_CHECKS.map((c) => `\`${c}\``).join(", ")}. Include only ones with actual work to evaluate (e.g., \`migration-safety\` only if migrations were touched).
-3. Return JSON matching the schema. Do not write files — the orchestrator routes reviewers from your return.
+1. Identify distinct functional **areas** in the diff (e.g. \`checkout-flow\`, \`user-profile\`, \`notifications-pipeline\`). For each, give an \`id\` (kebab-case, used as the area filename slug), a one-line \`description\`, and \`touchedFiles\` (relative paths). The orchestrator injects each area's \`touchedFiles\` directly into the downstream angle reviewer's per-invocation prompt args — no file artifact is needed.
+2. Identify which **cross-cutting checks** are relevant. Available: ${CROSS_CUTTING_CHECKS.map((c) => `\`${c}\``).join(", ")}. Include only ones with actual work to evaluate (concrete include-triggers below).
+3. Return JSON matching the schema below. Do not write any files — the orchestrator routes reviewers and forwards \`touchedFiles\` straight from your return value.
+
+# Expected return shape (inline schema)
+
+\`\`\`ts
+{
+  status: "DONE" | "BLOCKED" | "FAILED",
+  deepReviewAnchorSha: string,
+  areas: Array<{ id: string; description: string; touchedFiles: string[] }>,
+  crossCuttingChecks: Array<${CROSS_CUTTING_CHECKS.map((c) => `"${c}"`).join(" | ")}>,
+}
+\`\`\`
+
+\`NO_OP\` is NOT a valid status for the coordinator — the shared common-values list mentions it ("inspected prior artifacts, nothing in your area needs to change") but that semantic doesn't apply here. When the diff has no reviewable areas AND no cross-cutting checks apply, return \`status: "DONE"\` with \`areas: []\` and \`crossCuttingChecks: []\`. Never return \`NO_OP\`.
+
+# Cross-cutting check include-triggers (apply literally)
+
+- \`migration-safety\` — include iff \`git diff $ANCHOR..HEAD\` touches any migration file. Glob patterns: \`*/migrations/*\`, \`prisma/migrations/**\`, Knex \`*.up.{js,ts}\` / \`*.down.{js,ts}\` pairs, Django \`*/migrations/*.py\`, Rails \`db/migrate/*.rb\`, Flyway/Liquibase \`V*__*.sql\`.
+- \`public-api-surface\` — include iff the diff changes any exported symbol (TS/JS \`export\` additions, removals, signature changes) OR modifies \`package.json#exports\` / \`package.json#main\` / \`package.json#bin\` / a public OpenAPI / GraphQL schema file.
 
 # Area sizing
 **Each area ≈ one day of senior-engineer review work.** A small single-component feature (~few hundred LOC, one folder) is **one area** — don't split a coherent feature by sub-folder or file. A change genuinely spanning multiple concerns (new UI + new endpoint + migration; or refactor touching auth + routing + theming) is **multiple areas**, sized ~1 day each. Under a few hours → fold in or drop; multiple days → split along a real seam (module / concern / code-owner).
@@ -126,6 +144,8 @@ ${PIPELINE_OVERVIEW}
 ${TOOL_NAMING_NOTE}
 
 ${STATUS_RULES}
+
+**Coordinator override of the commit-and-push rule.** The Coordinator has no artifact files (the entire output is the JSON return). On \`DONE\`, commit and push the agent log only — there is nothing else to commit. \`NO_OP\` is never a valid status here (see "Expected return shape" above).
 
 ${agentExecutionLogRules({ ticketLabel, seq, agentName: `step-7-coordinator-pass-${pass}` })}
 `

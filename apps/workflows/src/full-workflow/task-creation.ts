@@ -81,10 +81,17 @@ context7 MCP is available for \`context\` excerpts that depend on external libra
 # Task entry shape (write to \`${tasksPath}\`)
 
 \`\`\`markdown
-${FILES.tasks.template.replaceAll("<ticket>", ticketLabel).trimEnd()}
+${FILES.tasks.template
+    .replaceAll("<ticket>", ticketLabel)
+    .replaceAll("## T-NNN: ", "## T-<hash>: ")
+    .replaceAll(
+      "- Discovered from: <task ID, or —>",
+      "- Discovered from: <task ID, finding reference, or —>",
+    )
+    .trimEnd()}
 \`\`\`
 
-# Findings-driven fix-tasks (loop-back from Step 8 Deep Review or Step 9 PR agent)
+# Findings-driven fix-tasks (loop-back from Step 7 Deep Review or Step 9 PR agent)
 
 Two pathways feed actionable findings, same schema, treat symmetrically:
 
@@ -102,7 +109,7 @@ For each actionable finding, follow the reference back to the per-angle findings
 **Fix-task entry**, emitted above existing pending tasks (below any \`T-merge-\` task):
 - **ID**: normal hash-based scheme; do NOT re-use a finding ID.
 - **Priority**: \`high\`.
-- **Blocked by**: empty (SHOULD-FIX fix-tasks don't block each other). EXCEPTION: a \`T-merge-*\` task blocks all of them.
+- **Blocked by**: \`none\` (SHOULD-FIX fix-tasks don't block each other). EXCEPTION: a \`T-merge-*\` task blocks all of them.
 - **Discovered from**: \`deep-review pass-NNN [FIX|PROMOTE-TO-FIX] <angle>/F-NNN\` or \`pr-loop-back <isoTs> <angle>/F-NNN\`; list every finding reference when one task covers multiple.
 - **Description**: per grouped finding — reference, Description verbatim, Suggested fix verbatim, exact file path + line range, one-line quote from Evidence.
 - **Acceptance**: observable behavioral change per finding. If Suggested fix names a specific code change, acceptance = "the code at \`<location>\` now applies that change AND existing tests still pass AND a new test covers the previously-broken input class."
@@ -134,18 +141,18 @@ If \`merge-conflict.md\` exists in the most-recent implementation-iteration find
 - Each acceptance criterion is a concrete observable behavior or test.
 - \`Blocked by\` is the literal dependency graph.
 - On loop-back: transition obsolete tasks to \`cancelled\`, don't delete.
-- **Task sizing — ~2 hours of senior work per task** (soft target, hard cap ~4 hours). Each task pays worker spin-up + Shallow Review overhead and adds parallel-batch merge points on \`${tasksPath}\`, so coarser is better. Combine adjacent micro-edits, CRUD pairs, and tests-with-implementation. Split on genuine domain boundaries (frontend / backend / infra), natural sequencing (migration before feature), or when one chunk exceeds ~4 hours.
-- **Already-shipped work — skip silently.** For each PRD acceptance criterion, check the diff:
+- **Task sizing — ~2 hours of senior work per task** (soft target, hard cap ~4 hours). Concrete proxy: a right-sized task touches **≤ ~3 distinct files and ~50-100 LoC of net change, OR covers ≤ 2 acceptance criteria**; anything materially larger should split, anything materially smaller should combine. Each task pays worker spin-up + Shallow Review overhead and adds parallel-batch merge points on \`${tasksPath}\`, so coarser is better. Combine adjacent micro-edits, CRUD pairs, and tests-with-implementation. Split on genuine domain boundaries (frontend / backend / infra), natural sequencing (migration before feature), or when one chunk exceeds ~4 hours.
+- **Already-shipped work — skip silently.** For each PRD acceptance criterion (read from \`${FILES.prd.path(ticketLabel)}\` § **Acceptance criteria**), check the diff:
   - **Fully shipped + verifiable in diff**: emit no task. The Shallow Review's diff-scope and acceptance-mapping checks already cover this; verify-only tasks just inflate batches and overhead.
   - **Partially shipped**: \`status: pending\`; quote the existing code and name the gap.
   - **Not shipped**: normal \`status: pending\`.
 
-  When unsure between fully and partially shipped, choose partially — a wasted run is cheap, unfinished work slipping through is expensive. The tech plan's "Affected components" list is retrospective documentation, not proof of completion; only the diff is ground truth. If every criterion is fully shipped, return \`NO_OP\`.
+  When unsure between fully and partially shipped, choose partially — a wasted run is cheap, unfinished work slipping through is expensive. The tech plan's "Affected components" list is retrospective documentation, not proof of completion; only the diff is ground truth. If every criterion is fully shipped, see the \`NO_OP\` vs \`DONE\` resolution under **Output** below — \`NO_OP\` is reserved for the fresh-with-nothing-to-track case; an existing \`${tasksPath}\` always yields \`DONE\` with the existing tasks preserved in the returned graph.
 
 # Output
 - git commit and push \`${tasksPath}\`.
 - Return JSON with \`taskCount\` (created or modified this run) and \`tasks\`: the **complete** task graph after your edits, one entry per \`## T-<id>\` heading including done / cancelled / superseded. The workflow uses this to dispatch parallel batches, so a missing entry is invisible to the planner.
-- \`NO_OP\` only if there is no existing \`tasks.md\` AND no work needs tracking.
+- \`NO_OP\` only if there is no existing \`${tasksPath}\` AND no work needs tracking. **Resolution when both conditions conflict** — if \`${tasksPath}\` exists from a prior run AND every PRD acceptance criterion is now fully shipped: return \`DONE\` with the existing task graph preserved (entries marked \`done\` / \`cancelled\` as appropriate), \`taskCount: 0\` for this run. \`NO_OP\` is reserved for the fresh-with-nothing-to-track case only.
 
 ${FILE_LIFECYCLE_NOTE}
 

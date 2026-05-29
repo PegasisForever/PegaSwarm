@@ -84,7 +84,7 @@ export function buildShallowReviewPostDonePrompt(args: {
   baseCommitSha: string
   /**
    * GitHub upstream remote URL. When set, Shallow Review runs an
-   * upstream-sync step before mechanical checks (see Step 0 in the prompt
+   * upstream-sync step before mechanical checks (see Step 1 in the prompt
    * body) so reviews evaluate the branch against the latest upstream code.
    * Skipped entirely when undefined (no GitHub remote configured).
    */
@@ -115,7 +115,7 @@ export function buildShallowReviewPostDonePrompt(args: {
   })
 
   const upstreamSyncBlock = githubRemoteUrl
-    ? `# Step 0 — Upstream sync (before mechanical checks)
+    ? `# Step 1 — Upstream sync (before mechanical checks)
 
 Reconcile the branch with upstream (\`${baseBranch}\` on \`${githubRemoteUrl}\`) so checks evaluate the merged tree, not the agent's snapshot:
 
@@ -128,7 +128,7 @@ git merge --no-edit github/${baseBranch}
 
 **Outcomes:**
 
-- **Clean merge / already up to date** — \`git push origin HEAD\`, proceed to Step 1. Note in findings header: \`upstream-sync: merged <short-sha>\` (or \`upstream-sync: no-op\`).
+- **Clean merge / already up to date** — \`git push origin HEAD\`, proceed to sandbox pre-flight + mechanical checks. Note in findings header: \`upstream-sync: merged <short-sha>\` (or \`upstream-sync: no-op\`).
 
 - **Conflicts** — do NOT resolve yourself; loop back so the task-graph handles it:
   a. Write conflict state to \`${mergeConflictPath}\` from template \`FILES.implMergeConflict.template\` — upstream short+full SHA (\`git rev-parse github/${baseBranch}\`), conflicted file list (\`git diff --name-only --diff-filter=U\`), per-file conflict-marker blocks, and a one-paragraph "what upstream changed" / "what this branch changed" / "resolution sketch" per file (sketch is non-binding; say so if you can't form one).
@@ -140,7 +140,7 @@ git merge --no-edit github/${baseBranch}
 - **Fetch fails** (auth, network, missing base) — same recovery as conflicts; write \`Upstream SHA: <unavailable: fetch failed>\` plus the verbatim \`gh\`/\`git\` error output.
 
 `
-    : `# Step 0 — Upstream sync
+    : `# Step 1 — Upstream sync
 
 No GitHub remote configured. Skip and note in findings header: \`upstream-sync: skipped (no-remote)\`.
 
@@ -210,6 +210,8 @@ Don't re-run the full suite to "be sure" — derive the answer from the diff:
 # Adversarial qualitative review
 Apply the adversarial review rules. Classify findings as BLOCKER or WARNING. Zero findings requires explicit justification.
 
+**Severity-tier override for this prompt.** Shallow review emits only BLOCKER and WARNING; if you see SHOULD-FIX in the shared schema example (e.g. the F-002 row), ignore that tier — it is deep-review-only.
+
 # Oscillation detection (routing work)
 On iteration 1: skip entirely (do NOT include a \`## Position changes vs. prior iterations\` section).
 
@@ -222,6 +224,8 @@ Iteration ≥ 2: compare current findings to prior implementation-loop iteration
 Document in a \`## Position changes vs. prior iterations\` section. Persistent oscillation biases toward \`loop-back\` with a clear note so the next Router can escalate via Mode B.
 
 # Verdict rule
+This prompt uses \`pass | continue-with-fix | loop-back\` only. If the shared findings-file frontmatter schema lists the full \`pass | fail | proceed | loop-back | continue-with-fix\` union, only \`pass | continue-with-fix | loop-back\` apply for shallow-review-post-DONE — ignore the rest. SHOULD-FIX is deep-review-only and never produced here — ignore it in verdict logic.
+
 All returns use \`status: DONE\` (\`BLOCKED\` is for escalation only). The \`verdict\` field carries the routing outcome:
 - \`pass\` — every mechanical check \`pass\`/\`skip\` AND no BLOCKER findings.
 - \`continue-with-fix\` — mechanical checks all \`pass\`/\`skip\`, at least one BLOCKER the next task agent can fix locally in source.
@@ -330,15 +334,19 @@ Task agent returned \`BLOCKED\` with \`reason: "${blockReason}"\`${implicatedLay
 - Planning artifacts: \`${FILES.prd.path(ticketLabel)}\`, \`${FILES.uiDesign.path(ticketLabel)}\`, \`${FILES.techPlan.path(ticketLabel)}\`.
 - Task graph: \`${FILES.tasks.path(ticketLabel)}\`.
 
-# Behavior
+# Verdict rule
+Always return \`verdict: 'loop-back'\` — this is a routing-only mode. Record the current HEAD as \`input_branch\` (e.g. \`git rev-parse HEAD\`) even though no diff was reviewed, so downstream consumers still have a branch anchor.
+
 Derive \`jumpTo\` from the flag's \`reason\`:
 - \`blocked_by-cycle\` → \`task-creation\`
 - \`all-tasks-blocked-no-progress\` → \`task-creation\`
 - \`ui-delta-out-of-scope\` → \`planning\` (Planning owns ui-design.md)
-- \`plan-contradiction\` → \`implicatedLayer\` verbatim (\`planning\` | \`task-creation\`)
+- \`plan-contradiction\` → \`implicatedLayer\` verbatim (\`planning\` | \`task-creation\`); if \`implicatedLayer\` is missing or unrecognized, fall through to the \`other\` mapping (\`jumpTo: task-creation\`).
 - \`other\` → \`task-creation\` with a routing-choice note in findings
 
-Always return \`status: DONE\`, \`verdict: "loop-back"\` (never \`pass\` / \`continue-with-fix\` in this mode). Write \`${findingsPath}\` capturing the flag content and routing rationale; \`mechanicalChecks\` may be omitted. git commit and push.
+Always return \`status: DONE\`, \`verdict: "loop-back"\` (never \`pass\` / \`continue-with-fix\` in this mode). Write \`${findingsPath}\` capturing the flag content and routing rationale. git commit and push.
+
+**Routing-only mode caveats.** The shared findings-file schema, "Trigger and Impact — mandatory on every finding" guidance, worked examples, and the "Prototype-loop reviewers (steps 2, 3)" notes below only matter if you choose to attach findings. In this BLOCKED routing-only mode no diff was reviewed, so emitting findings is optional — treat that shared content as "if you choose to attach findings:".
 
 ${FINDINGS_FILE_SCHEMA}
 

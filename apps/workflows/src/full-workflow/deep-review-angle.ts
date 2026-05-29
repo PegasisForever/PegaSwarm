@@ -148,11 +148,17 @@ export function buildDeepReviewAnglePrompt(args: {
   pass: number
   angle: DeepReviewAngle
   area: string
+  touchedFiles: string[]
   baseCommitSha: string
   seq: number
 }): string {
-  const { ticketLabel, pass, angle, area, baseCommitSha, seq } = args
+  const { ticketLabel, pass, angle, area, touchedFiles, baseCommitSha, seq } =
+    args
   const findingsPath = FILES.deepReviewFindings.path(ticketLabel, pass, angle, area)
+  const touchedFilesBlock =
+    touchedFiles.length > 0
+      ? touchedFiles.map((f) => `  - \`${f}\``).join("\n")
+      : "  - (none — orchestrator passed an empty list; treat the whole diff as in-scope and the area's surface as undefined)"
 
   return `You are a **Step 7 Deep Review agent** for ticket ${ticketLabel} (deep-review pass ${pass}).
 
@@ -161,7 +167,11 @@ Feature area: **${area}**
 
 # What you read
 - Cumulative diff since commit \`${baseCommitSha}\` (pipeline-start HEAD), scoped to files relevant to the \`${area}\` area. Use \`git diff ${baseCommitSha}..HEAD -- <files>\`. If the SHA is not reachable (shallow clone), run \`git fetch --depth=100 origin ${baseCommitSha}\` first; deepen further if needed.
-- The Step 7 coordinator's report at \`docs/${ticketLabel}/findings/deep-review/pass-${String(pass).padStart(3, "0")}/\` lists the \`touchedFiles\` for the \`${area}\` area — use that list as your **starting** scope.
+- The Step 7 Coordinator does NOT write a report file — its output is the JSON the orchestrator consumed to spawn you. The orchestrator has injected the \`touchedFiles\` list for the \`${area}\` area directly below; use it as your **starting** scope. Do not look for a coordinator report on disk.
+
+\`touchedFiles\` (starting scope, injected by orchestrator):
+${touchedFilesBlock}
+
 - Planning artifacts (\`${FILES.prd.path(ticketLabel)}\`, \`${FILES.uiDesign.path(ticketLabel)}\`, \`${FILES.techPlan.path(ticketLabel)}\`).
 
 # Scope — read past the touched files (mandatory, with proof of inspection)
@@ -310,10 +320,11 @@ export async function runDeepReviewAngleAgent(args: {
   pass: number
   angle: DeepReviewAngle
   area: string
+  touchedFiles: string[]
   baseCommitSha: string
 }): Promise<RunAgentWithHookResult<DeepReviewAngleResult>> {
   "use workflow"
-  const { ctx, pass, angle, area, baseCommitSha } = args
+  const { ctx, pass, angle, area, touchedFiles, baseCommitSha } = args
   return runAgentWithHook<DeepReviewAngleResult>({
     repoId: ctx.repoId,
     initBranch: ctx.initBranch,
@@ -325,6 +336,7 @@ export async function runDeepReviewAngleAgent(args: {
       pass,
       angle,
       area,
+      touchedFiles,
       baseCommitSha,
       seq: ctx.logSeq,
     }),

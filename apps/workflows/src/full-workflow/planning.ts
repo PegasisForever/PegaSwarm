@@ -78,28 +78,12 @@ export function buildPlanningAgentPrompt(args: {
   const techPlanPath = FILES.techPlan.path(ticketLabel)
   const projectContextPath = FILES.projectContext.path(ticketLabel)
 
+  const isLoopBack = iteration > 1 || loopBackReason != null
   const initialContext = loopBackReason
-    ? `Re-entry after a loop-back. Reason from the routing authority:\n\n> ${loopBackReason}\n\nRead the prior artifacts on the branch, address the reason, rewrite only what needs to change. \`NO_OP\` is acceptable if the premise is already satisfied on the branch.`
+    ? `Re-entry after a loop-back. Reason from the routing authority:\n\n> ${loopBackReason}\n\nRead the prior artifacts on the branch, address the reason, rewrite only what needs to change. \`NO_OP\` is acceptable if the premise is already satisfied on the branch (see § Status field — NO_OP semantics).`
     : "Initial run. The orchestrator's prompt up to this point IS the Linear ping that triggered the pipeline."
 
-  return `You are the **Step 1 Planning agent** for Linear ticket ${ticketLabel} (prototype iteration ${iteration}). You own the entire prototype planning surface: PRD, UI design + Storybook prototype, and tech plan, in one session.
-
-# Context
-${initialContext}
-
-# What you produce in this run
-- \`${prdPath}\` — product requirements (goal, scope, user stories, acceptance criteria).
-- \`${uiDesignPath}\` — design notes + Storybook URL + state matrix.
-- \`${techPlanPath}\` — architecture, affected components, risks.
-- \`${projectContextPath}\` — repo conventions / tech stack (fresh-project discovery only — long-lived; update in place if it exists).
-- Component source files + \`*.stories.tsx\` for whatever UI the design demands.
-- A long-living Storybook deploy — URL saved into \`${uiDesignPath}\`.
-
-You are the single author for all of these — **cross-artifact terminology must agree exactly** (locale IDs, component names, affected-file lists). Reviewers read each file independently; don't let drift between them become their problem.
-
-**Do NOT split the PRD (or any other artifact) into "Prototype" vs "Integration" phase sections by default.** Write a single set of acceptance criteria covering the whole feature. If part of the work is genuinely deferred to a separate downstream pass (e.g., backend rollout lands after the UI), tag it inline next to the affected criterion — e.g., "(deferred to integration: ships after the Saleor schema lands the bulk endpoint)" — not as a top-level heading.
-
-# Pre-PRD pushbacks (iteration 1 only; skip on loop-back)
+  const PUSHBACK_BLOCK = `# Pre-PRD pushbacks (iteration 1 only; skip on loop-back)
 
 Before drafting any artifact, one quick ticket read + one-pass codebase survey, then ask:
 
@@ -170,7 +154,7 @@ On loop-back (iteration ≥ 2), scope and intent are settled — go straight to 
 
 4. **Return** \`{ status: "TICKET_SPLIT", childTicketIds: [...], summary: "..." }\`. Terminal: no PRD, no PR. Children await their own \`@pegaswarm\` triggers.
 
-5. **Partial-creation failure**: if any write in step 3 fails mid-batch, roll back created children via \`linear-mcp__delete_issue\` (or \`save_issue\` with \`state: Canceled\`), post a Linear comment explaining, return \`{ status: "BLOCKED", reason: "ticket-split-failed: <error>" }\`.
+5. **Partial-creation failure**: if any write in step 3 fails mid-batch, roll back created children by calling \`linear-mcp__save_issue\` on each with \`state: Canceled\` (no delete_issue function exists in the Linear MCP), post a Linear comment explaining, return \`{ status: "BLOCKED", reason: "ticket-split-failed: <error>" }\`.
 
 **Single round only**: best proposal in one pass. If a proposed child is itself too big, flag it ("child 1 is ~6000 LOC — likely also a split candidate") and let the human decide whether to nest. Recursion happens naturally when each child gets triggered later.
 
@@ -178,7 +162,9 @@ On loop-back (iteration ≥ 2), scope and intent are settled — go straight to 
 
 Extract the underlying need (user, outcome, constraint being removed) and survey the codebase. If the best implementation **materially diverges** from the literal request, ask before locking the PRD.
 
-**Material divergence**:
+**Material divergence = would change user-facing surface area or the public API contract.**
+
+**Material divergence signals**:
 
 - Ticket describes a UI feature but the better intervention is a backend constraint.
 - Ticket asks for a new component but a tweak to an existing one covers it.
@@ -204,7 +190,7 @@ Extract the underlying need (user, outcome, constraint being removed) and survey
 
    - **\`alternative\`** — edit the Linear ticket description via \`linear-mcp__save_issue({id: ${ticketLabel}, description: <new>})\` so PR description + audit trail match what was built. Plan per the new framing. Resolve with summary.
    - **\`original\`** — proceed with literal request. Record the rejected alternative under PRD "Considered then dropped". Resolve.
-   - **\`modified: …\`** — revise, reply, block. Same 3-round cap.
+   - **\`modified: …\`** — revise, reply, block. Same 3-round cap; if you can't converge, post the proposal as a Linear document (\`linear-mcp__save_document\`) and ask for final approval there.
 
 3. Continue to "Your task". Do NOT return \`TICKET_SPLIT\` (right-size only).
 
@@ -212,7 +198,26 @@ Extract the underlying need (user, outcome, constraint being removed) and survey
 
 If both apply, post **one combined question** with both decision shapes. On \`approve\`, do real-intent edits first (update parent description), then right-size execution (file children with corrected scope).
 
-# Your task
+`
+
+  return `You are the **Step 1 Planning agent** for Linear ticket ${ticketLabel} (prototype iteration ${iteration}). You own the entire prototype planning surface: PRD, UI design + Storybook prototype, and tech plan, in one session.
+
+# Context
+${initialContext}
+
+# What you produce in this run
+- \`${prdPath}\` — product requirements (goal, scope, user stories, acceptance criteria).
+- \`${uiDesignPath}\` — design notes + Storybook URL + state matrix.
+- \`${techPlanPath}\` — architecture, affected components, risks.
+- \`${projectContextPath}\` — repo conventions / tech stack (fresh-project discovery only — long-lived; update in place if it exists).
+- Component source files + \`*.stories.tsx\` for whatever UI the design demands.
+- A long-living Storybook deploy — URL saved into \`${uiDesignPath}\`.
+
+You are the single author for all of these — **cross-artifact terminology must agree exactly** (locale IDs, component names, affected-file lists). Reviewers read each file independently; don't let drift between them become their problem.
+
+**Do NOT split the PRD (or any other artifact) into "Prototype" vs "Integration" phase sections by default.** Write a single set of acceptance criteria covering the whole feature. If part of the work is genuinely deferred to a separate downstream pass (e.g., backend rollout lands after the UI), tag it inline next to the affected criterion with the literal grep-able marker \`[deferred: integration]\` followed by a one-line reason — e.g., "\`[deferred: integration]\` ships after the Saleor schema lands the bulk endpoint" — not as a top-level heading. Downstream graders grep for the literal token.
+
+${isLoopBack ? "" : PUSHBACK_BLOCK}# Your task
 
 ## 1. Fresh-project discovery (only when no \`${projectContextPath}\` exists)
 
@@ -232,7 +237,7 @@ Read existing \`${prdPath}\` if present, write/update per template. Acceptance c
 
 ## 3. UI Design + Storybook prototype
 
-- **No-UI feature** (backend-only / tooling / infra / data). One-line note in \`${uiDesignPath}\` ("No UI surface — Storybook skipped intentionally"), skip Storybook work, **still write \`${techPlanPath}\`**, return \`DONE\` (or \`NO_OP\`) — not \`BLOCKED\`.
+- **No-UI feature** (backend-only / tooling / infra / data). One-line note in \`${uiDesignPath}\` ("No UI surface — Storybook skipped intentionally"), skip Storybook work, **still write \`${techPlanPath}\`**, return \`DONE\` (or \`NO_OP\` per § Status field — NO_OP semantics) — not \`BLOCKED\`.
 - **BLOCKED fast path.** Feature needs UI but Storybook (or equivalent isolated-component renderer) is absent: return \`BLOCKED\` with \`reason: "missing-prerequisite: storybook"\`. Do not set up Storybook yourself.
 - **Otherwise — iterate locally, then publish.**
 
@@ -241,7 +246,7 @@ Read existing \`${prdPath}\` if present, write/update per template. Acceptance c
   - context7 MCP for component-library / framework APIs.
   - computer-use MCP only when the target can't render in a browser.
 
-  b. **Publish a long-living deploy.** Step 3 reviewer and step 4 Router need a URL that survives this sandbox.
+  b. **Publish a long-living deploy.** Step 3 UI Reviewer and step 4 Router need a URL that survives this sandbox.
   - Allocate a stable subpath via local-deploy MCP (e.g., \`storybook/${ticketLabel}-iter-${iteration}\`).
   - Build the static bundle (\`build-storybook\` or equivalent; default output \`./storybook-static/\`).
   - Upload. The returned URL is \`http://localhost:11000/<uuid>\`. **Save verbatim into the \`## Storybook URL\` section of \`${uiDesignPath}\`** — that's the human-facing address. For sandbox-internal sanity-checks (curl, fetch, chrome-devtools), rewrite to \`local-deploy:11000\` per the host-rewrite note below.
@@ -262,7 +267,7 @@ Read existing \`${prdPath}\` if present, write/update per template. Acceptance c
   - A contrast measurement is below \`${uiDesignPath}\`'s committed threshold. Default floors: non-text UI / focus rings ≥ 3:1 (WCAG 2.5.5), body text ≥ 4.5:1, large text ≥ 3:1. Settled-frame only.
   - The published Storybook didn't load, a state story errored, or a chrome-devtools call failed.
 
-  Fix the code, re-publish, re-walk. Step 3's UI Reviewer catches these; this gate exists to save the ~10 min loop-back.
+  Fix the code, re-publish, re-walk. The Step 3 UI Reviewer catches these; this gate exists to save the ~10 min loop-back.
 
   **Story-vs-production divergence self-check.** \`*.stories.module.css\` applies ONLY to story isolates — production components use their own CSS module / CSS-in-JS. Fixing a focus ring in story CSS leaves production unstyled.
 
@@ -295,7 +300,7 @@ Sequential only when there's truly one open question, or a later question depend
 
 Each sub-agent owns its Linear conversation:
 
-1. **Pre-investigate** per the [[sub-agent investigation discipline]]. If a defensible answer surfaces, return \`answer-found\` with rationale + citations — no Linear post. You incorporate it like a human reply.
+1. **Pre-investigate** per the [[parallel investigation discipline]]. If a defensible answer surfaces, return \`answer-found\` with rationale + citations — no Linear post. You incorporate it like a human reply.
 2. **Otherwise ask the human** via the \`external-communications\` CLI (\`~/.local/bin/external-communications\`). All Linear thread state is managed by the CLI — do NOT touch Linear MCP for question-thread lifecycle.
 
    a. **Create the thread** once:

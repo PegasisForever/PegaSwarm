@@ -55,6 +55,7 @@ const samples: Sample[] = [
         iteration: 1,
         loopBackReason: null,
         seq: 1,
+        linearChannelId: "<channel-id>",
       }),
   },
   {
@@ -66,6 +67,7 @@ const samples: Sample[] = [
         loopBackReason:
           "Router Mode A (prototype iter 2) requested loop-back to Planning: state-coverage finding F-002 missing the disabled state story.",
         seq: 14,
+        linearChannelId: "<channel-id>",
       }),
   },
   {
@@ -93,6 +95,7 @@ const samples: Sample[] = [
           "agent-def-ui-review-iter-1",
         ],
         seq: 4,
+        linearChannelId: "<channel-id>",
       }),
   },
   {
@@ -128,6 +131,8 @@ const samples: Sample[] = [
           "agent-def-task-T-004-iter-1",
         ],
         seq: 7,
+        initBranch: "<init-branch>",
+        linearChannelId: "<channel-id>",
       }),
   },
   {
@@ -141,6 +146,8 @@ const samples: Sample[] = [
         blockReason: "plan-contradiction",
         implicatedLayer: "planning",
         seq: 8,
+        initBranch: "<init-branch>",
+        linearChannelId: "<channel-id>",
       }),
   },
   {
@@ -161,6 +168,11 @@ const samples: Sample[] = [
         pass: 1,
         angle: "desktop-ux",
         area: "checkout-flow",
+        touchedFiles: [
+          "src/checkout/CheckoutPage.tsx",
+          "src/checkout/PaymentForm.tsx",
+          "src/checkout/__tests__/CheckoutPage.test.tsx",
+        ],
         baseCommitSha: "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d",
         seq: 10,
       }),
@@ -188,6 +200,7 @@ const samples: Sample[] = [
           "agent-ghi-cross-migration-safety",
         ],
         seq: 12,
+        linearChannelId: "<channel-id>",
       }),
   },
   {
@@ -212,6 +225,7 @@ const samples: Sample[] = [
         reason: "Global iteration cap of 100 exceeded.",
         contextBlob: "globalIter=100, N=12, M=43, K=2, prUrl=n/a",
         seq: 99,
+        linearChannelId: "<channel-id>",
       }),
   },
 ]
